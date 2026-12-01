@@ -441,6 +441,37 @@ def test_integer_output_indices(morris_with_integer_output, output_name) -> None
             assert index.dtype == float
 
 
+def test_integer_input_elementary_effects() -> None:
+    """Check that an integer input does not make the elementary effects non-numeric.
+
+    The dataset can store an integer input as a pandas `Int64` column,
+    which mixed with float columns used to give `object` indices
+    with `use_elementary_effects=True`
+    and to make `sort_input_variables` raise a `TypeError`.
+    """
+    space = RandomSpace()
+    space.add_variable(
+        "x1",
+        OTFiniteDiscreteDistribution_Settings(
+            value_to_weight={0.0: 1.0, 1.0: 1.0, 2.0: 1.0}
+        ),
+    )
+    space.add_variable("x2", OTUniformDistribution_Settings(minimum=0.0, maximum=1.0))
+    analysis = MorrisAnalysis()
+    analysis.compute_samples([AnalyticDiscipline({"y": "x1+2*x2"})], space, 0, step=0.4)
+    dataset = analysis.dataset.copy()
+    column = (dataset.INPUT_GROUP, "x1", 0)
+    dataset[column] = dataset[column].astype("Int64")
+
+    analysis = MorrisAnalysis(dataset)
+    indices = analysis.compute_indices(use_elementary_effects=True)
+    for method in ("mu", "mu_star", "sigma", "relative_sigma", "min", "max"):
+        for index in getattr(indices, method)["y"][0].values():
+            assert index.dtype == float
+
+    assert analysis.sort_input_variables("y") == ["x2", "x1"]
+
+
 @pytest.mark.parametrize(
     ("output", "expected"), [("y1", ["x2", "x3", "x1"]), ("y2", ["x3", "x2", "x1"])]
 )

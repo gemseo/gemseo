@@ -36,6 +36,7 @@ from numpy import sin
 from numpy import zeros
 from numpy.testing import assert_allclose
 from numpy.testing import assert_almost_equal
+from numpy.testing import assert_equal
 from numpy.typing import NDArray
 
 from gemseo import sample_disciplines
@@ -692,15 +693,13 @@ def test_output_variances_after_cv(sobol_with_cv) -> None:
     use the sample variances."""
     analysis, sample_output_variances = sobol_with_cv
     analysis.compute_indices()
-    assert compare_dict_of_arrays(analysis.output_variances, sample_output_variances)
+    assert_equal(analysis.output_variances, sample_output_variances)
 
 
 def test_misc_output_variances_after_cv(sobol_with_cv) -> None:
     """Check that the control variates do not change the variances of the dataset."""
     analysis, sample_output_variances = sobol_with_cv
-    assert compare_dict_of_arrays(
-        analysis.dataset.misc["output_variances"], sample_output_variances
-    )
+    assert_equal(analysis.dataset.misc["output_variances"], sample_output_variances)
 
 
 def test_cv_wo_statistics(
