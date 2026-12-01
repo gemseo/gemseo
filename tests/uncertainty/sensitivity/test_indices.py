@@ -24,6 +24,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
+from typing import Any
 from typing import NamedTuple
 
 import pytest
@@ -42,7 +43,9 @@ from gemseo import create_discipline
 from gemseo.core.discipline import Discipline
 from gemseo.dataset.dataset import Dataset
 from gemseo.dataset.io_dataset import IODataset
+from gemseo.discipline import AnalyticDiscipline
 from gemseo.discipline import AutoPyDiscipline
+from gemseo.doe import MC_Settings
 from gemseo.doe.openturns.settings.ot_monte_carlo import OT_MONTE_CARLO_Settings
 from gemseo.post.dataset.bar_plot_settings import BarPlot_Settings
 from gemseo.problem.uncertainty.ishigami.ishigami_discipline import IshigamiDiscipline
@@ -55,16 +58,20 @@ from gemseo.uncertainty.distribution.openturns.normal_settings import (
 from gemseo.uncertainty.distribution.openturns.uniform_settings import (
     OTUniformDistribution_Settings,
 )
+from gemseo.uncertainty.sensitivity import HSICAnalysis
 from gemseo.uncertainty.sensitivity.core.base import BaseSensitivityAnalysis
 from gemseo.uncertainty.sensitivity.correlation import CorrelationAnalysis
 from gemseo.uncertainty.sensitivity.correlation import CorrelationAnalysisMethod
 from gemseo.uncertainty.sensitivity.morris import MorrisAnalysis
+from gemseo.uncertainty.sensitivity.ro_sobol import ROSobolAnalysis
 from gemseo.uncertainty.sensitivity.sobol import SobolAnalysis
+from gemseo.util.constant import read_only_empty_dict
 from gemseo.util.testing.helper import assert_exception
 from gemseo.util.testing.helper import concretize_classes
 
 if TYPE_CHECKING:
-    from gemseo.discipline.analytic import AnalyticDiscipline
+    from collections.abc import Mapping
+
     from gemseo.uncertainty.sensitivity.core.base import FirstOrderIndicesType
     from gemseo.util.string import VariableOrComponent
     from gemseo.util.typing import StrKeyMapping
@@ -522,6 +529,72 @@ def test_convert_to_dataset(mock_sensitivity_analysis) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("analysis_class", "sampling_settings", "indices_settings", "group_names", "misc"),
+    [
+        (HSICAnalysis, {}, {}, ["hsic", "r2_hsic", "p_value_asymptotic"], {}),
+        (
+            HSICAnalysis,
+            {},
+            {
+                "analysis_type": HSICAnalysis.AnalysisType.CONDITIONAL,
+                "output_bounds": {"out": ([0.0], [5.0])},
+            },
+            ["hsic", "r2_hsic"],
+            {},
+        ),
+        (
+            SobolAnalysis,
+            {"algo_settings": MC_Settings()},
+            {},
+            ["first"],
+            {"second": {}},
+        ),
+    ],
+    ids=["hsic_without_permutations", "hsic_conditional", "sobol_rank_based"],
+)
+def test_to_dataset_without_computed_methods(
+    discipline,
+    parameter_space,
+    analysis_class,
+    sampling_settings,
+    indices_settings,
+    group_names,
+    misc,
+) -> None:
+    """Check that the methods whose indices were not computed have no group."""
+    analysis = _compute_analysis(
+        analysis_class,
+        discipline,
+        parameter_space,
+        100,
+        sampling_settings=sampling_settings,
+        indices_settings=indices_settings,
+    )
+    dataset = analysis.to_dataset()
+    assert dataset.group_names == group_names
+    assert dataset.misc == misc
+
+
+def test_to_dataset_without_computed_methods_ro_sobol(
+    discipline, parameter_space
+) -> None:
+    """Check that a rank-based RO Sobol' analysis has no total indices group."""
+    analysis = ROSobolAnalysis()
+    out = analysis.get_event_variables("out")
+    analysis.compute_samples(
+        [discipline],
+        parameter_space,
+        {"out_high": out > 3.0},
+        n_samples=200,
+        algo_settings=OT_MONTE_CARLO_Settings(),
+    )
+    analysis.compute_indices()
+    dataset = analysis.to_dataset()
+    assert dataset.group_names == ["first"]
+    assert dataset.misc == {"second": {}}
+
+
 @pytest.fixture(scope="module")
 def ishigami() -> SobolAnalysis:
     """Return the Sobol' analysis for the Ishigami function."""
@@ -705,6 +778,8 @@ def _compute_analysis(
     discipline: Discipline,
     random_space: RandomSpace,
     n_samples: int,
+    sampling_settings: Mapping[str, Any] = read_only_empty_dict,
+    indices_settings: Mapping[str, Any] = read_only_empty_dict,
 ) -> BaseSensitivityAnalysis:
     """Create a sensitivity analysis and compute its indices.
 
@@ -713,13 +788,15 @@ def _compute_analysis(
         discipline: The discipline to sample.
         random_space: The random space on which to sample the discipline.
         n_samples: The number of samples.
+        sampling_settings: The settings of `compute_samples()`.
+        indices_settings: The settings of `compute_indices()`.
 
     Returns:
         The sensitivity analysis with its indices computed.
     """
     analysis = analysis_class()
-    analysis.compute_samples([discipline], random_space, n_samples)
-    analysis.compute_indices()
+    analysis.compute_samples([discipline], random_space, n_samples, **sampling_settings)
+    analysis.compute_indices(**indices_settings)
     return analysis
 
 

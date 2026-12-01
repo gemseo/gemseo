@@ -1404,6 +1404,10 @@ class BaseGenericSensitivityAnalysis(
     def to_dataset(self) -> Dataset:
         """Convert the sensitivity indices into a dataset.
 
+        The methods whose indices were not computed have no group in the dataset,
+        e.g. the permutation p-values of an HSIC analysis computed without permutations
+        or the total-order indices of the rank-based Sobol' algorithm.
+
         Returns:
             The sensitivity indices as a dataset.
             The sensitivity indices of a constant output component are `nan`.
@@ -1425,6 +1429,10 @@ class BaseGenericSensitivityAnalysis(
         for method, indices in asdict(self.indices).items():
             if method in self._interaction_methods:
                 dataset.misc[method] = indices
+                continue
+
+            if not indices:
+                # The indices of this method have not been computed.
                 continue
 
             variables = []
