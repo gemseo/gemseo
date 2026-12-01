@@ -16,7 +16,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from inspect import isclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING
@@ -64,9 +63,10 @@ from gemseo.space.design import DesignSpace
 from gemseo.util._compatibility.openturns import build_gpr_result
 from gemseo.util._compatibility.openturns import gpr_algo_class
 from gemseo.util._compatibility.openturns import linear_algebra_resource_key
-from gemseo.util.data_conversion import concatenate_dict_of_arrays_to_array
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from openturns import OptimizationAlgorithmImplementation
 
     from gemseo.machine_learning.core.model.base_ml_model import DataType
@@ -272,38 +272,14 @@ class OTGaussianProcessRegressor(BaseRandomProcessRegressor):
     def _predict(self, input_data: RealArray) -> RealArray:
         return atleast_2d(self.algo.getConditionalMean(input_data))
 
-    def predict_std(self, input_data: DataType) -> RealArray:
-        """Predict the standard deviation from input data.
-
-        Args:
-            input_data: The input data with shape (n_samples, n_inputs).
-
-        Returns:
-            output_data: The output data with shape (n_samples, n_outputs).
-        """
-        if isinstance(input_data, Mapping):
-            input_data = concatenate_dict_of_arrays_to_array(
-                input_data, self.input_names
-            )
-
-        one_dim = input_data.ndim == 1
-        input_data = atleast_2d(input_data)
-        inputs = self.learning_set.input_group
-        if inputs in self.transformer:
-            input_data = self.transformer[inputs].transform(input_data)
-
-        output_data = (
+    def _predict_std(self, input_data: RealArray) -> RealArray:  # noqa: D102
+        return (
             array([
                 (diag(self.algo.getConditionalCovariance(input_datum))).tolist()
                 for input_datum in input_data
             ]).clip(min=0)
             ** 0.5
         )
-
-        if one_dim:
-            return output_data[0]
-
-        return output_data
 
     def _predict_jacobian(self, input_data: RealArray) -> RealArray:
         gradient = self.algo.getMetaModel().gradient
@@ -315,8 +291,8 @@ class OTGaussianProcessRegressor(BaseRandomProcessRegressor):
 
     @RegressionDataFormatters.format_input_output(input_axis=1)
     def compute_samples(  # noqa: D102
-        self, input_data: RealArray, n_samples: int, seed: int | None = None
-    ) -> RealArray:
+        self, input_data: DataType, n_samples: int, seed: int | None = None
+    ) -> DataType:
         RandomGenerator.SetSeed(self._seeder.get_seed(seed))
         input_data = Sample(input_data)
         trend_vector = array(self.algo.getConditionalMean(input_data))
@@ -326,5 +302,5 @@ class OTGaussianProcessRegressor(BaseRandomProcessRegressor):
         process = GaussianProcess(covariance_model, mesh)
         return array(process.getSample(n_samples)) + trend_vector
 
-    def predict_covariance(self, input_data: RealArray) -> RealArray:  # noqa: D102
+    def _predict_covariance(self, input_data: RealArray) -> RealArray:  # noqa: D102
         return array(self.algo.getConditionalCovariance(input_data))

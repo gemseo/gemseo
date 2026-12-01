@@ -86,13 +86,11 @@ of the [scikit-learn library](https://scikit-learn.org/stable/modules/generated/
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from typing import TYPE_CHECKING
 from typing import ClassVar
 from typing import Final
 
 import sklearn.gaussian_process
-from numpy import atleast_2d
 from numpy import newaxis
 from numpy import repeat
 from numpy import swapaxes
@@ -108,9 +106,10 @@ from gemseo.machine_learning.regression.core.base_random_process_regressor impor
 from gemseo.machine_learning.regression.model.gpr_settings import (
     GaussianProcessRegressor_Settings,
 )
-from gemseo.util.data_conversion import concatenate_dict_of_arrays_to_array
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from gemseo.machine_learning.core.model.base_ml_model import DataType
     from gemseo.util.typing import RealArray
 
@@ -205,17 +204,7 @@ class GaussianProcessRegressor(BaseRandomProcessRegressor):
     ) -> RealArray:
         return self.algo.predict(input_data).reshape((len(input_data), -1))
 
-    def predict_std(self, input_data: DataType) -> RealArray:  # noqa: D102
-        if isinstance(input_data, Mapping):
-            input_data = concatenate_dict_of_arrays_to_array(
-                input_data, self.input_names
-            )
-
-        input_data = atleast_2d(input_data)
-        transformer = self.transformer.get(self.learning_set.input_group)
-        if transformer:
-            input_data = transformer.transform(input_data)
-
+    def _predict_std(self, input_data: RealArray) -> RealArray:  # noqa: D102
         output_data = self.algo.predict(input_data, return_std=True)[1]
         if output_data.ndim == 1:
             return repeat(output_data[:, newaxis], self._reduced_output_dimension, 1)
@@ -224,8 +213,8 @@ class GaussianProcessRegressor(BaseRandomProcessRegressor):
 
     @RegressionDataFormatters.format_input_output(input_axis=1)
     def compute_samples(  # noqa: D102
-        self, input_data: RealArray, n_samples: int, seed: int | None = None
-    ) -> RealArray:
+        self, input_data: DataType, n_samples: int, seed: int | None = None
+    ) -> DataType:
         samples = self.algo.sample_y(
             input_data, n_samples=n_samples, random_state=self._seeder.get_seed(seed)
         )
@@ -240,11 +229,7 @@ class GaussianProcessRegressor(BaseRandomProcessRegressor):
 
         return swapaxes(swapaxes(samples, 0, 2), 1, 2)
 
-    def predict_covariance(self, input_data: RealArray) -> RealArray:  # noqa: D102
-        transformer = self.transformer.get(self.learning_set.input_group)
-        if transformer:
-            input_data = transformer.transform(input_data)
-
+    def _predict_covariance(self, input_data: RealArray) -> RealArray:  # noqa: D102
         output_data = self.algo.predict(input_data, return_cov=True)[1]
         if self._reduced_output_dimension == 1:
             return output_data

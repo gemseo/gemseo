@@ -351,3 +351,74 @@ class SupervisedDataFormatters(BaseDataFormatters):
             return wrapper
 
         return format_input_output_
+
+    @classmethod
+    def format_input(
+        cls,
+        input_axis: int = 0,
+    ) -> Callable[
+        [Callable[[BaseMLSupervisedModel, ndarray, Any, ...], ndarray]],
+        Callable[[BaseMLSupervisedModel, DataType, Any, ...], ndarray],
+    ]:
+        """Create a decorator for functions computing output data from input data.
+
+        This decorator will make a 2D NumPy array-based function work
+        with 1D NumPy array, dictionaries of arrays and input data transformation.
+        Unlike [format_input_output()][gemseo.machine_learning.data_formatter.supervised_data_formatters.SupervisedDataFormatters.format_input_output],
+        the output data are neither split into a dictionary of arrays
+        nor transformed back to the original output space.
+
+        Args:
+            input_axis: The axis representing the input values.
+
+        Returns:
+            The decorator for functions computing output data from input data.
+        """  # noqa: E501
+
+        def format_input_(
+            func: Callable[[BaseMLSupervisedModel, ndarray, Any, ...], ndarray],
+        ) -> Callable[[BaseMLSupervisedModel, DataType, Any, ...], ndarray]:
+            """Create a decorator for functions computing output data from input data.
+
+            Make a function robust to type, array shape and input data transformation.
+
+            Args:
+                func: The function of interest.
+
+            Returns:
+                A function calling the function of interest `func`,
+                while guaranteeing consistency in terms of data type and array shape,
+                and applying input data transformation if required.
+            """
+            formatted_func = cls.format_samples(input_axis=input_axis)(
+                cls.format_transform(transform_outputs=False)(func)
+            )
+
+            @wraps(func)
+            def wrapper(
+                model: BaseMLSupervisedModel,
+                input_data: DataType,
+                *args: Any,
+                **kwargs: Any,
+            ) -> ndarray:
+                """Compute output data from input data.
+
+                Args:
+                    model: The supervised learning model.
+                    input_data: The input data.
+                    *args: The positional arguments of the function.
+                    **kwargs: The keyword arguments of the function.
+
+                Returns:
+                    The output data.
+                """
+                if isinstance(input_data, Mapping):
+                    input_data = concatenate_dict_of_arrays_to_array(
+                        input_data, model.input_names
+                    )
+
+                return formatted_func(model, input_data, *args, **kwargs)
+
+            return wrapper
+
+        return format_input_

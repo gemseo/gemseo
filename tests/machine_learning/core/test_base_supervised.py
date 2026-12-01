@@ -338,6 +338,45 @@ def test_format_transform(
     assert_equal(formatted_identity_function(model, input_data), expected)
 
 
+@pytest.mark.parametrize(
+    ("input_data", "expected_output"),
+    [
+        ({"x1": array([2.0]), "x2": array([2.0])}, array([1.0, 1.0])),
+        (
+            {"x1": array([[2.0], [0.0]]), "x2": array([[2.0], [0.0]])},
+            array([[1.0, 1.0], [0.0, 0.0]]),
+        ),
+        (array([2.0, 2.0]), array([1.0, 1.0])),
+        (array([[2.0, 2.0], [0.0, 0.0]]), array([[1.0, 1.0], [0.0, 0.0]])),
+    ],
+    ids=["dict-1d", "dict-2d", "array-1d", "array-2d"],
+)
+def test_format_input(dataset_for_transform, input_data, expected_output) -> None:
+    """Check the DataFormatter format_input().
+
+    The dictionary is converted to an array,
+    the input data are transformed,
+    the output data are neither split into a dictionary
+    nor transformed back,
+    and a single sample gives a 1D array.
+    """
+    model = NewSupervisedModel(
+        dataset_for_transform,
+        BaseMLSupervisedModelSettings(
+            transformer={"inputs": "MinMaxScaler", "outputs": "MinMaxScaler"}
+        ),
+    )
+    model.learn()
+
+    @model.DataFormatters.format_input()
+    def func(self, x):
+        return x
+
+    output_data = func(model, input_data)
+    assert isinstance(output_data, ndarray)
+    assert_equal(output_data, expected_output)
+
+
 @pytest.fixture(scope="module")
 def dataset() -> Dataset:
     """A learning dataset for the function y=x."""

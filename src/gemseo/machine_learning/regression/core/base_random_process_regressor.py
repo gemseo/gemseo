@@ -22,15 +22,14 @@ from __future__ import annotations
 from abc import abstractmethod
 from typing import TYPE_CHECKING
 
+from gemseo.machine_learning.data_formatter.regression_data_formatters import (
+    RegressionDataFormatters,
+)
 from gemseo.machine_learning.regression.core.base_regressor import BaseRegressor
 from gemseo.util.seeder import Seeder
 
 if TYPE_CHECKING:
-    from gemseo.dataset.dataset import DataType
-    from gemseo.util.typing import RealArray
-
-if TYPE_CHECKING:
-    from gemseo.dataset.dataset import DataType
+    from gemseo.machine_learning.core.model.base_ml_model import DataType
     from gemseo.util.typing import RealArray
 
 
@@ -44,7 +43,7 @@ class BaseRandomProcessRegressor(BaseRegressor):
         super()._post_init()
         self._seeder = Seeder()
 
-    @abstractmethod
+    @RegressionDataFormatters.format_input()
     def predict_std(
         self,
         input_data: DataType,
@@ -65,36 +64,72 @@ class BaseRandomProcessRegressor(BaseRegressor):
             input_data: The input data.
 
         Returns:
-            The standard deviation at the query points.
+            The standard deviation at the query points,
+            shaped as $(N, p)$ with $N$ the number of samples
+            and $p$ the dimension of the transformed output space,
+            or as $(p,)$ when the input data is a single sample
+            passed as 1D data.
 
         Warning:
            This statistic is expressed in relation to the transformed output space.
-           You can sample the
-           [predict()][gemseo.machine_learning.regression.core.base_random_process_regressor.BaseRandomProcessRegressor.predict]
-           method
-           to estimate it in relation to the original output space
-           if it is different from the transformed output space.
+           If the original output space is different from the transformed one,
+           you can estimate this statistic in relation to the original output space
+           from the samples returned by the
+           [compute_samples()][gemseo.machine_learning.regression.core.base_random_process_regressor.BaseRandomProcessRegressor.compute_samples]
+           method.
+        """
+        return self._predict_std(input_data)
+
+    @abstractmethod
+    def _predict_std(self, input_data: RealArray) -> RealArray:
+        """Predict the standard deviation from transformed input data.
+
+        Args:
+            input_data: The $N$ transformed input points of dimension $d$
+                at which to observe the conditioned Gaussian process;
+                shaped as $(N, d)$.
+
+        Returns:
+            The standard deviation at the input points
+            in the transformed output space;
+            shaped as $(N, p)$
+            with $p$ the dimension of the transformed output space.
         """
 
     @abstractmethod
     def compute_samples(
-        self, input_data: RealArray, n_samples: int, seed: int | None = None
-    ) -> RealArray:
+        self, input_data: DataType, n_samples: int, seed: int | None = None
+    ) -> DataType:
         """Sample a random vector from the conditioned Gaussian process.
+
+        The user can specify the input data either as a NumPy array,
+        e.g. `array([1., 2., 3.])`
+        or as a dictionary of NumPy arrays,
+        e.g.  `{'a': array([1.]), 'b': array([2., 3.])}`.
+
+        If the NumPy arrays are of dimension 2,
+        their i-th rows represent the input data of the i-th point;
+        while if the NumPy arrays are of dimension 1,
+        there is a single point.
 
         Args:
             input_data: The $N$ input points of dimension $d$
-                at which to observe the conditioned Gaussian process;
-                shaped as $(N, d)$.
+                at which to observe the conditioned Gaussian process.
             n_samples: The number of samples $M$.
             seed: The seed for reproducible results.
 
         Returns:
-            The output samples shaped as $(M, N, p)$
-            where $p$ is the output dimension.
+            The output samples in the original output space,
+            shaped as $(M, N, p)$ where $p$ is the output dimension,
+            or as $(M, p)$ when the input data is a single point
+            passed as 1D data.
+            When the input data is a dictionary,
+            the output samples are a dictionary of NumPy arrays
+            indexed by the output names,
+            with the same shapes where $p$ is the dimension of the output.
         """
 
-    @abstractmethod
+    @RegressionDataFormatters.format_transform(transform_outputs=False)
     def predict_covariance(
         self,
         input_data: RealArray,
@@ -109,7 +144,7 @@ class BaseRandomProcessRegressor(BaseRegressor):
         Returns:
             The posterior covariance matrix at the input points
             of shape $(Np, Np)$
-            with $p$ the output dimension.
+            with $p$ the dimension of the transformed output space.
             The covariance between
             the $k$-th output
             at the $i$-th input point
@@ -123,10 +158,30 @@ class BaseRandomProcessRegressor(BaseRegressor):
 
         Warning:
            This statistic is expressed in relation to the transformed output space.
-           You can sample the
-           [predict()][gemseo.machine_learning.regression.core.base_fce.BaseFCERegressor.predict]
-           method
-           to estimate it in relation to the original output space
-           if it is different from the transformed output space.
+           If the original output space is different from the transformed one,
+           you can estimate this statistic in relation to the original output space
+           from the samples returned by the
+           [compute_samples()][gemseo.machine_learning.regression.core.base_random_process_regressor.BaseRandomProcessRegressor.compute_samples]
+           method.
+        """
+        return self._predict_covariance(input_data)
 
+    @abstractmethod
+    def _predict_covariance(self, input_data: RealArray) -> RealArray:
+        """Predict the covariance matrix from transformed input data.
+
+        Args:
+            input_data: The $N$ transformed input points of dimension $d$
+                at which to observe the conditioned Gaussian process;
+                shaped as $(N, d)$.
+
+        Returns:
+            The posterior covariance matrix at the input points
+            in the transformed output space;
+            shaped as $(Np, Np)$
+            with $p$ the dimension of the transformed output space;
+            the covariance between
+            the $k$-th output at the $i$-th input point
+            and the $l$-th output at the $j$-th input point
+            is located at the $(ip+k)$-th line and $(jp+l)$-th column.
         """

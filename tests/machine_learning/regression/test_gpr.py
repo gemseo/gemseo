@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from typing import Final
 
 import pytest
 from numpy import allclose
@@ -29,6 +30,7 @@ from numpy import array
 from numpy import diag
 from numpy import hstack
 from numpy import ndarray
+from numpy.testing import assert_allclose
 from numpy.testing import assert_almost_equal
 from numpy.testing import assert_array_equal
 from numpy.testing import assert_equal
@@ -114,18 +116,37 @@ def test_predict(model) -> None:
     assert allclose(prediction["y_1"], -prediction["y_2"], 1e-2)
 
 
-def test_predict_std_training_point(model) -> None:
+input_transformers: Final[list[dict[str, str]]] = [
+    {"inputs": "StandardScaler"},
+    {"x_1": "StandardScaler"},
+    {"x_1": "StandardScaler", "x_2": "StandardScaler"},
+]
+"""Input transformers, applied to a group, a variable or several variables."""
+
+input_transformer_ids: Final[list[str]] = ["group", "variable", "variables"]
+"""The identifiers of the input transformers."""
+
+
+@pytest.mark.parametrize(
+    "transformer",
+    [{}, GaussianProcessRegressor.default_transformer, *input_transformers],
+    ids=["none", "default", *input_transformer_ids],
+)
+def test_predict_std_training_point(dataset, transformer) -> None:
     """Test std prediction for a training point."""
+    model = GaussianProcessRegressor(
+        dataset, GaussianProcessRegressor_Settings(transformer=transformer)
+    )
+    model.learn()
     prediction_std = model.predict_std({"x_1": array([1.0]), "x_2": array([1.0])})
-    assert allclose(prediction_std, 0, atol=1e-3)
-    assert prediction_std.shape == (1, 2)
+    assert_allclose(prediction_std, 0, atol=1e-3)
 
 
 def test_predict_std_1d_output(model_1d) -> None:
     """Test std prediction for a training point with a 1d output."""
     prediction_std = model_1d.predict_std({"x_1": array([1.0]), "x_2": array([1.0])})
-    assert allclose(prediction_std, 0, atol=1e-3)
-    assert prediction_std.shape == (1, 1)
+    assert_allclose(prediction_std, 0, atol=1e-3)
+    assert prediction_std.shape == (1,)
 
 
 def test_predict_std_test_point(model) -> None:
@@ -143,14 +164,33 @@ def test_predict_std_input_array(model) -> None:
 
 
 @pytest.mark.parametrize(
-    ("x_1", "x_2"), [([1.0], [2.0]), ([[1.0], [1.0]], [[2.0], [2.0]])]
+    ("input_data", "shape"),
+    [
+        (array([1.0, 2.0]), (2,)),
+        (array([[1.0, 2.0], [1.0, 2.0]]), (2, 2)),
+        ({"x_1": array([1.0]), "x_2": array([2.0])}, (2,)),
+        ({"x_1": array([[1.0], [1.0]]), "x_2": array([[2.0], [2.0]])}, (2, 2)),
+    ],
+    ids=["array-1d", "array-2d", "dict-1d", "dict-2d"],
 )
-def test_predict_std_shape(model, x_1, x_2) -> None:
-    """Test the shape and content of standard deviation."""
-    input_value = {"x_1": array(x_1), "x_2": array(x_2)}
-    prediction_std = model.predict_std(input_value)
-    assert prediction_std.ndim == 2
-    assert prediction_std.shape[1] == 2
+def test_predict_std_shape(model, input_data, shape) -> None:
+    """Check the shape of predict_std() according to the format of the input data."""
+    assert model.predict_std(input_data).shape == shape
+
+
+@pytest.mark.parametrize("transformer", input_transformers, ids=input_transformer_ids)
+def test_predict_covariance_input_transformer(dataset, transformer) -> None:
+    """Check that predict_covariance() transforms the input data.
+
+    The covariance vanishes at a training point
+    only if the input data are transformed.
+    """
+    model = GaussianProcessRegressor(
+        dataset, GaussianProcessRegressor_Settings(transformer=transformer)
+    )
+    model.learn()
+    covariance = model.predict_covariance(array([[1.0, 1.0]]))
+    assert_allclose(covariance, 0, atol=1e-6)
 
 
 @pytest.mark.parametrize(
@@ -269,7 +309,7 @@ def test_std_multiple_output():
     dataset.add_output_group(y, variable_names="y")
     gpr = GaussianProcessRegressor(dataset)
     gpr.learn()
-    std = gpr.predict_std(array([0.25]))[0]
+    std = gpr.predict_std(array([0.25]))
     assert std[0] != std[1]
     assert std[0] == pytest.approx(std[1] / 10, rel=1e-9)
 
