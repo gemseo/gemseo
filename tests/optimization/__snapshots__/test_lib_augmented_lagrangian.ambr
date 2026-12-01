@@ -1,0 +1,13 @@
+# serializer version: 1
+# name: test_unknown_sub_problem_constraints[no-constraint]
+  "The sub-problem constraint name 'a' is not the name of a constraint of the problem; the problem has no constraint."
+# ---
+# name: test_unknown_sub_problem_constraints[one]
+  "The sub-problem constraint name 'a' is not the name of a constraint of the problem; the available name is 'c_eq'."
+# ---
+# name: test_unknown_sub_problem_constraints[several-available]
+  "The sub-problem constraint name 'a' is not the name of a constraint of the problem; the available names are 'c_eq', 'd'."
+# ---
+# name: test_unknown_sub_problem_constraints[several]
+  "The sub-problem constraint names 'a' and 'b' are not names of constraints of the problem; the available name is 'c_eq'."
+# ---

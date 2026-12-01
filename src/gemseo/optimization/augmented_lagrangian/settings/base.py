@@ -17,7 +17,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from collections.abc import Iterable  # noqa:TC003
 from typing import Annotated
 from typing import Any
 from typing import ClassVar
@@ -49,9 +48,18 @@ class BaseAugmentedLagrangianSettings(BaseOptimizerSettings):
         description="""The settings of the optimizer used to solve each sub-problem.""",
     )
 
-    sub_problem_constraints: Iterable[str] = Field(
+    # A tuple rather than a Sequence, so that pydantic also accepts a set
+    # or an iterator and stores the names once for all the sub-problems.
+    sub_problem_constraints: tuple[str, ...] = Field(
         default=(),
-        description="""The constraints to keep in the sub-problem.
+        description="""The names of the constraints to keep in the sub-problem.
+
+A name is either the name of a constraint of the problem
+or the name of the function it was built from,
+e.g. `"c"` for the constraint `"-[c-0.5]"` added with `value=0.5` and `positive=True`.
+The name of a constraint designates this constraint only,
+even when other constraints were built from a function with this name.
+A name matching no constraint raises a `ValueError`.
 
 If `empty`, all constraints are handled by the Augmented Lagrangian method
 which implies that the sub-problem is unconstrained.""",

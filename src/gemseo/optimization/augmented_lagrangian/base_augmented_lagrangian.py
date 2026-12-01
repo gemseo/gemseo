@@ -42,6 +42,7 @@ from gemseo.optimization.core.base_optimization_library import BaseOptimizationL
 from gemseo.optimization.factory import OptimizationLibraryFactory
 from gemseo.optimization.problem import OptimizationProblem
 from gemseo.space.transformation._working import project_onto_declared_domain
+from gemseo.util.string import pretty_repr
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -78,30 +79,43 @@ class BaseAugmentedLagrangian(BaseOptimizationLibrary[T]):
     _sub_problems: list[OptimizationProblem]
     """The sub problems appended in the sequence of optimization problem."""
 
+    __sub_problem_constraint_names: frozenset[str]
+    """The names of the constraints of the problem kept in the sub-problems."""
+
     def __init__(self, algo_name: str) -> None:  # noqa:D107
         super().__init__(algo_name)
         self.__n_obj_func_calls = 0
         self._function_outputs = {}
         self._sub_problems = []
+        self.__sub_problem_constraint_names = frozenset()
 
     @property
     def n_obj_func_calls(self) -> int:
         """The total number of objective function calls."""
         return self.__n_obj_func_calls
 
+    def _pre_run(self, problem: OptimizationProblem) -> None:
+        # Check the names before preparing the problem.
+        self.__sub_problem_constraint_names = self.__get_sub_problem_constraint_names(
+            problem
+        )
+        super()._pre_run(problem)
+
     def _run(self, problem: OptimizationProblem) -> tuple[str, Any]:
+        # An execution shall not depend on the previous ones.
+        self.__n_obj_func_calls = 0
+        self._sub_problems = []
         self._rho = self._settings.initial_rho
         self._update_options_callback = self._settings.update_options_callback
-
         problem_ineq_constraints = [
             constr
             for constr in problem.constraints.get_inequality_constraints()
-            if constr.name not in self._settings.sub_problem_constraints
+            if constr.name not in self.__sub_problem_constraint_names
         ]
         problem_eq_constraints = [
             constr
             for constr in problem.constraints.get_equality_constraints()
-            if constr.name not in self._settings.sub_problem_constraints
+            if constr.name not in self.__sub_problem_constraint_names
         ]
 
         # This library derives no problem,
@@ -181,6 +195,67 @@ class BaseAugmentedLagrangian(BaseOptimizationLibrary[T]):
     ) -> None:
         result.n_obj_call = self.__n_obj_func_calls
         super()._post_run(problem, result, max_input_space_dimension_to_log)
+
+    def __get_sub_problem_constraint_names(
+        self, problem: OptimizationProblem
+    ) -> frozenset[str]:
+        """Return the names of the constraints kept in the sub-problems.
+
+        A setting `sub_problem_constraints` can be the name of a constraint
+        or the name of the function it was built from,
+        e.g. `"c"` for the constraint `"-[c-0.5]"`
+        added with `value=0.5` and `positive=True`.
+        The name of a constraint designates this constraint only,
+        even when other constraints were built from a function with this name.
+
+        Args:
+            problem: The optimization problem.
+
+        Returns:
+            The names of the constraints of the problem kept in the sub-problems.
+
+        Raises:
+            ValueError: When a name is neither the name of a constraint
+                nor the name of the function it was built from.
+        """
+        names = set(self._settings.sub_problem_constraints)
+        names_to_original_names = {
+            constraint.name: constraint.original_name
+            for constraint in problem.constraints
+        }
+        constraint_names = names & names_to_original_names.keys()
+        original_names = names - constraint_names
+        constraint_names |= {
+            name
+            for name, original_name in names_to_original_names.items()
+            if original_name in original_names
+        }
+        known_names = {*names_to_original_names, *names_to_original_names.values()}
+        unknown_names = names - known_names
+        if unknown_names:
+            if len(unknown_names) == 1:
+                subject = "The sub-problem constraint name"
+                verb = "is not the name of a constraint"
+            else:
+                subject = "The sub-problem constraint names"
+                verb = "are not names of constraints"
+
+            if not known_names:
+                available = "the problem has no constraint"
+            elif len(known_names) == 1:
+                available = f"the available name is {pretty_repr(known_names)}"
+            else:
+                available = (
+                    f"the available names are {pretty_repr(known_names, use_and=False)}"
+                )
+
+            msg = (
+                f"{subject} {pretty_repr(unknown_names)} {verb} of the problem; "
+                f"{available}."
+            )
+            raise ValueError(msg)
+
+        return frozenset(constraint_names)
 
     @staticmethod
     def _check_termination_criteria(
@@ -301,9 +376,9 @@ class BaseAugmentedLagrangian(BaseOptimizationLibrary[T]):
         dspace.set_current_value(project_onto_declared_domain(dspace, x_init))
         sub_problem = OptimizationProblem(dspace)
         sub_problem.objective = lagrangian
-        for constraint in self._problem.constraints.get_originals():
-            if constraint.name in self._settings.sub_problem_constraints:
-                sub_problem.constraints.append(constraint)
+        for constraint in self._problem.constraints:
+            if constraint.name in self.__sub_problem_constraint_names:
+                sub_problem.constraints.append(constraint.original)
 
         if self._update_options_callback is not None:
             self._update_options_callback(
@@ -320,7 +395,7 @@ class BaseAugmentedLagrangian(BaseOptimizationLibrary[T]):
 
         self._sub_problems.append(sub_problem)
         # The Lagrangian and the sub-problem constraints are built from
-        # `.original` / `get_originals()`, so the sub-algorithm's own
+        # `.original`, so the sub-algorithm's own
         # iterations are recorded in the sub-problem's database only,
         # not in the top-level one; only its final `x_opt`, evaluated on
         # the top-level functions afterward, reaches it. There is
@@ -396,13 +471,20 @@ class BaseAugmentedLagrangian(BaseOptimizationLibrary[T]):
             The lagrangian function.
         """
         lagrangian = self._problem.objective.original
-        for constr in self._problem.constraints.get_originals():
-            if constr.name in ineq_lag:
+        for constraint in self._problem.constraints:
+            name = constraint.name
+            # The sub-problem constraints are handled by the sub-solver,
+            # whatever the multipliers computed by the derived class.
+            if name in self.__sub_problem_constraint_names:
+                continue
+
+            original = constraint.original
+            if name in ineq_lag:
                 lagrangian += aggregate_positive_sum_square(
-                    constr + ineq_lag[constr.name] / rho, scale=rho / 2
+                    original + ineq_lag[name] / rho, scale=rho / 2
                 )
-            if constr.name in eq_lag:
+            if name in eq_lag:
                 lagrangian += aggregate_sum_square(
-                    constr + eq_lag[constr.name] / rho, scale=rho / 2
+                    original + eq_lag[name] / rho, scale=rho / 2
                 )
         return lagrangian

@@ -67,6 +67,12 @@ class AugmentedLagrangianOrder1(
         super().__init__(algo_name)
         self.__lagrange_multiplier_calculator = None
 
+    def _pre_run(self, problem: OptimizationProblem) -> None:
+        # Discard a calculator left by a previous execution which raised an error,
+        # since _post_run was not called then.
+        self.__lagrange_multiplier_calculator = None
+        super()._pre_run(problem)
+
     def _post_run(
         self,
         problem: OptimizationProblem,
@@ -84,17 +90,21 @@ class AugmentedLagrangianOrder1(
         ineq_lag: dict[str, NumberArray],
         x_opt: NumberArray,
     ) -> None:  # noqa:D107
+        if not eq_lag and not ineq_lag:
+            # The sub-problem keeps all the constraints: no multiplier to update.
+            return
+
         if self.__lagrange_multiplier_calculator is None:
             self.__lagrange_multiplier_calculator = LagrangeMultipliers(self._problem)
 
         self.__lagrange_multiplier_calculator.compute(x_opt)
         lag_ms = self.__lagrange_multiplier_calculator.get_multipliers_arrays()
-        for constraint in self._problem.constraints.get_equality_constraints():
-            eq_lag[constraint.name] = lag_ms[LagrangeMultipliers.equality][
-                constraint.name
-            ]
+        # Only update the multipliers of the constraints handled by the augmented
+        # Lagrangian; the sub-problem constraints must not be penalized.
+        eq_multipliers = lag_ms[LagrangeMultipliers.equality]
+        for name in eq_lag:
+            eq_lag[name] = eq_multipliers[name]
 
-        for constraint in self._problem.constraints.get_inequality_constraints():
-            ineq_lag[constraint.name] = lag_ms[LagrangeMultipliers.inequality][
-                constraint.name
-            ]
+        ineq_multipliers = lag_ms[LagrangeMultipliers.inequality]
+        for name in ineq_lag:
+            ineq_lag[name] = ineq_multipliers[name]

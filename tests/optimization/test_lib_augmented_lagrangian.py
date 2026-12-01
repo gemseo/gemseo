@@ -21,6 +21,7 @@ import pytest
 from numpy import array
 from numpy import nan
 from numpy import zeros
+from numpy.testing import assert_allclose
 from numpy.testing import assert_equal
 
 from gemseo import execute_algo
@@ -41,6 +42,7 @@ from gemseo.problem.optimization.power_2 import Power2
 from gemseo.problem.optimization.rosenbrock import Rosenbrock
 from gemseo.space.design import DesignSpace
 from gemseo.util.pydantic import create_model
+from gemseo.util.testing.helper import assert_exception
 
 
 @pytest.mark.parametrize("problem", [Power2(), Rosenbrock(l_b=0, u_b=1.0)])
@@ -161,11 +163,18 @@ def test_2d_mixed(
     subsolver_constraints,
 ) -> None:
     """Test for lagrange multiplier inequality almost optimum."""
-    settings_model.sub_problem_constraints = subsolver_constraints
     settings_model.ftol_rel = 1e-3
     problem = analytical_test_2d_mixed_rank_deficient.formulation.problem
     if reformulate_constraints_with_slack_var:
+        original_names = problem.constraints.get_names()
         problem = problem.get_reformulated_problem_with_slack_variables()
+        # The reformulation renames the constraints.
+        new_names = dict(
+            zip(original_names, problem.constraints.get_names(), strict=True)
+        )
+        subsolver_constraints = [new_names[name] for name in subsolver_constraints]
+
+    settings_model.sub_problem_constraints = subsolver_constraints
     execute_algo(problem, settings_model=settings_model)
     lagrange = LagrangeMultipliers(problem)
     epsilon = 1e-3
@@ -244,34 +253,62 @@ def optimizer():
     return optimization_library_factory.create("Augmented_Lagrangian_Order_1")
 
 
-def test_solve_sub_problem_adds_constraints_with_rosenbrock(
-    rosenbrock_opt_problem, optimizer
+@pytest.mark.parametrize(
+    "algo_name", ["Augmented_Lagrangian_Order_0", "Augmented_Lagrangian_Order_1"]
+)
+def test_sub_problem_constraints_not_penalized(
+    rosenbrock_opt_problem, algo_name, monkeypatch
 ):
-    """Test that sub_problem.constraints.append is executed when constraints match."""
-    x_init = rosenbrock_opt_problem.input_space.get_current_value()
-    options = {
-        "normalize_design_space": True,
-        "sub_algorithm_settings": SLSQP_Settings(),
-        "initial_rho": 1.0,
-        "max_iter": 10,
-    }
-    settings = Augmented_Lagrangian_Order_1_Settings(**options)
-    optimizer.execute(rosenbrock_opt_problem, settings=settings)
-    optimizer._problem = rosenbrock_opt_problem
-    optimizer._settings = create_model(
-        optimizer.ALGORITHM_INFOS[optimizer.algo_name].settings_class,
+    """Check that only the constraints out of the sub-problem are penalized."""
+    # c_ineq depends only on x[1] while c_eq depends only on x[0].
+    rosenbrock_opt_problem.add_constraint(
+        ArrayFunction(
+            lambda x: array([x[1] - 0.5]),
+            name="c_ineq",
+            jac=lambda x: array([[0.0, 1.0]]),
+        ),
+        value=0.0,
+        constraint_type=ArrayFunction.ConstraintType.INEQ,
+    )
+    optimizer = optimization_library_factory.create(algo_name)
+    multipliers = []
+    update_lagrange_multipliers = optimizer._update_lagrange_multipliers
+
+    def spy(eq_lag, ineq_lag, x_opt):
+        update_lagrange_multipliers(eq_lag, ineq_lag, x_opt)
+        multipliers.append((dict(eq_lag), dict(ineq_lag)))
+
+    monkeypatch.setattr(optimizer, "_update_lagrange_multipliers", spy)
+    settings = optimizer.ALGORITHM_INFOS[algo_name].settings_class(
+        sub_algorithm_settings=SLSQP_Settings(),
         sub_problem_constraints=["c_eq"],
-        **options,
+        max_iter=3,
     )
+    optimizer.execute(rosenbrock_opt_problem, settings=settings)
 
-    _ = optimizer._BaseAugmentedLagrangian__solve_sub_problem(
-        lambda0={"c_eq": 0.0},
-        mu0={},
-        x_init=x_init,
-    )
+    # Only c_ineq has a multiplier, which the solution activates.
+    assert len(multipliers) > 1
+    for eq_lag, ineq_lag in multipliers:
+        assert not eq_lag
+        assert ineq_lag.keys() == {"c_ineq"}
+    assert multipliers[-1][1]["c_ineq"] > 0
 
-    assert len(optimizer._sub_problems[-1].constraints) > 0
-    assert "c_eq" in [c.name for c in optimizer._sub_problems[-1].constraints]
+    objective = rosenbrock_opt_problem.objective.original
+
+    def compute_penalty(sub_problem, x):
+        return sub_problem.objective.original.evaluate(x) - objective.evaluate(x)
+
+    sub_problems = optimizer._sub_problems
+    assert len(sub_problems) > 1
+    for sub_problem in sub_problems:
+        assert [c.name for c in sub_problem.constraints.get_originals()] == ["c_eq"]
+        # Changing c_eq alone does not change the penalty.
+        assert compute_penalty(sub_problem, array([0.2, 0.9])) == pytest.approx(
+            compute_penalty(sub_problem, array([0.9, 0.9]))
+        )
+
+    # Violating c_ineq is penalized once its multiplier has been updated.
+    assert compute_penalty(sub_problems[-1], array([0.2, 0.9])) > 0
 
 
 def test_solve_sub_problem_triggers_update_options_callback(
@@ -511,3 +548,132 @@ def test_relaxed_discrete_variable_order_1():
     )
     assert result.x_opt is not None
     assert design_space.get_current_value()[0] in {1, 5, 10}
+
+
+def test_lagrange_multiplier_calculator_reset_before_execution(optimizer):
+    """Check that a calculator left by a failed execution is not reused."""
+    other_problem = Rosenbrock()
+    stale_calculator = LagrangeMultipliers(other_problem)
+    optimizer._AugmentedLagrangianOrder1__lagrange_multiplier_calculator = (
+        stale_calculator
+    )
+    problem = Power2()
+    optimizer.execute(
+        problem,
+        settings=Augmented_Lagrangian_Order_1_Settings(
+            sub_algorithm_settings=SLSQP_Settings(), max_iter=50
+        ),
+    )
+    assert_allclose(problem.solution.x_opt, problem.get_solution()[0], atol=1e-2)
+
+
+@pytest.mark.parametrize(
+    ("constrained", "two_constraints", "names"),
+    [
+        (True, False, ["b", "c_eq", "a"]),
+        (True, False, ["a", "c_eq"]),
+        (True, True, ["a"]),
+        (False, False, ["a"]),
+    ],
+    ids=["several", "one", "several-available", "no-constraint"],
+)
+def test_unknown_sub_problem_constraints(
+    rosenbrock_opt_problem, optimizer, snapshot, constrained, two_constraints, names
+):
+    """Check that an unknown sub-problem constraint name raises an error."""
+    problem = rosenbrock_opt_problem if constrained else Rosenbrock()
+    if two_constraints:
+        problem.add_constraint(
+            ArrayFunction(
+                lambda x: array([x[1]]), name="d", jac=lambda x: array([[0.0, 1.0]])
+            ),
+            constraint_type=ArrayFunction.ConstraintType.INEQ,
+        )
+
+    settings = Augmented_Lagrangian_Order_1_Settings(
+        sub_algorithm_settings=SLSQP_Settings(),
+        sub_problem_constraints=names,
+    )
+    with assert_exception(ValueError, snapshot):
+        optimizer.execute(problem, settings=settings)
+
+    # The names are checked before the problem is evaluated.
+    assert len(problem.database) == 0
+
+
+@pytest.mark.parametrize(
+    ("add_constraint_c", "name", "expected"),
+    [
+        (False, "c", ["-[c-0.5]"]),
+        (False, "-[c-0.5]", ["-[c-0.5]"]),
+        (True, "c", ["c"]),
+    ],
+    ids=["original", "current", "current-before-original"],
+)
+def test_sub_problem_constraint_with_offset(
+    optimizer, add_constraint_c, name, expected
+):
+    """Check that a constraint built with a value can be named as the user did."""
+    problem = Rosenbrock(l_b=0, u_b=1.0)
+    if add_constraint_c:
+        problem.add_constraint(
+            ArrayFunction(
+                lambda x: array([x[1] - 0.9]),
+                name="c",
+                jac=lambda x: array([[0.0, 1.0]]),
+            ),
+            constraint_type=ArrayFunction.ConstraintType.INEQ,
+        )
+
+    problem.add_constraint(
+        ArrayFunction(
+            lambda x: array([x[0]]), name="c", jac=lambda x: array([[1.0, 0.0]])
+        ),
+        value=0.5,
+        constraint_type=ArrayFunction.ConstraintType.INEQ,
+        positive=True,
+    )
+    settings = Augmented_Lagrangian_Order_1_Settings(
+        sub_algorithm_settings=SLSQP_Settings(),
+        sub_problem_constraints=[name],
+        max_iter=3,
+    )
+    optimizer.execute(problem, settings=settings)
+    for sub_problem in optimizer._sub_problems:
+        assert sub_problem.constraints.get_names() == expected
+
+
+def test_executions_are_independent(optimizer, enable_function_statistics):
+    """Check that an execution does not keep the state of the previous one."""
+    settings = Augmented_Lagrangian_Order_1_Settings(
+        sub_algorithm_settings=SLSQP_Settings(), max_iter=50
+    )
+    first_problem = Power2()
+    optimizer.execute(first_problem, settings=settings)
+    first_n_calls = optimizer.n_obj_func_calls
+    assert first_n_calls > 0
+    first_n_sub_problems = len(optimizer._sub_problems)
+
+    second_problem = Power2()
+    result = optimizer.execute(second_problem, settings=settings)
+    assert optimizer.n_obj_func_calls == result.n_obj_call == first_n_calls
+    assert len(optimizer._sub_problems) == first_n_sub_problems
+
+
+def test_no_multiplier_computation_without_penalized_constraint(
+    rosenbrock_opt_problem, optimizer, monkeypatch
+):
+    """Check that no multiplier is computed when the sub-problem keeps them all."""
+    compute = Mock(wraps=LagrangeMultipliers.compute)
+    monkeypatch.setattr(
+        LagrangeMultipliers,
+        "compute",
+        lambda self, *args, **kwargs: compute(self, *args, **kwargs),
+    )
+    settings = Augmented_Lagrangian_Order_1_Settings(
+        sub_algorithm_settings=SLSQP_Settings(),
+        sub_problem_constraints=["c_eq"],
+        max_iter=3,
+    )
+    optimizer.execute(rosenbrock_opt_problem, settings=settings)
+    compute.assert_not_called()
