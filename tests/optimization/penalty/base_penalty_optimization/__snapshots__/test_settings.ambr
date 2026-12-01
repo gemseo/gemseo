@@ -1,0 +1,4 @@
+# serializer version: 1
+# name: test_scaling_threshold
+  'PenaltyOptimizationForTest does not support scaling_threshold, since its sub-problems are built on the original functions.'
+# ---
