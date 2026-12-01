@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import pytest
 from openturns import ProbabilitySimulationResult
+from openturns import SimulationResult
 
 from gemseo.uncertainty.reliability.factory import reliability_algorithm_factory
 from gemseo.uncertainty.reliability.openturns.form_settings import OT_FORM_Settings
@@ -101,5 +102,5 @@ def test_importance_sampling(
     probability = results["a"].probability
     raw_result = results["a"].raw_result
     assert probability == pytest.approx(expected, abs=1e-1)
-    assert isinstance(raw_result, ProbabilitySimulationResult)
+    assert isinstance(raw_result, (ProbabilitySimulationResult, SimulationResult))
     assert raw_result.getProbabilityEstimate() == probability

@@ -4,7 +4,7 @@ source = gemseo
 omit =
     # those paths are the installed ones, eventually under the env site-package
     */gemseo/post/_engine/colormap.py
-    */gemseo/util/compatibility/*.py
+    */gemseo/util/_compatibility/*.py
     */gemseo/util/testing/pytest_conftest.py
 
 [report]

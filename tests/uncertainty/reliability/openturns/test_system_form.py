@@ -47,6 +47,9 @@ from gemseo.uncertainty.reliability.openturns.system_form_settings import (
     OT_SystemFORM_Settings,
 )
 from gemseo.uncertainty.reliability.problem import ReliabilityProblem
+from gemseo.util._compatibility.openturns import (
+    system_form_ignores_non_positive_indices,
+)
 from gemseo.util.testing.helper import assert_exception
 
 if TYPE_CHECKING:
@@ -86,6 +89,14 @@ def f_2(u: RealArray) -> RealArray:
         The output value.
     """
     return u[[1]]
+
+
+_wrong_system_form_reason: Final[str] = (
+    "openturns 1.28 SystemFORM ignores the correlations "
+    "of an elementary event with a non-positive reliability index, "
+    "i.e. whose failure domain contains the origin of the standard space."
+)
+"""The reason why some SystemFORM analyses cannot run with openturns 1.28."""
 
 
 @pytest.fixture(scope="module")
@@ -308,6 +319,10 @@ def repeated_event_result(
 ) -> GemseoMultiFORMResult:
     """The result of the SystemFORM analysis of the problem with a repeated event."""
     compare_first_h, compare_second_h = repeated_h_comparisons
+    # The event h<0.5 has a negative reliability index.
+    if system_form_ignores_non_positive_indices and compare_first_h is lt:
+        pytest.skip(_wrong_system_form_reason)
+
     problem = _create_problem(
         normal_random_space,
         compare_first_h=compare_first_h,
@@ -361,6 +376,10 @@ def opposite_sides_result(normal_random_space) -> GemseoMultiFORMResult:
 
     The event is (h>0.5 and g1>0.4) or (h<0.5 and g2>0.3).
     """
+    # The event h<0.5 has a negative reliability index.
+    if system_form_ignores_non_positive_indices:
+        pytest.skip(_wrong_system_form_reason)
+
     problem = _create_problem(
         normal_random_space, compare_first_h=gt, compare_second_h=lt
     )
@@ -432,3 +451,101 @@ def test_execute_translates_singular_correlation_error(
     )
     with assert_exception(exception, snapshot):
         OT_SystemFORM().execute(problem)
+
+
+def _create_correlated_problem(random_space: RandomSpace) -> ReliabilityProblem:
+    """Create a problem whose event intersects two correlated elementary events.
+
+    The event is h<0.5 and g2<0.3,
+    whose elementary events both have a negative reliability index
+    and are correlated, as cov(h,g2)=1.
+
+    Args:
+        random_space: The uncertainty space.
+
+    Returns:
+        The problem.
+    """
+    problem = ReliabilityProblem(random_space)
+    h, g2 = problem.get_event_variables(
+        ArrayFunction(f_h, name="h"), ArrayFunction(f_g2, name="g2")
+    )
+    problem.add_event((h < 0.5) & (g2 < 0.3), event_name="a")
+    return problem
+
+
+def _create_origin_problem(random_space: RandomSpace) -> ReliabilityProblem:
+    """Create a problem whose event intersects two elementary events at the origin.
+
+    The event is h<0 and g2<0,
+    whose elementary events both have a design point at the origin
+    and are correlated, as cov(h,g2)=1.
+    The exact probability is 1/4+asin(1/2)/(2*pi)=1/3.
+
+    Args:
+        random_space: The uncertainty space.
+
+    Returns:
+        The problem.
+    """
+    problem = ReliabilityProblem(random_space)
+    h, g2 = problem.get_event_variables(
+        ArrayFunction(f_h, name="h"), ArrayFunction(f_g2, name="g2")
+    )
+    problem.add_event((h < 0.0) & (g2 < 0.0), event_name="a")
+    return problem
+
+
+def _create_orthogonal_repeated_problem(
+    random_space: RandomSpace,
+) -> ReliabilityProblem:
+    """Create a problem whose only repeated elementary event is not correlated.
+
+    The event is (h<0.5 and g1>0.4) or (h<0.5 and g1>0.6),
+    where h is orthogonal to g1,
+    so that the only reason to refuse it is the repetition of h<0.5,
+    whose reliability index is negative.
+
+    Args:
+        random_space: The uncertainty space.
+
+    Returns:
+        The problem.
+    """
+    problem = ReliabilityProblem(random_space)
+    h, g1 = problem.get_event_variables(
+        ArrayFunction(f_h, name="h"), ArrayFunction(f_g1, name="g1")
+    )
+    problem.add_event(
+        ((h < 0.5) & (g1 > 0.4)) | ((h < 0.5) & (g1 > 0.6)), event_name="a"
+    )
+    return problem
+
+
+@pytest.mark.skipif(
+    not system_form_ignores_non_positive_indices,
+    reason="Only openturns 1.28 SystemFORM ignores some correlations.",
+)
+@pytest.mark.parametrize(
+    "create_problem",
+    [
+        lambda space: _create_problem(space, lt, lt),
+        lambda space: _create_problem(space, gt, lt),
+        _create_correlated_problem,
+        _create_origin_problem,
+        _create_orthogonal_repeated_problem,
+    ],
+    ids=[
+        "repeated_event",
+        "opposite_sides",
+        "correlated_events",
+        "design_point_at_origin",
+        "repeated_event_only",
+    ],
+)
+def test_execute_with_ignored_correlations(
+    normal_random_space, create_problem, snapshot
+):
+    """Check the error raised when openturns ignores some correlations."""
+    with assert_exception(ValueError, snapshot):
+        OT_SystemFORM().execute(create_problem(normal_random_space))

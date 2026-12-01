@@ -8,6 +8,21 @@
 # name: test_execute_translates_singular_correlation_error[singular_correlation]
   "The probability of the event 'a' cannot be computed with OT_SystemFORM because the normals of the linearized limit states of three of its elementary events are linearly dependent, so their correlation matrix is singular."
 # ---
+# name: test_execute_with_ignored_correlations[correlated_events]
+  "The probability of the event 'a' cannot be computed with OT_SystemFORM, because one of its elementary events has a non-positive reliability index, i.e. a failure domain containing the origin of the standard space, and is correlated with another elementary event or used twice: the installed version of openturns ignores the correlations of such an elementary event in ot.SystemFORM and so computes a wrong probability. Use a sampling algorithm or openturns 1.27 instead."
+# ---
+# name: test_execute_with_ignored_correlations[design_point_at_origin]
+  "The probability of the event 'a' cannot be computed with OT_SystemFORM, because one of its elementary events has a non-positive reliability index, i.e. a failure domain containing the origin of the standard space, and is correlated with another elementary event or used twice: the installed version of openturns ignores the correlations of such an elementary event in ot.SystemFORM and so computes a wrong probability. Use a sampling algorithm or openturns 1.27 instead."
+# ---
+# name: test_execute_with_ignored_correlations[opposite_sides]
+  "The probability of the event 'a' cannot be computed with OT_SystemFORM, because one of its elementary events has a non-positive reliability index, i.e. a failure domain containing the origin of the standard space, and is correlated with another elementary event or used twice: the installed version of openturns ignores the correlations of such an elementary event in ot.SystemFORM and so computes a wrong probability. Use a sampling algorithm or openturns 1.27 instead."
+# ---
+# name: test_execute_with_ignored_correlations[repeated_event]
+  "The probability of the event 'a' cannot be computed with OT_SystemFORM, because one of its elementary events has a non-positive reliability index, i.e. a failure domain containing the origin of the standard space, and is correlated with another elementary event or used twice: the installed version of openturns ignores the correlations of such an elementary event in ot.SystemFORM and so computes a wrong probability. Use a sampling algorithm or openturns 1.27 instead."
+# ---
+# name: test_execute_with_ignored_correlations[repeated_event_only]
+  "The probability of the event 'a' cannot be computed with OT_SystemFORM, because one of its elementary events has a non-positive reliability index, i.e. a failure domain containing the origin of the standard space, and is correlated with another elementary event or used twice: the installed version of openturns ignores the correlations of such an elementary event in ot.SystemFORM and so computes a wrong probability. Use a sampling algorithm or openturns 1.27 instead."
+# ---
 # name: test_execute_without_event
   'OT_SystemFORM requires a reliability analysis problem with at least one event.'
 # ---

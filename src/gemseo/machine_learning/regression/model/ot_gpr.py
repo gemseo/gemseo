@@ -32,6 +32,8 @@ from openturns import ConstantBasisFactory
 from openturns import CovarianceModelImplementation
 from openturns import ExponentialModel
 from openturns import GaussianProcess
+from openturns import GaussianProcessFitter
+from openturns import GaussianProcessRegression
 from openturns import Interval
 from openturns import LinearBasisFactory
 from openturns import Log
@@ -54,15 +56,15 @@ from gemseo.machine_learning.data_formatter.regression_data_formatters import (
 from gemseo.machine_learning.regression.core.base_random_process_regressor import (
     BaseRandomProcessRegressor,
 )
+from gemseo.machine_learning.regression.model._gaussian_process_regression_result import (  # noqa: E501
+    GaussianProcessRegressionResult,
+)
 from gemseo.machine_learning.regression.model.ot_gpr_settings import CovarianceModel
 from gemseo.machine_learning.regression.model.ot_gpr_settings import (
     OTGaussianProcessRegressor_Settings,
 )
 from gemseo.machine_learning.regression.model.ot_gpr_settings import Trend
 from gemseo.space.design import DesignSpace
-from gemseo.util._compatibility.openturns import build_gpr_result
-from gemseo.util._compatibility.openturns import gpr_algo_class
-from gemseo.util._compatibility.openturns import linear_algebra_resource_key
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -230,7 +232,9 @@ class OTGaussianProcessRegressor(BaseRandomProcessRegressor):
             )
         else:
             linear_algebra_method = "LAPACK"
-        ResourceMap.SetAsString(linear_algebra_resource_key, linear_algebra_method)
+        ResourceMap.SetAsString(
+            "GaussianProcessFitter-LinearAlgebra", linear_algebra_method
+        )
 
     def _fit(self, input_data: RealArray, output_data: RealArray) -> None:
         log_flags = Log.Flags()
@@ -240,7 +244,7 @@ class OTGaussianProcessRegressor(BaseRandomProcessRegressor):
             AggregatedFunction([basis.build(k)] * output_data.shape[1])
             for k in range(basis.getSize())
         ])
-        algo = gpr_algo_class(
+        algo = GaussianProcessFitter(
             input_data, output_data, self.__covariance_model, multioutput_basis
         )
         Log.Show(log_flags)
@@ -267,7 +271,9 @@ class OTGaussianProcessRegressor(BaseRandomProcessRegressor):
         algo.setOptimizationAlgorithm(optimizer)
         algo.setOptimizationBounds(self.__optimization_space)
         algo.run()
-        self.algo = build_gpr_result(algo)
+        regression = GaussianProcessRegression(algo.getResult())
+        regression.run()
+        self.algo = GaussianProcessRegressionResult(regression.getResult())
 
     def _predict(self, input_data: RealArray) -> RealArray:
         return atleast_2d(self.algo.getConditionalMean(input_data))

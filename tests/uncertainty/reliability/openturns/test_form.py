@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import pickle
+from typing import Final
 
 import pytest
 from numpy import array
@@ -23,6 +24,7 @@ from openturns import AnalyticalResult
 from openturns import CorrelationMatrix
 from openturns import FORMResult
 from openturns import NormalCopula
+from packaging.version import parse as parse_version
 
 from gemseo.core.function.array_function import ArrayFunction
 from gemseo.space.random import RandomSpace
@@ -35,8 +37,17 @@ from gemseo.uncertainty.reliability.openturns.optimizer import BaseOTOptimizer
 from gemseo.uncertainty.reliability.openturns.optimizer import NLoptAlgorithmName
 from gemseo.uncertainty.reliability.openturns.optimizer import OTNLopt
 from gemseo.uncertainty.reliability.problem import ReliabilityProblem
+from gemseo.util._compatibility.openturns import ot_version
 from gemseo.util.comparison import compare_dict_of_arrays
 from gemseo.util.testing.helper import assert_exception
+
+_n_calls: Final[tuple[int, int]] = (
+    (36, 32) if ot_version < parse_version("1.28") else (35, 31)
+)
+"""The numbers of calls of the limit-state function.
+
+FORM evaluates it once less since openturns 1.28.
+"""
 
 
 @pytest.mark.parametrize("settings", [None, *BaseOTOptimizer.__subclasses__()])
@@ -138,7 +149,7 @@ def test_empty_random_space(f, snapshot):
 
 @pytest.mark.parametrize(
     ("use_database", "length", "n_calls"),
-    [(False, (0, 0), (36, 32)), (True, (31, 29), (36, 32)), (None, (0, 0), (36, 32))],
+    [(False, (0, 0), _n_calls), (True, (31, 29), _n_calls), (None, (0, 0), _n_calls)],
 )
 def test_database(problem, use_database, length, n_calls, enable_function_statistics):
     """Test the use of the database."""

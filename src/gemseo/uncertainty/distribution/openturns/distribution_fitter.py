@@ -54,12 +54,18 @@ def _get_ot_distribution_factories() -> dict[str, type[DistributionFactory]]:
     """
     distribution_name_to_ot_factory = {}
     for ot_factory in DistributionFactory.GetContinuousUniVariateFactories():
-        if "SmoothedUniformFactory" not in str(ot_factory):
-            factory_class_name = ot_factory.getImplementation().getClassName()
+        # Since openturns 1.28,
+        # this list includes factories of openturns.experimental,
+        # e.g. InverseGammaFactory,
+        # which are skipped as they are not in openturns.
+        # Unless openturns.experimental is imported,
+        # their implementation is a raw SWIG object without getClassName(),
+        # so the class name is read from str(), which works for any factory.
+        factory_class_name = str(ot_factory)
+        factory_class = getattr(ots, factory_class_name, None)
+        if factory_class is not None and factory_class_name != "SmoothedUniformFactory":
             distribution_name = factory_class_name.split("Factory")[0]
-            distribution_name_to_ot_factory[distribution_name] = getattr(
-                ots, factory_class_name
-            )
+            distribution_name_to_ot_factory[distribution_name] = factory_class
 
     return distribution_name_to_ot_factory
 

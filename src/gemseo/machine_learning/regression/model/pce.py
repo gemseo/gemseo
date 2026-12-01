@@ -105,13 +105,13 @@ from openturns import LeastSquaresStrategy
 from openturns import OrthogonalBasis
 from openturns import OrthogonalProductPolynomialFactory
 from openturns import Point
-from openturns import StandardDistributionPolynomialFactory
 
 from gemseo.dataset.io_dataset import IODataset
 from gemseo.machine_learning.regression.core.base_fce import BaseFCERegressor
 from gemseo.machine_learning.regression.model.pce_settings import CleaningOptions
 from gemseo.machine_learning.regression.model.pce_settings import PCERegressor_Settings
 from gemseo.uncertainty.distribution.openturns.joint import OTJointDistribution
+from gemseo.util._compatibility.openturns import distribution_polynomial_factory_class
 from gemseo.util.pydantic import create_model
 from gemseo.util.string import pretty_str
 
@@ -294,7 +294,7 @@ class PCERegressor(BaseFCERegressor):
         )
         polynomial_basis = OrthogonalProductPolynomialFactory(
             [
-                StandardDistributionPolynomialFactory(marginal)
+                distribution_polynomial_factory_class(marginal)
                 for marginal in self.__composed_distribution.getDistributionCollection()
             ],
             enumerate_function,

@@ -23,126 +23,65 @@ from typing import Final
 from packaging.version import parse as parse_version
 
 if TYPE_CHECKING:
-    from openturns import CovarianceMatrix
-    from openturns import CovarianceModel
-    from openturns import Function
-    from openturns import Point
-    from openturns import Sample
     from packaging.version import Version
 
 ot_version: Final[Version] = parse_version(version("openturns"))
 
-_ot_1_27: Final[Version] = parse_version("1.27")
+_ot_1_28: Final[Version] = parse_version("1.28")
 
-if ot_version >= _ot_1_27:
-    from openturns import GaussianProcessConditionalCovariance
-    from openturns import GaussianProcessFitter
-    from openturns import GaussianProcessRegression
-    from openturns import GaussianProcessRegressionResult as OTGPRResult
+system_form_ignores_non_positive_indices: Final[bool] = (
+    _ot_1_28 <= ot_version < parse_version("1.29")
+)
+"""Whether `ot.SystemFORM` ignores the correlations of some elementary events.
 
-    gpr_algo_class = GaussianProcessFitter
-    """The OpenTURNS class fitting the covariance model of a Gaussian process."""
+openturns 1.28 `ot.SystemFORM` replaces the unit direction of the design point
+of an elementary event with a non-positive generalised reliability index
+by the zero vector,
+and so computes the probability of an intersection
+as if this event were independent of the others.
 
-    _gpr_conditional_covariance_class = GaussianProcessConditionalCovariance
-    """The OpenTURNS class owning `getConditionalCovariance`."""
+This bug is
+[openturns#3444](https://github.com/openturns/openturns/issues/3444),
+milestoned 1.29.
+The flag is false from 1.29 on,
+so that the tests depending on it check the fix
+when the upper bound of openturns is raised.
+"""
 
-    linear_algebra_resource_key = "GaussianProcessFitter-LinearAlgebra"
-    """The `ResourceMap` key setting the linear algebra method of the GP fitter."""
+if ot_version >= _ot_1_28:
+    from openturns import UniVariateDistributionPolynomialFactory
 
-    class GaussianProcessRegressionResult:
-        """The result of the Gaussian process regression (GPR).
-
-        The API of OpenTURNS 1.27 splits the conditional mean and covariance off the
-        result object onto a separate `GaussianProcessConditionalCovariance` object.
-        This adapter recombines them
-        so that the rest of GEMSEO can keep calling the same methods
-        (`getConditionalMean`, `getConditionalCovariance`, `getMetaModel`,
-        `getCovarianceModel` and `getTrendCoefficients`)
-        regardless of the OpenTURNS version.
-        """
-
-        result: OTGPRResult
-        """The Gaussian process regression result from OpenTURNS."""
-
-        __conditional: GaussianProcessConditionalCovariance
-        """The conditional covariance post-processing."""
-
-        def __init__(self, regression_result: OTGPRResult) -> None:
-            """
-            Args:
-                regression_result: The Gaussian process regression result
-                    from OpenTURNS.
-            """  # noqa: D205, D212
-            self.result = regression_result
-            self.__conditional = GaussianProcessConditionalCovariance(regression_result)
-
-        def getConditionalMean(self, input_data: Sample) -> Sample:  # noqa: N802
-            """Compute the conditional mean.
-
-            Args:
-                input_data: The input point.
-
-            Returns:
-                The conditional mean at the input point.
-            """
-            return self.__conditional.getConditionalMean(input_data)
-
-        def getConditionalCovariance(  # noqa: N802
-            self, input_data: Sample
-        ) -> CovarianceMatrix:
-            """Compute the conditional covariance.
-
-            Args:
-                input_data: The input point.
-
-            Returns:
-                The conditional covariance at the input point.
-            """
-            return self.__conditional.getConditionalCovariance(input_data)
-
-        def getMetaModel(self) -> Function:  # noqa: N802
-            """Get the metamodel.
-
-            Returns:
-                The metamodel.
-            """
-            return self.result.getMetaModel()
-
-        def getCovarianceModel(self) -> CovarianceModel:  # noqa: N802
-            """Get the covariance model.
-
-            Returns:
-                The covariance model.
-            """
-            return self.result.getCovarianceModel()
-
-        def getTrendCoefficients(self) -> Point:  # noqa: N802
-            """Get the coefficients of the trend.
-
-            Returns:
-                The coefficients of the trend.
-            """
-            return self.result.getTrendCoefficients()
-
-    def build_gpr_result(  # noqa: D103
-        algo: GaussianProcessFitter,
-    ) -> GaussianProcessRegressionResult:
-        regression = GaussianProcessRegression(algo.getResult())
-        regression.run()
-        return GaussianProcessRegressionResult(regression.getResult())
-
+    distribution_polynomial_factory_class = UniVariateDistributionPolynomialFactory
+    """The OpenTURNS class building the orthonormal polynomials of a distribution."""
 else:
-    from openturns import KrigingAlgorithm
-    from openturns import KrigingResult
+    from openturns import StandardDistributionPolynomialFactory
 
-    gpr_algo_class = KrigingAlgorithm
-    """The OpenTURNS class fitting the covariance model of a Gaussian process."""
+    distribution_polynomial_factory_class = StandardDistributionPolynomialFactory
+    """The OpenTURNS class building the orthonormal polynomials of a distribution."""
 
-    _gpr_conditional_covariance_class = KrigingResult
-    """The OpenTURNS class owning `getConditionalCovariance`."""
 
-    linear_algebra_resource_key = "KrigingAlgorithm-LinearAlgebra"
-    """The `ResourceMap` key setting the linear algebra method of the GP fitter."""
+def __getattr__(name: str) -> type:
+    """Resolve the names moved out of this module.
 
-    def build_gpr_result(algo: KrigingAlgorithm) -> KrigingResult:  # noqa: D103
-        return algo.getResult()
+    The pre-release 7.0.0rc0 defined `GaussianProcessRegressionResult` here,
+    and the models saved with this version refer to it,
+    so this function keeps them loadable.
+
+    Args:
+        name: The name of the attribute.
+
+    Returns:
+        The class `GaussianProcessRegressionResult`.
+
+    Raises:
+        AttributeError: When the name is not `GaussianProcessRegressionResult`.
+    """
+    if name == "GaussianProcessRegressionResult":
+        from gemseo.machine_learning.regression.model._gaussian_process_regression_result import (  # noqa: E501
+            GaussianProcessRegressionResult,
+        )
+
+        return GaussianProcessRegressionResult
+
+    msg = f"module '{__name__}' has no attribute '{name}'"
+    raise AttributeError(msg)
