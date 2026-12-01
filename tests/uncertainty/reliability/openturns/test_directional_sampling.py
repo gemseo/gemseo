@@ -15,7 +15,7 @@
 from __future__ import annotations
 
 import pytest
-from openturns import SimulationResult
+from openturns import ProbabilitySimulationResult
 
 from gemseo.uncertainty.reliability.openturns.directional_sampling import (
     OT_DirectionalSampling,
@@ -62,5 +62,5 @@ def test_directional_sampling(function, random_space, settings, greater, expecte
     probability = results["a"].probability
     raw_result = results["a"].raw_result
     assert probability == pytest.approx(expected, abs=1e-3)
-    assert isinstance(raw_result, SimulationResult)
+    assert isinstance(raw_result, ProbabilitySimulationResult)
     assert raw_result.getProbabilityEstimate() == probability

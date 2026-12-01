@@ -20,9 +20,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from openturns import OrthogonalProductPolynomialFactory
-from openturns import StandardDistributionPolynomialFactory
 
 from gemseo.machine_learning._basis.base_ot_basis import BaseOTBasis
+from gemseo.util._compatibility.openturns import distribution_polynomial_factory_class
 
 if TYPE_CHECKING:
     from openturns import LinearEnumerateFunction
@@ -36,7 +36,7 @@ class Polynomial(BaseOTBasis):
     ) -> OrthogonalProductPolynomialFactory:
         return OrthogonalProductPolynomialFactory(
             [
-                StandardDistributionPolynomialFactory(
+                distribution_polynomial_factory_class(
                     self._distribution.distribution.getMarginal(i)
                 )
                 for i in range(input_dimension)

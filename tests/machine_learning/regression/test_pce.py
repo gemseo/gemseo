@@ -25,6 +25,7 @@ import logging
 from copy import deepcopy
 from pickle import dump
 from pickle import load
+from typing import Final
 
 import pytest
 from numpy import array
@@ -33,6 +34,7 @@ from numpy import sin
 from numpy.testing import assert_almost_equal
 from numpy.testing import assert_equal
 from openturns import FunctionalChaosRandomVector
+from packaging.version import parse as parse_version
 
 from gemseo import sample_disciplines
 from gemseo.dataset.io_dataset import IODataset
@@ -56,8 +58,12 @@ from gemseo.uncertainty.distribution.scipy.normal_settings import (
 from gemseo.uncertainty.distribution.scipy.uniform_settings import (
     SPUniformDistribution_Settings,
 )
+from gemseo.util._compatibility.openturns import ot_version
 from gemseo.util.comparison import compare_dict_of_arrays
 from gemseo.util.testing.helper import assert_exception
+
+_ot_before_1_28: Final[bool] = ot_version < parse_version("1.28")
+"""Whether openturns is older than 1.28, which changed the sparse functional chaos."""
 
 
 @pytest.fixture(scope="module")
@@ -443,7 +449,10 @@ def test_learning_cleaning_options_logging(
         assert message in logged_warning_messages
 
 
-@pytest.mark.parametrize(("max_considered_terms", "n_coefficients"), [(18, 5), (10, 3)])
+@pytest.mark.parametrize(
+    ("max_considered_terms", "n_coefficients"),
+    [(18, 5 if _ot_before_1_28 else 4), (10, 3)],
+)
 def test_learning_cleaning_max_considered_terms(
     ishigami_dataset, ishigami_probability_space, max_considered_terms, n_coefficients
 ) -> None:
@@ -463,7 +472,8 @@ def test_learning_cleaning_max_considered_terms(
 
 
 @pytest.mark.parametrize(
-    ("most_significant", "n_coefficients"), [(10, [8, 9]), (5, [6])]
+    ("most_significant", "n_coefficients"),
+    [(10, [8, 9] if _ot_before_1_28 else [7]), (5, [6] if _ot_before_1_28 else [5])],
 )
 def test_learning_cleaning_most_significant(
     ishigami_dataset, ishigami_probability_space, most_significant, n_coefficients
@@ -485,7 +495,11 @@ def test_learning_cleaning_most_significant(
 
 
 @pytest.mark.parametrize(
-    ("significance_factor", "n_coefficients"), [(1e-4, [8, 9]), (1e-1, [8])]
+    ("significance_factor", "n_coefficients"),
+    [
+        (1e-4, [8, 9] if _ot_before_1_28 else [7]),
+        (1e-1, [8] if _ot_before_1_28 else [6]),
+    ],
 )
 def test_learning_cleaning_significance_factor(
     ishigami_dataset, ishigami_probability_space, significance_factor, n_coefficients
@@ -754,19 +768,17 @@ def test_differentiation_wrt_special_variable_sub_samples(dataset, probability_s
 
 
 def test_basis_functions(ishigami_pce):
-    """Check the basis_functions attribute."""
+    """Check the basis functions composed with the isoprobabilistic transformation.
+
+    Only the composition is checked,
+    as openturns 1.28 builds the basis functions on the input distribution
+    and no longer on its standard representative,
+    so that the isoprobabilistic transformation is the identity map since this version.
+    """
     basis_functions = ishigami_pce._basis_functions
     assert len(basis_functions) == 10
-    result = array(basis_functions[1](array([[1.0, 1.0, 1.0], [2.0, 2.0, 2.0]])))
-    assert_almost_equal(result, array([[1.7320508], [3.4641016]]))
-
-
-def test_isoprobabilistic_transformation(ishigami_pce):
-    """Check the isoprobabilistic_transformation attribute."""
-    result = ishigami_pce._isoprobabilistic_transformation(
+    transformed_input_data = ishigami_pce._isoprobabilistic_transformation(
         array([[1.0, 1.0, 1.0], [2.0, 2.0, 2.0]])
     )
-    assert_almost_equal(
-        result,
-        array([[0.3183099, 0.3183099, 0.3183099], [0.6366198, 0.6366198, 0.6366198]]),
-    )
+    result = array(basis_functions[1](transformed_input_data))
+    assert_almost_equal(result, array([[0.5513289], [1.1026578]]))

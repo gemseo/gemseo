@@ -15,7 +15,7 @@
 from __future__ import annotations
 
 import pytest
-from openturns import SimulationResult
+from openturns import ProbabilitySimulationResult
 
 from gemseo.uncertainty.reliability.openturns.subset_sampling import OT_SubsetSampling
 from gemseo.uncertainty.reliability.openturns.subset_sampling_settings import (
@@ -60,5 +60,5 @@ def test_subset_sampling(function, random_space, settings, greater, expected):
     probability = results["a"].probability
     raw_result = results["a"].raw_result
     assert probability == pytest.approx(expected, abs=1e-1)
-    assert isinstance(raw_result, SimulationResult)
+    assert isinstance(raw_result, ProbabilitySimulationResult)
     assert raw_result.getProbabilityEstimate() == probability

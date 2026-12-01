@@ -78,7 +78,8 @@ def test_restore_state() -> None:
 def test_restore_unused_generator() -> None:
     """Check that an unused generator is left in a valid state on exit.
 
-    The state of a generator not used yet is not initialized
+    Before openturns 1.28,
+    the state of a generator not used yet is not initialized
     and would make the generator draw invalid numbers if restored,
     e.g. -1 from the uniform distribution over [0, 1].
     On exit, the generator is instead in the state it would have been initialized to,
@@ -90,10 +91,8 @@ def test_restore_unused_generator() -> None:
 from numpy import array
 from openturns import RandomGenerator
 from openturns import Uniform
-from gemseo.uncertainty.sensitivity._seeding import _is_initialized
 from gemseo.uncertainty.sensitivity._seeding import seed_ot_random_generator
 
-assert not _is_initialized(RandomGenerator.GetState())
 with seed_ot_random_generator(1):
     Uniform(0.0, 1.0).getSample(10)
 

@@ -31,6 +31,8 @@ from numpy import zeros
 from numpy.testing import assert_allclose
 from numpy.testing import assert_equal
 from openturns import CovarianceMatrix
+from openturns import GaussianProcessConditionalCovariance
+from openturns import GaussianProcessFitter
 from openturns import GeneralizedExponential
 from openturns import MaternModel
 from openturns import NLopt
@@ -52,8 +54,6 @@ from gemseo.machine_learning.regression.model.ot_gpr_settings import (
 from gemseo.machine_learning.regression.model.ot_gpr_settings import Trend
 from gemseo.problem.optimization.rosenbrock import Rosenbrock
 from gemseo.space.design import DesignSpace
-from gemseo.util._compatibility.openturns import _gpr_conditional_covariance_class
-from gemseo.util._compatibility.openturns import gpr_algo_class
 
 if TYPE_CHECKING:
     from numpy import ndarray
@@ -219,15 +219,15 @@ def test_kriging_predict_std(transformer, dataset, x1, x2):
     kriging = OTGaussianProcessRegressor(
         dataset, OTGaussianProcessRegressor_Settings(transformer=transformer)
     )
-    original_method = _gpr_conditional_covariance_class.getConditionalCovariance
+    original_method = GaussianProcessConditionalCovariance.getConditionalCovariance
     v1 = 4.0 + x1 + x2
     v2 = 9.0 + x1 + x2
-    _gpr_conditional_covariance_class.getConditionalCovariance = Mock(
+    GaussianProcessConditionalCovariance.getConditionalCovariance = Mock(
         return_value=CovarianceMatrix(2, [v1, 0.5, 0.5, v2])
     )
     kriging.learn()
     assert_allclose(kriging.predict_std(array([x1, x2])), array([v1, v2]) ** 0.5)
-    _gpr_conditional_covariance_class.getConditionalCovariance = original_method
+    GaussianProcessConditionalCovariance.getConditionalCovariance = original_method
 
 
 @pytest.mark.parametrize(
@@ -333,7 +333,7 @@ def test_default_optimizer(dataset):
         dataset,
         OTGaussianProcessRegressor_Settings(multi_start_algo_settings=None),
     )
-    with mock.patch.object(gpr_algo_class, "setOptimizationAlgorithm") as method:
+    with mock.patch.object(GaussianProcessFitter, "setOptimizationAlgorithm") as method:
         model.learn()
 
     assert method.call_args.args[0].__class__.__name__ == "TNC"
@@ -348,7 +348,7 @@ def test_custom_optimizer(dataset):
             optimizer=optimizer, multi_start_algo_settings=None
         ),
     )
-    with mock.patch.object(gpr_algo_class, "setOptimizationAlgorithm") as method:
+    with mock.patch.object(GaussianProcessFitter, "setOptimizationAlgorithm") as method:
         model.learn()
 
     assert method.call_args.args[0] == optimizer
@@ -384,7 +384,7 @@ def test_custom_optimization_space(dataset, optimization_space_type):
             optimization_space=optimization_space, multi_start_algo_settings=None
         ),
     )
-    with mock.patch.object(gpr_algo_class, "setOptimizationBounds") as method:
+    with mock.patch.object(GaussianProcessFitter, "setOptimizationBounds") as method:
         model.learn()
 
     interval = method.call_args.args[0]
@@ -421,7 +421,7 @@ def test_multi_start_optimization(dataset):
             multi_start_algo_settings=LHS_Settings(n_samples=9, strength=2),
         ),
     )
-    with mock.patch.object(gpr_algo_class, "setOptimizationAlgorithm") as method:
+    with mock.patch.object(GaussianProcessFitter, "setOptimizationAlgorithm") as method:
         model.learn()
 
     optimizer = method.call_args.args[0]

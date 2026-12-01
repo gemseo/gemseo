@@ -358,19 +358,17 @@ def test_fce_jacobian_error(option_name, snapshot):
 
 
 def test_basis_functions(regressor):
-    """Check the basis_functions attribute."""
+    """Check the basis functions composed with the isoprobabilistic transformation.
+
+    Only the composition is checked,
+    as openturns 1.28 builds the basis functions on the input distribution
+    and no longer on its standard representative,
+    so that the isoprobabilistic transformation is the identity map since this version.
+    """
     basis_functions = regressor._basis_functions
     assert len(basis_functions) == 10
-    result = array(basis_functions[1](array([[1.0, 1.0, 1.0], [2.0, 2.0, 2.0]])))
-    assert_almost_equal(result, array([[1.7320508], [3.4641016]]))
-
-
-def test_isoprobabilistic_transformation(regressor):
-    """Check the isoprobabilistic_transformation attribute."""
-    result = regressor._isoprobabilistic_transformation(
+    transformed_input_data = regressor._isoprobabilistic_transformation(
         array([[1.0, 1.0, 1.0], [2.0, 2.0, 2.0]])
     )
-    assert_almost_equal(
-        result,
-        array([[0.3183099, 0.3183099, 0.3183099], [0.6366198, 0.6366198, 0.6366198]]),
-    )
+    result = array(basis_functions[1](transformed_input_data))
+    assert_almost_equal(result, array([[0.5513289], [1.1026578]]))
