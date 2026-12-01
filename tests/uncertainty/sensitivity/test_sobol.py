@@ -34,6 +34,7 @@ from numpy import pi
 from numpy import sign
 from numpy import sin
 from numpy import zeros
+from numpy.testing import assert_allclose
 from numpy.testing import assert_almost_equal
 from numpy.typing import NDArray
 
@@ -452,6 +453,97 @@ def test_output_standard_deviations(sobol) -> None:
     )
 
 
+def _create_from_compute_samples(
+    discipline: Discipline, space: RandomSpace, algo_settings: MC_Settings | None
+) -> SobolAnalysis:
+    """Return a Sobol' analysis whose samples come from `compute_samples`.
+
+    Args:
+        discipline: The discipline to sample.
+        space: The random space of the input variables.
+        algo_settings: The settings of the DOE algorithm, if any.
+
+    Returns:
+        The Sobol' analysis.
+    """
+    analysis = SobolAnalysis()
+    analysis.compute_samples([discipline], space, 20, algo_settings=algo_settings)
+    return analysis
+
+
+def _create_from_samples(
+    discipline: Discipline, space: RandomSpace, algo_settings: MC_Settings | None
+) -> SobolAnalysis:
+    """Return a Sobol' analysis created from i.i.d. samples.
+
+    Args:
+        discipline: The discipline to sample.
+        space: The random space of the input variables.
+        algo_settings: The settings of the DOE algorithm.
+
+    Returns:
+        The Sobol' analysis.
+    """
+    return SobolAnalysis(
+        sample_disciplines(
+            [discipline], space, ["y", "n"], algo_settings_model=algo_settings
+        )
+    )
+
+
+def _create_from_restored_misc(
+    discipline: Discipline, space: RandomSpace, algo_settings: MC_Settings | None
+) -> SobolAnalysis:
+    """Return a Sobol' analysis created from samples saved with gemseo 6.3.
+
+    These samples store the output variances and standard deviations
+    as `object` arrays.
+
+    Args:
+        discipline: The discipline to sample.
+        space: The random space of the input variables.
+        algo_settings: The settings of the DOE algorithm, if any.
+
+    Returns:
+        The Sobol' analysis.
+    """
+    dataset = _create_from_compute_samples(discipline, space, algo_settings).dataset
+    for key in ("output_variances", "output_standard_deviations"):
+        dataset.misc[key] = {
+            name: value.astype(object) for name, value in dataset.misc[key].items()
+        }
+
+    return SobolAnalysis(dataset)
+
+
+@pytest.mark.parametrize(
+    ("create_analysis", "algo_settings"),
+    [
+        (_create_from_compute_samples, None),
+        (_create_from_compute_samples, MC_Settings()),
+        (_create_from_samples, MC_Settings(n_samples=20)),
+        (_create_from_restored_misc, None),
+    ],
+    ids=["pick_and_freeze", "monte_carlo", "from_samples", "restored_from_misc"],
+)
+def test_integer_output_variances(create_analysis, algo_settings) -> None:
+    """Check that an integer output does not make the output variances non-numeric.
+
+    The dataset stores an integer output as a pandas `Int64` column,
+    which mixed with float columns used to give `object` variances.
+    """
+    space = RandomSpace()
+    for name in ("x1", "x2"):
+        space.add_variable(name, OTUniformDistribution_Settings())
+
+    discipline = AnalyticDiscipline({"y": "x1+2*x2", "n": "2"})
+    analysis = create_analysis(discipline, space, algo_settings)
+    assert analysis.dataset.get_view(variable_names="n").dtypes.iloc[0] == "Int64"
+    for name in ("y", "n"):
+        assert analysis.output_variances[name].dtype == float
+        assert analysis.output_standard_deviations[name].dtype == float
+
+
 @pytest.mark.parametrize("use_variance", [False, True])
 @pytest.mark.parametrize("order", ["first", "second", "total"])
 def test_unscale_indices(sobol, use_variance, order) -> None:
@@ -552,6 +644,63 @@ def test_output_variance_cv(
     assert_almost_equal(sobol.output_variances["z"][0], 20.91, decimal=decimal)
     # sobol is a module-scoped fixture and so the original indexes must be restored.
     sobol.compute_indices()
+
+
+def test_output_standard_deviations_cv(sobol_cv) -> None:
+    """Check that the standard deviations computed with control variates
+    match the variances.
+
+    The variances of the Ishigami outputs are positive,
+    and so a relative tolerance alone is enough.
+    """
+    for output_name, variance in sobol_cv.output_variances.items():
+        assert_allclose(
+            sobol_cv.output_standard_deviations[output_name] ** 2,
+            variance,
+            rtol=1e-12,
+            atol=0,
+        )
+
+
+@pytest.fixture
+def sobol_with_cv(
+    discipline: Discipline,
+    random_space: RandomSpace,
+    discipline_cv1: Discipline,
+    cv1_stat: StatisticsType,
+) -> tuple[SobolAnalysis, dict[str, NDArray[float]]]:
+    """A Sobol' analysis whose indices are computed with a control variate.
+
+    Returns:
+        The Sobol' analysis
+        and the output variances estimated from the samples.
+    """
+    analysis = SobolAnalysis()
+    analysis.compute_samples([discipline], random_space, 100)
+    sample_output_variances = {
+        name: value.copy() for name, value in analysis.output_variances.items()
+    }
+    cv1 = analysis.ControlVariate(
+        discipline=discipline_cv1, indices=cv1_stat[1], variance=cv1_stat[0]
+    )
+    analysis.compute_indices(control_variates=cv1)
+    return analysis, sample_output_variances
+
+
+def test_output_variances_after_cv(sobol_with_cv) -> None:
+    """Check that the indices computed without control variates
+    use the sample variances."""
+    analysis, sample_output_variances = sobol_with_cv
+    analysis.compute_indices()
+    assert compare_dict_of_arrays(analysis.output_variances, sample_output_variances)
+
+
+def test_misc_output_variances_after_cv(sobol_with_cv) -> None:
+    """Check that the control variates do not change the variances of the dataset."""
+    analysis, sample_output_variances = sobol_with_cv
+    assert compare_dict_of_arrays(
+        analysis.dataset.misc["output_variances"], sample_output_variances
+    )
 
 
 def test_cv_wo_statistics(

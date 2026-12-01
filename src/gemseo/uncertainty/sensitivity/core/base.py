@@ -316,7 +316,9 @@ class BaseGenericSensitivityAnalysis(
         Returns:
             The input samples shaped as `(n_samples, input_dimension)`.
         """
-        return self.dataset.get_view(group_names=self.dataset.input_group).to_numpy()
+        return self.dataset.get_view(group_names=self.dataset.input_group).to_numpy(
+            dtype=float
+        )
 
     def _iter_output_components(
         self, output_names: Iterable[str]
@@ -336,7 +338,7 @@ class BaseGenericSensitivityAnalysis(
         for output_name in output_names:
             samples = dataset.get_view(
                 group_names=dataset.output_group, variable_names=output_name
-            ).to_numpy()
+            ).to_numpy(dtype=float)
             for component_index, component_samples in enumerate(samples.T):
                 data = component_samples[:, newaxis]
                 yield output_name, component_index, None if data.var() == 0.0 else data

@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING
 from typing import ClassVar
 
 from numpy import array
+from numpy import asarray
 from numpy import hstack
 from numpy import vstack
 from numpy.random import default_rng
@@ -140,6 +141,14 @@ class SobolAnalysis(
 
     _default_main_method: ClassVar[SobolAnalysisMethod] = SobolAnalysisMethod.FIRST
 
+    __sample_output_variances: dict[str, RealArray]
+    """The output variances estimated from the samples.
+
+    The output variances estimated with control variates replace them
+    for the outputs whose indices are computed with control variates,
+    until the next computation of the indices.
+    """
+
     def __init__(self, samples: IODataset | StrPath = "") -> None:  # noqa: D107
         super().__init__(samples)
         self._output_name_to_estimators = {}
@@ -147,19 +156,24 @@ class SobolAnalysis(
         if dataset is None or dataset.empty:
             self._set_output_variances({})
         elif "output_variances" in (misc := dataset.misc):
-            self._output_variances = misc["output_variances"]
-            self._output_standard_deviations = misc["output_standard_deviations"]
+            # A dataset saved with gemseo 6.3 can store object arrays.
+            self._output_variances, self._output_standard_deviations = (
+                {name: asarray(value, dtype=float) for name, value in misc[key].items()}
+                for key in ("output_variances", "output_standard_deviations")
+            )
         else:
             self._set_output_variances(
                 split_array_to_dict_of_arrays(
                     dataset
                     .get_view(group_names=dataset.output_group)
-                    .to_numpy()
+                    .to_numpy(dtype=float)
                     .var(0),
                     dataset.variable_name_to_n_components,
                     dataset.output_names,
                 )
             )
+
+        self.__sample_output_variances = self._output_variances
 
     def compute_samples(
         self,
@@ -229,6 +243,9 @@ class SobolAnalysis(
         dataset: IODataset
         n_inputs = random_space.dimension
         dataset.misc["use_pick_and_freeze"] = use_pick_and_freeze
+        output_data = dataset.get_view(group_names=dataset.output_group).to_numpy(
+            dtype=float
+        )
         if use_pick_and_freeze:
             # If eval_second_order is set to False,
             # the input design is of size N(2+n_X).
@@ -240,25 +257,20 @@ class SobolAnalysis(
             sample_size = len(dataset) // (
                 2 + n_inputs * (1 + (compute_second_order and n_inputs > 2))
             )
-            dataset.misc["sample_size"] = sample_size
-            output_variances = split_array_to_dict_of_arrays(
-                dataset
-                .get_view(group_names=dataset.output_group)
-                .to_numpy()[: 2 * sample_size]
-                .var(0),
-                dataset.variable_name_to_n_components,
-                dataset.output_names,
-            )
+            output_data = output_data[: 2 * sample_size]
         else:
-            output_variances = split_array_to_dict_of_arrays(
-                dataset.get_view(group_names=dataset.output_group).to_numpy().var(0),
-                dataset.variable_name_to_n_components,
-                dataset.output_names,
-            )
-            dataset.misc["sample_size"] = len(dataset)
+            sample_size = len(dataset)
+
+        dataset.misc["sample_size"] = sample_size
+        output_variances = split_array_to_dict_of_arrays(
+            output_data.var(0),
+            dataset.variable_name_to_n_components,
+            dataset.output_names,
+        )
 
         self.dataset.misc["eval_second_order"] = compute_second_order
         self._set_output_variances(output_variances)
+        self.__sample_output_variances = self._output_variances
         dataset.misc["random_space"] = random_space
         dataset.misc["n_inputs"] = n_inputs
         dataset.misc["output_variances"] = output_variances
@@ -369,6 +381,7 @@ class SobolAnalysis(
         Returns:
             The sensitivity indices.
         """
+        self._set_output_variances(self.__sample_output_variances)
         algo_class = self._algo_name_to_class[algo]
         use_rank_algorithm = issubclass(algo_class, RankSobolSensitivityAlgorithm)
         # Bootstrap-based estimation (rank algorithm or non-asymptotic intervals)
@@ -379,7 +392,7 @@ class SobolAnalysis(
         input_data = Sample(
             dataset.get_view(
                 group_names=dataset.input_group, variable_names=self._input_names
-            ).to_numpy()
+            ).to_numpy(dtype=float)
         )
         sample_size = dataset.misc.get("sample_size", len(input_data))
         with seed_ot_random_generator(seed if do_seed else None) as seeded:
@@ -466,12 +479,16 @@ class SobolAnalysis(
             for cv in control_variates
         ]
 
+        output_variances = {
+            name: value.copy() for name, value in self.__sample_output_variances.items()
+        }
         for output_name in output_names:
+            variances = output_variances[output_name]
             output_data = dataset.get_view(
                 group_names=dataset.output_group,
                 variable_names=output_name,
                 indices=range(n_samples_wo_second_order),
-            ).to_numpy()
+            ).to_numpy(dtype=float)
             cvs_output_data = [
                 vstack(list(cv_dataset_list[output_name]))
                 for cv_dataset_list in cvs_dataset_list
@@ -480,7 +497,7 @@ class SobolAnalysis(
             for i, sub_output_data in enumerate(output_data.T):
                 if sub_output_data.var() == 0.0:
                     estimators.append(None)
-                    self.output_variances[output_name][i] = 0.0
+                    variances[i] = 0.0
                     continue
 
                 sub_cvs_output_data = [
@@ -507,8 +524,9 @@ class SobolAnalysis(
                     confidence_level,
                 )
                 estimators.append(estimator)
-                self.output_variances[output_name][i] = estimator.variance
+                variances[i] = estimator.variance
 
+        self._set_output_variances(output_variances)
         self._indices = self.SensitivityIndices(
             first=self._get_first_order_indices(),
             total=self._get_total_order_indices(),

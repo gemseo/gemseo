@@ -31,6 +31,7 @@ from typing import ClassVar
 import matplotlib.pyplot as plt
 from numpy import abs as np_abs
 from numpy import array
+from numpy import asarray
 from numpy import concatenate
 from numpy import full
 from numpy import hstack
@@ -304,23 +305,69 @@ class MorrisAnalysis(BaseSensitivityAnalysis[MorrisAnalysisMethod]):
             backup_settings=backup_settings,
             formulation_settings=formulation_settings,
         )
-        outputs_bounds = {}
-        output_dataset = self.dataset.output_dataset
-        for output_name in self._output_names:
-            data = output_dataset.get_view(variable_names=output_name).to_numpy()
-            outputs_bounds[output_name] = (data.min(0), data.max(0))
-
         n_replicates = len(self.dataset) // (1 + random_space.dimension)
         self.__inner_doe_algo_name = algo_settings.target_class_name
         self.dataset.misc["step"] = step
         self.dataset.misc["n_replicates"] = n_replicates
-        self.dataset.misc["outputs_bounds"] = outputs_bounds
+        self.dataset.misc["outputs_bounds"] = self.__compute_outputs_bounds()
         return self.dataset
+
+    def __compute_outputs_bounds(self) -> dict[str, tuple[RealArray, RealArray]]:
+        """Compute the empirical bounds of the outputs from the samples.
+
+        Returns:
+            The empirical `(minimum, maximum)` bounds of the outputs.
+        """
+        outputs_bounds = {}
+        output_dataset = self.dataset.output_dataset
+        for output_name in self._output_names:
+            data = output_dataset.get_view(variable_names=output_name).to_numpy(
+                dtype=float
+            )
+            lower_bound = full(data.shape[1], nan)
+            upper_bound = full(data.shape[1], nan)
+            # nanmin and nanmax warn about an output component NaN at every point,
+            # whose bounds are NaN.
+            has_number = ~isnan(data).all(0)
+            lower_bound[has_number] = nanmin(data[:, has_number], 0)
+            upper_bound[has_number] = nanmax(data[:, has_number], 0)
+            outputs_bounds[output_name] = (lower_bound, upper_bound)
+
+        return outputs_bounds
+
+    def __check_dataset(self) -> None:
+        """Check that a dataset is attached to the analysis.
+
+        Raises:
+            ValueError: When no dataset is attached to the analysis.
+        """
+        if self.dataset is None:
+            msg = (
+                "There is no dataset attached to the MorrisAnalysis; "
+                "please provide samples at instantiation or use compute_samples."
+            )
+            raise ValueError(msg)
 
     @property
     def outputs_bounds(self) -> dict[str, tuple[RealArray, RealArray]]:
-        """The empirical `(minimum, maximum)` bounds of the outputs."""
-        return self.dataset.misc.get("outputs_bounds", {})
+        """The empirical `(minimum, maximum)` bounds of the outputs.
+
+        They are computed from the samples
+        when the dataset does not store them.
+
+        Raises:
+            ValueError: When no dataset is attached to the analysis.
+        """
+        self.__check_dataset()
+        outputs_bounds = self.dataset.misc.get("outputs_bounds")
+        if outputs_bounds is None:
+            return self.__compute_outputs_bounds()
+
+        # A dataset saved with gemseo 6.3 can store integer bounds.
+        return {
+            name: (asarray(lower, dtype=float), asarray(upper, dtype=float))
+            for name, (lower, upper) in outputs_bounds.items()
+        }
 
     @property
     def _steps(self) -> RealArray:
@@ -342,7 +389,7 @@ class MorrisAnalysis(BaseSensitivityAnalysis[MorrisAnalysisMethod]):
         such a replicate carries no information about the derivative
         and so is left out of the indices computed from the elementary effects.
         """
-        input_data = self.dataset.input_dataset.to_numpy()
+        input_data = self.dataset.input_dataset.to_numpy(dtype=float)
         input_size = input_data.shape[1]
         r = self.n_replicates
         return array([
@@ -366,13 +413,7 @@ class MorrisAnalysis(BaseSensitivityAnalysis[MorrisAnalysisMethod]):
     @property
     def n_replicates(self) -> int:
         """The number of OAT replicates."""
-        if self.dataset is None:
-            msg = (
-                "There is not dataset attached to the MorrisAnalysis; "
-                "please provide samples at instantiation or use compute_samples."
-            )
-            raise ValueError(msg)
-
+        self.__check_dataset()
         n_replicates = self.dataset.misc.get("n_replicates")
         if n_replicates is None:
             n_replicates = len(self.dataset) // (
@@ -416,7 +457,7 @@ class MorrisAnalysis(BaseSensitivityAnalysis[MorrisAnalysisMethod]):
         output_names = self._get_output_names(output_names)
         output_data = self.dataset.get_view(
             group_names=self.dataset.output_group, variable_names=output_names
-        ).to_numpy()
+        ).to_numpy(dtype=float)
         input_size = self.dataset.group_name_to_n_components[self.dataset.input_group]
         r = self.n_replicates
         output_differences = [
@@ -475,7 +516,7 @@ class MorrisAnalysis(BaseSensitivityAnalysis[MorrisAnalysisMethod]):
         )
         relative_sigma = sigma / where(mu_star == 0.0, 1.0, mu_star)
         if normalize:
-            outputs_bounds = self.dataset.misc["outputs_bounds"]
+            outputs_bounds = self.outputs_bounds
             lower = concatenate([outputs_bounds[name][0] for name in output_names])
             upper = concatenate([outputs_bounds[name][1] for name in output_names])
             output_ranges = upper - lower

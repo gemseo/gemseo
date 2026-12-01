@@ -470,7 +470,7 @@ class ROSobolAnalysis(
         for output_name in output_names:
             values = dataset.get_view(
                 group_names=dataset.output_group, variable_names=output_name
-            ).to_numpy()
+            ).to_numpy(dtype=float)
             if values.shape[1] > 1:
                 msg = (
                     f"The event output {output_name!r} has {values.shape[1]} "
@@ -586,14 +586,14 @@ class ROSobolAnalysis(
         # so the input and output samples are sliced event by event.
         all_input_data = dataset.get_view(
             group_names=dataset.input_group, variable_names=self._input_names
-        ).to_numpy()
+        ).to_numpy(dtype=float)
         self._output_name_to_estimators = {}
         for output_name in output_names:
             estimators = self._output_name_to_estimators.setdefault(output_name, [])
             start, stop = event_slices[output_name]
             indicator = dataset.get_view(
                 group_names=dataset.output_group, variable_names=output_name
-            ).to_numpy()[start:stop, 0]
+            ).to_numpy(dtype=float)[start:stop, 0]
             # The estimators divide by the variance of the indicator
             # over the rows of the A block only
             # (over all the rows for the rank-based estimator,

@@ -29,12 +29,15 @@ from numpy import abs as np_abs
 from numpy import allclose
 from numpy import array
 from numpy import isnan
+from numpy import nan
+from numpy import ndarray
 from numpy import pi
 from numpy.testing import assert_almost_equal
 from numpy.testing import assert_equal
 
 from gemseo import create_discipline
 from gemseo.core.discipline import Discipline
+from gemseo.discipline import AutoPyDiscipline
 from gemseo.discipline.analytic import AnalyticDiscipline
 from gemseo.doe.oat_doe.settings.oat_doe_settings import default_step
 from gemseo.doe.pydoe.settings.pydoe_lhs import PYDOE_LHS_Settings
@@ -365,6 +368,79 @@ def test_sort_input_variables_with_nan_indices(morris_with_nan_indices) -> None:
     assert morris_with_nan_indices.sort_input_variables("y") == ["x3", "x2", "x1"]
 
 
+def _compute_integer_output(x1: ndarray, x3: ndarray) -> ndarray:
+    """Compute an integer output depending on the inputs.
+
+    Args:
+        x1: The first input.
+        x3: The third input.
+
+    Returns:
+        The integer output.
+    """
+    m = array([int(10 * x1[0] + 100 * x3[0])])
+    return m  # noqa: RET504
+
+
+@pytest.fixture(scope="module")
+def morris_with_integer_output(parameter_space) -> MorrisAnalysis:
+    """Morris analysis with samples of a float output and two integer outputs.
+
+    The integer output `n` is constant
+    whereas the integer output `m` depends on the inputs.
+    """
+    analysis = MorrisAnalysis()
+    analysis.compute_samples(
+        [
+            AnalyticDiscipline({"y": "x1+10*x2+100*x3", "n": "2"}),
+            AutoPyDiscipline(_compute_integer_output, use_arrays=True),
+        ],
+        parameter_space,
+        40,
+    )
+    return analysis
+
+
+@pytest.mark.parametrize("output_name", ["m", "n"])
+def test_integer_output_column(morris_with_integer_output, output_name) -> None:
+    """Check that the dataset stores an integer output as a pandas `Int64` column."""
+    view = morris_with_integer_output.dataset.get_view(variable_names=output_name)
+    assert view.dtypes.iloc[0] == "Int64"
+
+
+@pytest.mark.parametrize(
+    "analysis_name",
+    ["morris_with_integer_output", "morris_with_integer_bounds"],
+    ids=["computed_from_samples", "stored_as_integers"],
+)
+@pytest.mark.parametrize("output_name", ["m", "n"])
+def test_integer_output_bounds(request, analysis_name, output_name) -> None:
+    """Check that the bounds of an integer output are floats.
+
+    The dataset stores an integer output as a pandas `Int64` column,
+    which used to give integer bounds,
+    and gemseo 6.3 stored these integer bounds in the dataset.
+    """
+    analysis = request.getfixturevalue(analysis_name)
+    for bound in analysis.outputs_bounds[output_name]:
+        assert bound.dtype == float
+
+
+@pytest.mark.parametrize("output_name", ["m", "y"])
+def test_integer_output_indices(morris_with_integer_output, output_name) -> None:
+    """Check that an integer output does not make the indices non-numeric.
+
+    The dataset stores an integer output as a pandas `Int64` column,
+    which mixed with float columns used to give `object` indices.
+    """
+    indices = morris_with_integer_output.compute_indices()
+    for method in ("mu", "mu_star", "sigma", "relative_sigma", "min", "max"):
+        output_indices = getattr(indices, method)[output_name][0]
+        assert output_indices is not None
+        for index in output_indices.values():
+            assert index.dtype == float
+
+
 @pytest.mark.parametrize(
     ("output", "expected"), [("y1", ["x2", "x3", "x1"]), ("y2", ["x3", "x2", "x1"])]
 )
@@ -435,6 +511,78 @@ def test_normalize(morris) -> None:
                 morris.indices.relative_sigma[output_name][0][input_name],
                 analysis.indices.relative_sigma[output_name][0][input_name],
             )
+
+
+def test_normalize_from_samples_without_bounds(morris) -> None:
+    """Check the normalized indices from samples whose bounds are not stored.
+
+    Only `compute_samples` stores the output bounds in the dataset,
+    which used to make `compute_indices(normalize=True)` raise a `KeyError`
+    for samples passed at instantiation.
+    """
+    dataset = morris.dataset.copy()
+    dataset.misc = {}
+    indices = MorrisAnalysis(dataset).compute_indices(normalize=True)
+    expected = MorrisAnalysis(morris.dataset).compute_indices(normalize=True)
+    assert_equal(vars(indices), vars(expected))
+
+
+@pytest.fixture
+def morris_with_integer_bounds(morris_with_integer_output) -> MorrisAnalysis:
+    """Morris analysis from samples storing integer output bounds.
+
+    gemseo 6.3 stored the bounds of an integer output as integers.
+    """
+    dataset = morris_with_integer_output.dataset.copy()
+    output_dataset = dataset.output_dataset
+    outputs_bounds = {}
+    for output_name in output_dataset.variable_names:
+        data = output_dataset.get_view(variable_names=output_name).to_numpy()
+        outputs_bounds[output_name] = (data.min(0), data.max(0))
+
+    assert outputs_bounds["m"][0].dtype.kind == "i"
+    dataset.misc = {**dataset.misc, "outputs_bounds": outputs_bounds}
+    return MorrisAnalysis(dataset)
+
+
+def test_normalize_with_integer_bounds_from_dataset(
+    morris_with_integer_bounds, morris_with_integer_output
+) -> None:
+    """Check the normalized indices from samples storing integer output bounds."""
+    indices = morris_with_integer_bounds.compute_indices(normalize=True)
+    expected = MorrisAnalysis(morris_with_integer_output.dataset).compute_indices(
+        normalize=True
+    )
+    assert_equal(vars(indices), vars(expected))
+
+
+@pytest.fixture
+def morris_with_nan_sample(morris) -> MorrisAnalysis:
+    """Morris analysis from samples with a NaN output sample and no stored bounds.
+
+    The NaN sample is the value of `y1`
+    at the last point of the first OAT replicate.
+    """
+    dataset = morris.dataset.copy()
+    dataset.misc = {}
+    dataset.loc[3, (dataset.output_group, "y1", 0)] = nan
+    return MorrisAnalysis(dataset)
+
+
+def test_outputs_bounds_with_nan_sample(morris_with_nan_sample) -> None:
+    """Check that a NaN output sample does not make the output bounds NaN."""
+    assert not isnan(morris_with_nan_sample.outputs_bounds["y1"]).any()
+
+
+def test_normalize_with_nan_sample(morris_with_nan_sample) -> None:
+    """Check that a NaN output sample does not make all the normalized indices NaN.
+
+    The last point of the first OAT replicate is only used
+    by the finite differences of the last input,
+    and so the normalized indices of the other inputs are numbers.
+    """
+    indices = morris_with_nan_sample.compute_indices(normalize=True)
+    assert not isnan(indices.mu["y1"][0]["x1"]).any()
 
 
 def test_morris_multiple_disciplines() -> None:
@@ -556,11 +704,16 @@ Running the algorithm MorrisDOE:
     assert re.match(pattern, result)
 
 
-def test_n_replicates_error(snapshot):
-    """Check that the property n_replicates cannot be used without a dataset."""
+@pytest.mark.parametrize(
+    "property_name",
+    ["n_replicates", "outputs_bounds"],
+    ids=["n_replicates", "outputs_bounds"],
+)
+def test_property_without_dataset_error(property_name, snapshot):
+    """Check that a property reading the samples cannot be used without a dataset."""
     analysis = MorrisAnalysis()
     with assert_exception(ValueError, snapshot):
-        analysis.n_replicates
+        getattr(analysis, property_name)
 
 
 def test_from_samples(morris, tmp_wd):

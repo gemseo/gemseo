@@ -1,0 +1,2 @@
+- `SobolAnalysis.compute_indices(control_variates=...)` updates `SobolAnalysis.output_standard_deviations` consistently with `SobolAnalysis.output_variances`.
+- `SobolAnalysis.compute_indices(control_variates=...)` no longer changes the output variances stored in the dataset, and a later `SobolAnalysis.compute_indices()` uses the output variances estimated from the samples again.
