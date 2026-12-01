@@ -25,6 +25,8 @@ import pytest
 from numpy import array
 from numpy import diag
 from numpy import hstack
+from numpy import linspace
+from numpy import sin
 from numpy import zeros
 from numpy.testing import assert_allclose
 from numpy.testing import assert_equal
@@ -185,7 +187,11 @@ def test_kriging_predict(dataset, x1, x2):
     assert prediction["rosen"] != pytest.approx(rosen(x))
 
 
-@pytest.mark.parametrize("transformer", [{}, {"inputs": "MinMaxScaler"}])
+@pytest.mark.parametrize(
+    "transformer",
+    [{}, {"inputs": "MinMaxScaler"}, {"x": "MinMaxScaler"}],
+    ids=["none", "group", "variable"],
+)
 def test_kriging_predict_std_on_learning_set(transformer, dataset):
     """Check that the standard deviation is correctly predicted for a learning point.
 
@@ -276,6 +282,29 @@ def test_kriging_std_output_dimension(dataset_2, output_name, input_data):
     shape = (ndim,) if one_sample else (1, ndim)
 
     assert model.predict_std(input_data).shape == shape
+
+
+@pytest.mark.parametrize(
+    "transformer",
+    [{"inputs": "StandardScaler"}, {"x": "StandardScaler"}],
+    ids=["group", "variable"],
+)
+def test_predict_covariance_input_transformer(transformer):
+    """Check that predict_covariance() transforms the input data.
+
+    The covariance vanishes at a training point
+    only if the input data are transformed.
+    """
+    x = linspace(0.0, 10.0, 6)[:, None]
+    dataset = IODataset()
+    dataset.add_input_group(x, variable_names="x")
+    dataset.add_output_group(sin(x), variable_names="y")
+    model = OTGaussianProcessRegressor(
+        dataset, OTGaussianProcessRegressor_Settings(transformer=transformer)
+    )
+    model.learn()
+    covariance = model.predict_covariance(array([[2.0]]))
+    assert_allclose(covariance, 0, atol=1e-6)
 
 
 @pytest.mark.parametrize(
