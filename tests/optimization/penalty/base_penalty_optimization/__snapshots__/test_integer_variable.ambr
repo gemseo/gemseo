@@ -1,0 +1,7 @@
+# serializer version: 1
+# name: test_integer_variable_not_relaxed
+  '''
+  Algorithm PenaltyOptimizationForTest is not adapted to the problem, it does not handle integer variables.
+  Set 'relax_integer_variables' to 'True' to relax them to float ones, or use an algorithm handling them.
+  '''
+# ---

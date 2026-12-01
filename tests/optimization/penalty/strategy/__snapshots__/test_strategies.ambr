@@ -1,0 +1,4 @@
+# serializer version: 1
+# name: test_no_penalty
+  'A penalty strategy must handle at least one penalty.'
+# ---

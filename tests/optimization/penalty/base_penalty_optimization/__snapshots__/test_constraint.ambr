@@ -1,0 +1,7 @@
+# serializer version: 1
+# name: test_sub_driver_not_handling_constraints[eq]
+  'The sub-driver L_BFGS_B of PenaltyOptimizationForTest does not handle the equality constraints of its sub-problems; use a sub-driver handling equality constraints.'
+# ---
+# name: test_sub_driver_not_handling_constraints[ineq]
+  'The sub-driver L_BFGS_B of PenaltyOptimizationForTest does not handle the inequality constraints of its sub-problems; use a sub-driver handling inequality constraints.'
+# ---

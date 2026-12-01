@@ -1,0 +1,16 @@
+# serializer version: 1
+# name: test_encoding_and_decoding_without_jacobian
+  'The decoding of the encoding of EncodedPenaltyOptimizationForTest must have a Jacobian, to differentiate the functions of the problem with respect to the encoded variables.'
+# ---
+# name: test_encoding_and_penalty_of_the_problem
+  'The penalties of EncodedPenaltyOptimizationForTest cannot be functions of the problem, since they take a value of the encoded space: g.'
+# ---
+# name: test_encoding_and_sub_driver_without_inequality_constraints
+  'The sub-driver L_BFGS_B of EncodedPenaltyOptimizationForTest does not handle the inequality constraints of its sub-problems; use a sub-driver handling inequality constraints.'
+# ---
+# name: test_encoding_constraint_name_taken
+  'The constraints of the encoding of EncodedPenaltyOptimizationForTest must have names of their own; these names are names of functions of the problem: d_increments_ordering.'
+# ---
+# name: test_sub_driver_checked_with_its_settings
+  'The sub-driver SLSQP of EncodedPenaltyOptimizationForTest does not handle the inequality constraints of its sub-problems; use a sub-driver handling inequality constraints.'
+# ---

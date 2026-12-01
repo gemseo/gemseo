@@ -124,6 +124,7 @@ runtime-evaluated-base-classes = [
     "gemseo.doe.core.base_doe_settings.BaseDOESettings",
     "gemseo.linear.core.base_linear_solver_settings.BaseLinearSolverSettings",
     "gemseo.optimization.core.base_optimizer_settings.BaseOptimizerSettings",
+    "gemseo.optimization.penalty.settings.base_penalty_optimization.BasePenaltyOptimizationSettings",
     "gemseo.optimization.nlopt.settings.base_nlopt_settings.BaseNLoptSettings",
     "gemseo.optimization.nlopt.settings.base_gradient_free_nlopt_settings.BaseGradientFreeNLoptSettings",
     "gemseo.machine_learning.classification.core.base_classifier_settings.BaseClassifierSettings",

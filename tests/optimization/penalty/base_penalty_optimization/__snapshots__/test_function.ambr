@@ -1,0 +1,16 @@
+# serializer version: 1
+# name: test_penalty_in_two_strategies
+  'A penalty must have a name of its own; these names are used by several penalties: P.'
+# ---
+# name: test_penalty_named_as_a_function[objective_and_constraint]
+  'A penalty must have a name of its own; these names are names of functions of the problem: f, g.'
+# ---
+# name: test_penalty_named_as_a_function[observable]
+  'A penalty must have a name of its own; these names are names of functions of the problem: o.'
+# ---
+# name: test_vector_function[objective]
+  'The objective and the penalties must be scalar; these ones are not: f.'
+# ---
+# name: test_vector_function[penalty]
+  'The objective and the penalties must be scalar; these ones are not: P.'
+# ---
