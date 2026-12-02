@@ -739,3 +739,33 @@ def test_linearize_disciplines_never_executed(tmp_wd, mode) -> None:
     chain.set_cache(chain.CacheType.HDF5, hdf_file_path="cache.h5")
     jacobian = chain.linearize({"x": array([2.0])})
     assert_array_equal(jacobian["z"]["x"], array([[32.0]]))
+
+
+@pytest.mark.parametrize("mode", _sweep_modes)
+def test_linearize_does_not_reexecute_disciplines_without_cache(
+    enable_discipline_statistics, mode
+) -> None:
+    """Check that linearizing does not execute again the disciplines without cache."""
+    chain = _create_square_chain(mode)
+    for discipline in chain.disciplines:
+        discipline.set_cache(discipline.CacheType.NONE)
+
+    chain.linearize({"x": array([1.0])})
+    assert [d.execution_statistics.n_executions for d in chain.disciplines] == [1, 1]
+
+    chain.linearize({"x": array([1.0])})
+    assert [d.execution_statistics.n_executions for d in chain.disciplines] == [1, 1]
+
+
+@pytest.mark.parametrize("mode", _sweep_modes)
+def test_linearize_after_chain_cache_hit_without_discipline_cache(mode) -> None:
+    """Check the Jacobian when the disciplines have no cache and are not up to date."""
+    chain = _create_square_chain(mode)
+    for discipline in chain.disciplines:
+        discipline.set_cache(discipline.CacheType.NONE)
+
+    chain.set_cache(chain.CacheType.MEMORY_FULL)
+    chain.execute({"x": array([1.0])})
+    chain.execute({"x": array([2.0])})
+    jacobian = chain.linearize({"x": array([1.0])})
+    assert_array_equal(jacobian["z"]["x"], array([[4.0]]))

@@ -32,6 +32,7 @@ from gemseo.core.derivative.derivation_mode import DerivationMode
 from gemseo.core.derivative.graph_traversal import set_differentiated_ios
 from gemseo.core.discipline import Discipline
 from gemseo.core.discipline.process_discipline import ProcessDiscipline
+from gemseo.util.comparison import compare_dict_of_arrays
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -158,20 +159,36 @@ class DisciplineChain(ProcessDiscipline):
                         break
 
     def _execute(self) -> None:
-        self.__execute_disciplines(self.io.output_data)
+        self.__execute_disciplines(output_data=self.io.output_data)
 
     def __execute_disciplines(
-        self, output_data: MutableStrKeyMapping | None = None
+        self,
+        output_data: MutableStrKeyMapping | None = None,
+        skip_up_to_date_disciplines: bool = False,
     ) -> None:
         """Execute the disciplines in sequence from the input data of the chain.
 
         Args:
             output_data: The mapping to update with the output data
                 of the disciplines, if any.
+            skip_up_to_date_disciplines: Whether to reuse the output data
+                of a discipline without cache
+                already executed at the data it would be executed at,
+                instead of executing it again.
         """
         data = self.io.get_input_data()
         for discipline in self._disciplines:
-            output = discipline.execute(data)
+            if (
+                skip_up_to_date_disciplines
+                and discipline.cache is None
+                and discipline.io.output_data
+                and compare_dict_of_arrays(
+                    discipline.io.input_data, discipline.io.prepare_input_data(data)
+                )
+            ):
+                output = discipline.io.output_data
+            else:
+                output = discipline.execute(data)
             data.update(output)
             if output_data is not None:
                 output_data.update(output)
@@ -340,7 +357,9 @@ class DisciplineChain(ProcessDiscipline):
         # Bring the disciplines to the input data of the chain,
         # as they may be at others (chain cache hit, execution elsewhere);
         # their caches make it cheap.
-        self.__execute_disciplines()
+        # A discipline without cache would otherwise be executed twice
+        # per linearization, hence the reuse of its up-to-date output data.
+        self.__execute_disciplines(skip_up_to_date_disciplines=True)
 
         mode = self.linearization_mode
         if mode == ChainDerivationMode.AUTO:
