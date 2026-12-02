@@ -20,6 +20,7 @@ from itertools import permutations
 import pytest
 from numpy import array
 from numpy import ones
+from numpy.testing import assert_allclose
 from numpy.testing import assert_array_equal
 
 from gemseo.core.derivative.jacobian_operator import JacobianOperator
@@ -680,3 +681,60 @@ def test_discipline_chain_jacobian_with_name_and_namespaced_names() -> None:
     assert set(jac) == {"y", "ns:y", "ns2:y"}
     for output_name in ("y", "ns:y", "ns2:y"):
         assert_array_equal(jac[output_name]["x"], array([[2.0]]))
+
+
+def _create_square_chain(mode: ChainDerivationMode) -> DisciplineChain:
+    """Create the chain computing y=x**2 then z=y**2, differentiating z wrt x.
+
+    Args:
+        mode: The linearization mode.
+
+    Returns:
+        The chain.
+    """
+    chain = DisciplineChain([
+        AnalyticDiscipline({"y": "x**2"}),
+        AnalyticDiscipline({"z": "y**2"}),
+    ])
+    chain.linearization_mode = mode
+    chain.add_differentiated_inputs(["x"])
+    chain.add_differentiated_outputs(["z"])
+    return chain
+
+
+@pytest.mark.parametrize("mode", _sweep_modes)
+@pytest.mark.parametrize("full_cache", [False, True])
+def test_linearize_disciplines_at_other_input_data(mode, full_cache) -> None:
+    """Check the Jacobian when the disciplines are at other input data.
+
+    The chain loads its output data from its cache, while its disciplines were
+    executed at x=2 since its execution at x=1, either through the chain or not.
+    """
+    chain = _create_square_chain(mode)
+    if full_cache:
+        chain.set_cache(chain.CacheType.MEMORY_FULL)
+        chain.execute({"x": array([1.0])})
+        chain.execute({"x": array([2.0])})
+    else:
+        chain.execute({"x": array([1.0])})
+        chain.disciplines[0].execute({"x": array([2.0])})
+
+    jacobian = chain.linearize({"x": array([1.0])})
+    assert_array_equal(jacobian["z"]["x"], array([[4.0]]))
+
+
+@pytest.mark.parametrize("mode", _sweep_modes)
+def test_linearize_disciplines_never_executed(tmp_wd, mode) -> None:
+    """Check the Jacobian when the chain output data come from an HDF5 file.
+
+    The disciplines of the chain reading the file have never been executed.
+    """
+    chain = _create_square_chain(mode)
+    chain.set_cache(chain.CacheType.HDF5, hdf_file_path="cache.h5")
+    chain.execute({"x": array([2.0])})
+
+    chain = _create_square_chain(mode)
+    chain.disciplines[1].set_jacobian_approximation()
+    chain.set_cache(chain.CacheType.HDF5, hdf_file_path="cache.h5")
+    jacobian = chain.linearize({"x": array([2.0])})
+    assert_allclose(jacobian["z"]["x"], array([[32.0]]), rtol=1e-6)

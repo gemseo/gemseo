@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 from typing import TYPE_CHECKING
+from typing import Any
 from typing import ClassVar
 
 from networkx import DiGraph
@@ -157,12 +158,22 @@ class DisciplineChain(ProcessDiscipline):
                         break
 
     def _execute(self) -> None:
-        out_data = self.io.output_data
-        merged = self.io.get_merged_data()
+        self.io.output_data.update(self.__execute_disciplines())
+
+    def __execute_disciplines(self) -> dict[str, Any]:
+        """Execute the disciplines in sequence from the input data of the chain.
+
+        Returns:
+            The output data of the disciplines;
+            a variable output by several disciplines has the value of the last one.
+        """
+        data = self.io.get_input_data()
+        output_data = {}
         for discipline in self._disciplines:
-            output = discipline.execute(merged)
-            out_data |= output
-            merged.update(output)
+            output = discipline.execute(data)
+            data.update(output)
+            output_data.update(output)
+        return output_data
 
     def __select_linearization_mode(
         self,
@@ -324,6 +335,13 @@ class DisciplineChain(ProcessDiscipline):
                 output_names,
             )
             self.__last_differentiated_io_key = io_key
+
+        # The disciplines are linearized on their current data,
+        # which may correspond to other input data,
+        # e.g. when the chain output data were loaded from its cache
+        # or when a discipline was executed elsewhere in the meantime.
+        # Re-executing them is cheap when they have a cache.
+        self.__execute_disciplines()
 
         mode = self.linearization_mode
         if mode == ChainDerivationMode.AUTO:
