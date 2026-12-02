@@ -36,6 +36,7 @@ from gemseo.discipline.auto_py import AutoPyDiscipline
 from gemseo.discipline.chain.chain import DisciplineChain
 from gemseo.discipline.chain.warm_started_chain import WarmStartedDisciplineChain
 from gemseo.doe.custom_doe.settings.custom_doe_settings import CustomDOE_Settings
+from gemseo.formulation import DisciplinaryOpt_Settings
 from gemseo.formulation.bilevel import BiLevel
 from gemseo.formulation.bilevel_bcd import BiLevelBCD
 from gemseo.formulation.bilevel_settings import BiLevel_Settings
@@ -67,6 +68,7 @@ from gemseo.util.discipline import get_sub_disciplines
 from gemseo.util.name_generator import NameGenerator
 from gemseo.util.testing.disciplines_creator import create_disciplines_from_desc
 from gemseo.util.testing.helper import assert_exception
+from tests.space.catalog._material_catalog import material_catalog
 
 from ..mda.mda_gauss_seidel import SobieskiMDAGaussSeidel
 from .bilevel_test_helper import create_aerostructure_scenario
@@ -1176,3 +1178,39 @@ def test_bilevel_on_a_random_space(to_random_space):
     dataset = scenario.to_dataset()
     assert len(dataset) == 1
     assert isfinite(dataset.get_view(variable_names="y_4").to_numpy()).all()
+
+
+@pytest.mark.parametrize(
+    ("in_sub_scenario", "expected"),
+    [
+        pytest.param(False, ["material", "z"], id="system"),
+        pytest.param(True, ["z"], id="sub-scenario"),
+    ],
+)
+def test_catalog_variable(in_sub_scenario, expected) -> None:
+    """Check the system input space with a catalog variable feeding the disciplines."""
+    design_space_1 = DesignSpace()
+    design_space_1.add_real_variable("x_1", value=0.5)
+    if in_sub_scenario:
+        design_space_1.add_catalog_variable("material", material_catalog, value=0)
+
+    scenario_1 = MDOScenario(
+        [AnalyticDiscipline({"y_1": "young_modulus*x_1+z"})],
+        design_space_1,
+        formulation_settings=DisciplinaryOpt_Settings(),
+    )
+    scenario_1.add_objective("y_1")
+    design_space_2 = DesignSpace()
+    design_space_2.add_real_variable("x_2", value=0.5)
+    scenario_2 = MDOScenario(
+        [AnalyticDiscipline({"y_2": "y_1+density*x_2"})],
+        design_space_2,
+        formulation_settings=DisciplinaryOpt_Settings(),
+    )
+    scenario_2.add_objective("y_2")
+    design_space = DesignSpace()
+    design_space.add_catalog_variable("material", material_catalog, value=0)
+    design_space.add_real_variable("z", value=0.5)
+    formulation = BiLevel(OptimizationProblem(design_space), [scenario_1, scenario_2])
+
+    assert list(formulation.input_space.variables) == expected

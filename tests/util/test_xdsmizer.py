@@ -66,11 +66,13 @@ from gemseo.problem.mdo.sobieski.standalone.design_space import SobieskiDesignSp
 from gemseo.scenario.adapter.mdo import MDOScenarioAdapter
 from gemseo.scenario.evaluation import EvaluationScenario
 from gemseo.scenario.mdo import MDOScenario
+from gemseo.space import Catalog
 from gemseo.space.design import DesignSpace
 from gemseo.util.discipline import DummyDiscipline
 from gemseo.util.xdsm.xdsm_to_pdf import XDSM
 from gemseo.util.xdsm.xdsmizer import XDSMizer
 from gemseo.util.xdsm.xdsmizer import expand
+from tests.space.catalog._material_catalog import material_catalog
 
 from ..mda.test_mda import analytic_disciplines_from_desc
 
@@ -463,6 +465,58 @@ def test_xdsmize_disciplinary_opt_with_adapter(options) -> None:
     )
 
     assert_xdsm(top_scenario, **options("xdsmized_disciplinary_opt_adapter"))
+
+
+@pytest.mark.parametrize(
+    ("catalog_variables", "expressions", "formulation_settings", "edge"),
+    [
+        pytest.param(
+            (("material", material_catalog, "aluminium"),),
+            ({"y": "young_modulus*x"},),
+            DisciplinaryOpt_Settings(),
+            {"from": "Opt", "to": "Dis1", "name": "material, x"},
+            id="disciplinary-opt",
+        ),
+        # The MDA hides the coupling density,
+        # so the formulation accepts two catalog variables
+        # feeding the input of the same name of an inner discipline.
+        pytest.param(
+            (
+                ("material", material_catalog, "aluminium"),
+                (
+                    "plate",
+                    Catalog(
+                        properties={"density": [1.0, 2.0], "thickness": [0.1, 0.2]},
+                        labels=("thin", "thick"),
+                    ),
+                    "thin",
+                ),
+            ),
+            ({"density": "x"}, {"y": "young_modulus*density*thickness"}),
+            MDF_Settings(),
+            {"from": "Opt", "to": "Dis2", "name": "material, plate"},
+            id="coupling-property-hidden-by-mda",
+        ),
+    ],
+)
+def test_xdsmize_catalog_variables(
+    catalog_variables, expressions, formulation_settings, edge
+) -> None:
+    """Check the edge of catalog variables feeding a discipline with properties."""
+    design_space = DesignSpace()
+    for name, catalog, value in catalog_variables:
+        design_space.add_catalog_variable(name, catalog, value=value)
+    design_space.add_real_variable("x")
+    scenario = MDOScenario(
+        [AnalyticDiscipline(expressions_) for expressions_ in expressions],
+        design_space,
+        formulation_settings=formulation_settings,
+    )
+    scenario.add_objective("y")
+
+    edges = XDSMizer(scenario).xdsmize()["root"]["edges"]
+
+    assert edge in edges
 
 
 def test_xdsmize_nested_parallel_chain(options) -> None:

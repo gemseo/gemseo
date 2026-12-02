@@ -124,6 +124,24 @@ def get_feeding_variable_names(
     return tuple(name for name in variables if name in feeding_names)
 
 
+def get_catalog_variables(
+    variables: Mapping[str, BaseVariable],
+) -> dict[str, CatalogVariable]:
+    """Return the catalog variables among design variables.
+
+    Args:
+        variables: The design variables, by name, e.g. `space.variables`.
+
+    Returns:
+        The catalog variables, by name, in the order of the mapping.
+    """
+    return {
+        name: variable
+        for name, variable in variables.items()
+        if isinstance(variable, CatalogVariable)
+    }
+
+
 def get_catalog_input_values(
     space: DesignSpace, input_names: Container[str]
 ) -> dict[str, ndarray]:

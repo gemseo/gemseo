@@ -20,10 +20,15 @@
 from __future__ import annotations
 
 import math
+from functools import partial
+from typing import Final
 
 import numpy as np
 import pytest
+from numpy import array
+from numpy import nan
 from numpy.linalg import norm
+from numpy.testing import assert_array_equal
 
 from gemseo.core.discipline import Discipline
 from gemseo.core.function.array_function import ArrayFunction
@@ -32,6 +37,7 @@ from gemseo.discipline.chain.chain import DisciplineChain
 from gemseo.formulation.core.base_mdo import BaseMDOFormulation
 from gemseo.formulation.core.base_settings import BaseFormulationSettings
 from gemseo.formulation.disciplinary_opt import DisciplinaryOpt
+from gemseo.formulation.idf import IDF
 from gemseo.formulation.idf_settings import IDF_Settings
 from gemseo.formulation.mdf import MDF
 from gemseo.optimization.problem import OptimizationProblem
@@ -40,10 +46,14 @@ from gemseo.problem.mdo.sobieski.standalone.design_space import SobieskiDesignSp
 from gemseo.problem.mdo.sobieski.standalone.problem import SobieskiProblem
 from gemseo.scenario.evaluation import EvaluationScenario
 from gemseo.scenario.mdo import MDOScenario
+from gemseo.space import Catalog
 from gemseo.space.design import DesignSpace
 from gemseo.util.data_conversion import concatenate_dict_of_arrays_to_array
+from gemseo.util.discipline import get_all_inputs
 from gemseo.util.discipline import get_sub_disciplines
+from gemseo.util.testing.helper import assert_exception
 from gemseo.util.testing.helper import concretize_classes
+from tests.space.catalog._material_catalog import material_catalog
 
 
 class NewMDOFormulationSettings(BaseFormulationSettings): ...
@@ -56,6 +66,18 @@ class NewMDOFormulation(BaseMDOFormulation):
         self, include_sub_formulations: bool = False
     ) -> tuple[Discipline, ...]:
         return self.disciplines
+
+
+class _NameFilteringFormulation(NewMDOFormulation):
+    """A formulation keeping the variables named like inputs, as a plugin could."""
+
+    def _create_multidisciplinary_process(self) -> None:
+        pass
+
+    def _update_input_space(self) -> None:
+        self.input_space.filter(
+            set(get_all_inputs(self.disciplines)).intersection(self.input_space)
+        )
 
 
 @pytest.fixture(scope="module")
@@ -305,3 +327,212 @@ def test_get_sub_disciplines_evaluation_scenario() -> None:
     scenario = EvaluationScenario([discipline], design_space)
 
     assert get_sub_disciplines([scenario]) == [discipline]
+
+
+@pytest.fixture(
+    params=[
+        pytest.param(MDF, id="MDF"),
+        pytest.param(DisciplinaryOpt, id="DisciplinaryOpt"),
+        pytest.param(IDF, id="IDF"),
+    ]
+)
+def catalog_formulation(request) -> BaseMDOFormulation:
+    """A formulation whose catalog variable `material` feeds two disciplines.
+
+    The first discipline computes `y_1 = young_modulus * x`
+    and the second one `y_2 = density * x`.
+
+    Returns:
+        The formulation.
+    """
+    design_space = DesignSpace()
+    design_space.add_catalog_variable("material", material_catalog, value="aluminium")
+    design_space.add_real_variable("x", value=2.0)
+    return request.param(
+        OptimizationProblem(design_space),
+        [
+            AnalyticDiscipline({"y_1": "young_modulus*x"}, name="d1"),
+            AnalyticDiscipline({"y_2": "density*x"}, name="d2"),
+        ],
+    )
+
+
+def test_catalog_variable_in_input_space(catalog_formulation) -> None:
+    """Check that a catalog variable feeding disciplines stays in the input space."""
+    assert list(catalog_formulation.input_space.variables) == ["material", "x"]
+
+
+def test_catalog_variable_design_variable_of_discipline(catalog_formulation) -> None:
+    """Check that a catalog variable is a design variable of a discipline it feeds."""
+    discipline = catalog_formulation.disciplines[0]
+    assert catalog_formulation.get_x_names_of_disc(discipline) == ["material", "x"]
+
+
+def test_catalog_variable_default_inputs(catalog_formulation) -> None:
+    """Check that the properties of the current alternative are default inputs."""
+    defaults = {
+        name: value
+        for discipline in catalog_formulation.get_top_level_disciplines()
+        for name, value in discipline.io.input_grammar.defaults.items()
+    }
+    assert_array_equal(defaults["young_modulus"], array([70.0]))
+    assert_array_equal(defaults["density"], array([2.7]))
+
+
+_parametrize_alternatives: Final[pytest.MarkDecorator] = pytest.mark.parametrize(
+    ("position", "young_modulus", "density"),
+    [
+        (position, *values)
+        for position, values in enumerate(
+            zip(*material_catalog.properties.values(), strict=True)
+        )
+    ],
+    ids=list(material_catalog.labels),
+)
+"""Parametrize a test with the position and the properties of each alternative."""
+
+
+@_parametrize_alternatives
+def test_catalog_variable_function_values(
+    catalog_formulation, position, young_modulus, density
+) -> None:
+    """Check that the functions read the properties of the chosen alternative."""
+    function_1 = catalog_formulation.create_function(["y_1"])
+    function_2 = catalog_formulation.create_function(["y_2"])
+    x_vect = array([position, 2.0])
+    assert_array_equal(function_1.evaluate(x_vect), array([2.0 * young_modulus]))
+    assert_array_equal(function_2.evaluate(x_vect), array([2.0 * density]))
+
+
+@_parametrize_alternatives
+def test_catalog_variable_function_jacobians(
+    catalog_formulation, position, young_modulus, density
+) -> None:
+    """Check that the Jacobians of the functions are null wrt a catalog variable."""
+    function_1 = catalog_formulation.create_function(["y_1"])
+    function_2 = catalog_formulation.create_function(["y_2"])
+    x_vect = array([position, 2.0])
+    assert_array_equal(function_1.jac(x_vect), array([0.0, young_modulus]))
+    assert_array_equal(function_2.jac(x_vect), array([0.0, density]))
+
+
+@pytest.mark.parametrize(
+    ("formulation_class", "logged"),
+    [
+        pytest.param(MDF, True, id="MDF"),
+        pytest.param(DisciplinaryOpt, False, id="DisciplinaryOpt"),
+    ],
+)
+def test_catalog_variable_feeding_no_discipline(
+    formulation_class, logged, caplog
+) -> None:
+    """Check that a catalog variable feeding no discipline is removed."""
+    design_space = DesignSpace()
+    design_space.add_catalog_variable("material", material_catalog, value="aluminium")
+    design_space.add_real_variable("x")
+    formulation = formulation_class(
+        OptimizationProblem(design_space), [AnalyticDiscipline({"y": "x"})]
+    )
+
+    assert list(formulation.input_space.variables) == ["x"]
+    assert (
+        "Variable material was removed from the input space, "
+        "it is not an input of any discipline." in caplog.messages
+    ) is logged
+
+
+_catalog_with_property_material: Final[Catalog] = Catalog(
+    properties={"material": [1.0, 2.0, 3.0], "young_modulus": [200.0, 70.0, 110.0]},
+    labels=("steel", "aluminium", "titanium"),
+)
+"""A catalog whose property `material` is named like its catalog variable."""
+
+_catalog_with_unfed_properties: Final[Catalog] = Catalog(
+    properties={
+        "young_modulus": [200.0, 70.0, 110.0],
+        "density": [7.8, 2.7, nan],
+        "supplier": ["a", "b", "c"],
+    },
+    labels=("steel", "aluminium", "titanium"),
+)
+"""A catalog whose properties `density` and `supplier` cannot feed an input."""
+
+
+@pytest.mark.parametrize(
+    ("formulation_class", "catalog", "real_names", "expressions"),
+    [
+        pytest.param(
+            MDF,
+            material_catalog,
+            ("x",),
+            ({"density": "x+0.1*y"}, {"y": "young_modulus*density"}),
+            id="property-and-output",
+        ),
+        pytest.param(
+            IDF,
+            material_catalog,
+            ("x", "density"),
+            ({"density": "x"}, {"y": "young_modulus*density"}),
+            id="property-and-target",
+        ),
+        pytest.param(
+            _NameFilteringFormulation,
+            material_catalog,
+            (),
+            ({"y": "young_modulus"},),
+            id="removed-variable",
+        ),
+        pytest.param(
+            DisciplinaryOpt,
+            _catalog_with_property_material,
+            (),
+            ({"y": "material*young_modulus"},),
+            id="property-named-like-variable",
+        ),
+        pytest.param(
+            partial(
+                IDF,
+                settings=IDF_Settings(
+                    start_at_equilibrium=True, normalize_constraints=False
+                ),
+            ),
+            _catalog_with_property_material,
+            ("x", "y_1", "y_2"),
+            (
+                {"y_1": "material*young_modulus*x+0.1*y_2"},
+                {"y_2": "0.5*y_1"},
+            ),
+            id="property-named-like-variable-at-equilibrium",
+        ),
+        pytest.param(
+            DisciplinaryOpt,
+            _catalog_with_unfed_properties,
+            ("x",),
+            ({"y": "density*x"},),
+            id="non-finite-property",
+        ),
+        pytest.param(
+            DisciplinaryOpt,
+            _catalog_with_unfed_properties,
+            (),
+            ({"y": "young_modulus*supplier"},),
+            id="string-property",
+        ),
+    ],
+)
+def test_catalog_variable_errors(
+    formulation_class, catalog, real_names, expressions, snapshot
+) -> None:
+    """Check the errors raised when a catalog variable feeds disciplines ambiguously."""
+    design_space = DesignSpace()
+    design_space.add_catalog_variable("material", catalog, value=0)
+
+    for name in real_names:
+        design_space.add_real_variable(name, value=1.0)
+
+    disciplines = [
+        AnalyticDiscipline(expression, name=f"d{index}")
+        for index, expression in enumerate(expressions)
+    ]
+    with assert_exception(ValueError, snapshot):
+        formulation_class(OptimizationProblem(design_space), disciplines)

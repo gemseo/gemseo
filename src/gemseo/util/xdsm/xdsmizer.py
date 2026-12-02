@@ -61,6 +61,7 @@ from gemseo.mda.core.base import BaseMDA
 from gemseo.scenario.adapter.evaluation import EvaluationScenarioAdapter
 from gemseo.scenario.evaluation import EvaluationScenario
 from gemseo.scenario.mdo import MDOScenario
+from gemseo.space._catalog_input import get_fed_input_names
 from gemseo.space.design import DesignSpace
 from gemseo.util.lock import synchronized
 from gemseo.util.xdsm.html import generate_xdsm_html
@@ -478,9 +479,16 @@ class XDSMizer:
             if atom is not self.root_atom:
                 if isinstance(atom.process, EvaluationScenario):
                     continue
+                # A catalog variable feeds a discipline through its properties.
+                # The diagram does not check that an input has a single feeder:
+                # an inner coupling may be named after properties of two catalogs.
+                input_names = atom.process.io.input_grammar
                 varnames = sorted(
-                    set(atom.process.io.input_grammar)
-                    & set(self.scenario.formulation.problem.input_space.variables)
+                    name
+                    for name, variable in (
+                        self.scenario.formulation.problem.input_space.variables.items()
+                    )
+                    if get_fed_input_names(name, variable, input_names)
                 )
 
                 if varnames:
