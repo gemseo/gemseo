@@ -16,13 +16,16 @@ from __future__ import annotations
 
 import pickle
 from itertools import permutations
+from typing import TYPE_CHECKING
 
 import pytest
 from numpy import array
+from numpy import ndarray
 from numpy import ones
 from numpy.testing import assert_array_equal
 
 from gemseo.core.derivative.jacobian_operator import JacobianOperator
+from gemseo.core.discipline import Discipline
 from gemseo.discipline import AutoPyDiscipline
 from gemseo.discipline.analytic import AnalyticDiscipline
 from gemseo.discipline.chain.chain import ChainDerivationMode
@@ -33,6 +36,9 @@ from gemseo.problem.mdo.scalable.linear.disciplines_generator import (
 from gemseo.problem.mdo.scalable.linear.linear_discipline import LinearDiscipline
 from gemseo.util.derivative.approximation_mode import ApproximationMode
 from gemseo.util.derivative.check.discipline import DisciplineJacobianChecker
+
+if TYPE_CHECKING:
+    from gemseo.util.typing import StrKeyMapping
 
 _approximation_mode = ApproximationMode.COMPLEX_STEP
 _approximation_step = 1e-30
@@ -769,3 +775,91 @@ def test_linearize_after_chain_cache_hit_without_discipline_cache(mode) -> None:
     chain.execute({"x": array([2.0])})
     jacobian = chain.linearize({"x": array([1.0])})
     assert_array_equal(jacobian["z"]["x"], array([[4.0]]))
+
+
+@pytest.mark.parametrize("mode", _sweep_modes)
+def test_linearize_after_input_array_modified_in_place(mode) -> None:
+    """Check the Jacobian when an input array is modified in place between calls.
+
+    The disciplines without cache keep a reference to this array
+    in their input data.
+    """
+    chain = _create_square_chain(mode)
+    for discipline in chain.disciplines:
+        discipline.set_cache(discipline.CacheType.NONE)
+
+    chain.set_cache(chain.CacheType.MEMORY_FULL)
+    x = array([2.0])
+    chain.execute({"x": x})
+    x[0] = 1.0
+    chain.execute({"x": x})
+    x[0] = 2.0
+    jacobian = chain.linearize({"x": x})
+    assert_array_equal(jacobian["z"]["x"], array([[32.0]]))
+
+
+@pytest.mark.parametrize("mode", _sweep_modes)
+def test_linearize_without_execution_after_discipline_executed_elsewhere(
+    mode,
+) -> None:
+    """Check the Jacobian without execution when a discipline was executed elsewhere.
+
+    The chain has been executed at the same input data
+    but its first discipline has been executed since then at other ones.
+    """
+    chain = _create_square_chain(mode)
+    chain.execute({"x": array([1.0])})
+    chain.disciplines[0].execute({"x": array([2.0])})
+    jacobian = chain.linearize({"x": array([1.0])}, execute=False)
+    assert_array_equal(jacobian["z"]["x"], array([[4.0]]))
+
+
+class _RaggedProducer(Discipline):
+    """A discipline computing y=x**2 and a list of arrays of different sizes."""
+
+    default_grammar_type = Discipline.GrammarType.SIMPLE
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.io.input_grammar.update_from_types({"x": ndarray})
+        self.io.output_grammar.update_from_types({"y": ndarray, "r": list})
+
+    def _run(self, input_data: StrKeyMapping) -> StrKeyMapping:
+        x = input_data["x"]
+        return {"y": x**2, "r": [x, array([1.0, 2.0])]}
+
+    def _compute_jacobian(self, input_names=(), output_names=()) -> None:
+        self._init_jacobian(input_names, output_names)
+        self.jac["y"]["x"] = 2 * self.io.input_data["x"].reshape((1, 1))
+
+
+class _RaggedConsumer(Discipline):
+    """A discipline computing z=y*sum(r[1]) from a list of arrays of different sizes."""
+
+    default_grammar_type = Discipline.GrammarType.SIMPLE
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.io.input_grammar.update_from_types({"y": ndarray, "r": list})
+        self.io.output_grammar.update_from_types({"z": ndarray})
+
+    def _run(self, input_data: StrKeyMapping) -> StrKeyMapping:
+        return {"z": input_data["y"] * input_data["r"][1].sum()}
+
+    def _compute_jacobian(self, input_names=(), output_names=()) -> None:
+        self._init_jacobian(input_names, output_names)
+        self.jac["z"]["y"] = array([[self.io.input_data["r"][1].sum()]])
+
+
+@pytest.mark.parametrize("mode", _sweep_modes)
+def test_linearize_with_input_not_convertible_to_array(mode) -> None:
+    """Check the Jacobian when a discipline without cache has a ragged input."""
+    chain = DisciplineChain([_RaggedProducer(), _RaggedConsumer()])
+    for discipline in chain.disciplines:
+        discipline.set_cache(discipline.CacheType.NONE)
+
+    chain.linearization_mode = mode
+    chain.add_differentiated_inputs(["x"])
+    chain.add_differentiated_outputs(["z"])
+    jacobian = chain.linearize({"x": array([2.0])})
+    assert_array_equal(jacobian["z"]["x"], array([[12.0]]))

@@ -32,7 +32,7 @@ from gemseo.core.derivative.derivation_mode import DerivationMode
 from gemseo.core.derivative.graph_traversal import set_differentiated_ios
 from gemseo.core.discipline import Discipline
 from gemseo.core.discipline.process_discipline import ProcessDiscipline
-from gemseo.util.comparison import compare_dict_of_arrays
+from gemseo.util.constant import read_only_empty_dict
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -40,7 +40,9 @@ if TYPE_CHECKING:
 
     from gemseo.core.discipline.base_discipline import BaseDiscipline
     from gemseo.core.util._graph_traversal import DisciplineIOs
+    from gemseo.util.typing import JacobianData
     from gemseo.util.typing import MutableStrKeyMapping
+    from gemseo.util.typing import StrKeyMapping
 
 
 class _ProcessFlow(BaseProcessFlow):
@@ -110,6 +112,13 @@ class DisciplineChain(ProcessDiscipline):
     __discipline_to_ios: dict[Discipline, DisciplineIOs]
     """Mapping from each active discipline to its coupling I/Os for the sweep."""
 
+    __disciplines_are_at_input_data: bool
+    """Whether the disciplines were executed by the chain at its input data.
+
+    It is `False` at the beginning of a linearization
+    and `True` once the chain has executed its disciplines.
+    """
+
     def __init__(self, disciplines: Sequence[BaseDiscipline], name: str = "") -> None:
         """
         Args:
@@ -122,6 +131,7 @@ class DisciplineChain(ProcessDiscipline):
         self.__discipline_to_ios = {}
         self.__execution_graph = DiGraph()
         self.__last_differentiated_io_key = None
+        self.__disciplines_are_at_input_data = False
 
         self._initialize_grammars()
 
@@ -160,38 +170,36 @@ class DisciplineChain(ProcessDiscipline):
 
     def _execute(self) -> None:
         self.__execute_disciplines(output_data=self.io.output_data)
+        self.__disciplines_are_at_input_data = True
 
     def __execute_disciplines(
-        self,
-        output_data: MutableStrKeyMapping | None = None,
-        skip_up_to_date_disciplines: bool = False,
+        self, output_data: MutableStrKeyMapping | None = None
     ) -> None:
         """Execute the disciplines in sequence from the input data of the chain.
 
         Args:
             output_data: The mapping to update with the output data
                 of the disciplines, if any.
-            skip_up_to_date_disciplines: Whether to reuse the output data
-                of a discipline without cache
-                already executed at the data it would be executed at,
-                instead of executing it again.
         """
         data = self.io.get_input_data()
         for discipline in self._disciplines:
-            if (
-                skip_up_to_date_disciplines
-                and discipline.cache is None
-                and discipline.io.output_data
-                and compare_dict_of_arrays(
-                    discipline.io.input_data, discipline.io.prepare_input_data(data)
-                )
-            ):
-                output = discipline.io.output_data
-            else:
-                output = discipline.execute(data)
+            output = discipline.execute(data)
             data.update(output)
             if output_data is not None:
                 output_data.update(output)
+
+    def linearize(  # noqa: D102
+        self,
+        input_data: StrKeyMapping = read_only_empty_dict,
+        compute_all_jacobians: bool = False,
+        execute: bool = True,
+    ) -> JacobianData:
+        self.__disciplines_are_at_input_data = False
+        return super().linearize(
+            input_data,
+            compute_all_jacobians=compute_all_jacobians,
+            execute=execute,
+        )
 
     def __select_linearization_mode(
         self,
@@ -354,12 +362,14 @@ class DisciplineChain(ProcessDiscipline):
             )
             self.__last_differentiated_io_key = io_key
 
-        # Bring the disciplines to the input data of the chain,
-        # as they may be at others (chain cache hit, execution elsewhere);
+        # The disciplines are at the input data of the chain
+        # when the chain has executed them during this linearization.
+        # Otherwise (chain cache hit, linearization without execution),
+        # they may be at other input data (e.g. after a chain cache hit
+        # or an execution elsewhere): bring them to the input data of the chain;
         # their caches make it cheap.
-        # A discipline without cache would otherwise be executed twice
-        # per linearization, hence the reuse of its up-to-date output data.
-        self.__execute_disciplines(skip_up_to_date_disciplines=True)
+        if not self.__disciplines_are_at_input_data:
+            self.__execute_disciplines()
 
         mode = self.linearization_mode
         if mode == ChainDerivationMode.AUTO:
