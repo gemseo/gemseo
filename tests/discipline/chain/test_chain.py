@@ -755,6 +755,7 @@ def _wrap_in_remapping_discipline(chain: DisciplineChain) -> RemappingDiscipline
         "executed_elsewhere",
         "chain_cache_hit",
         "linearized_then_executed_elsewhere",
+        "linearized_then_chain_executed_then_executed_elsewhere",
     ],
 )
 @pytest.mark.parametrize("mode", _sweep_modes)
@@ -772,6 +773,10 @@ def test_linearize_wrapped_chain_after_stale_execution(
         chain.execute({"x": array([2.0])})
     elif stale_state == "linearized_then_executed_elsewhere":
         chain.linearize({"x": array([1.0])})
+        chain.disciplines[0].execute({"x": array([2.0])})
+    elif stale_state == "linearized_then_chain_executed_then_executed_elsewhere":
+        chain.linearize({"x": array([3.0])})
+        chain.execute({"x": array([1.0])})
         chain.disciplines[0].execute({"x": array([2.0])})
     else:
         chain.execute({"x": array([1.0])})

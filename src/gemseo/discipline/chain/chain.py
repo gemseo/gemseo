@@ -194,7 +194,6 @@ class DisciplineChain(ProcessDiscipline):
         compute_all_jacobians: bool = False,
         execute: bool = True,
     ) -> JacobianData:
-        self.__disciplines_are_at_input_data = False
         self.__is_linearizing = True
         try:
             return super().linearize(
