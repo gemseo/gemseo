@@ -47,7 +47,7 @@ repos:
         exclude: \.ipynb$
 
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: "0.13.10"
+    rev: "0.13.11"
     hooks:
       - id: uv-lock
 
