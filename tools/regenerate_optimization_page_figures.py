@@ -24,8 +24,9 @@ The optimization history figure is drawn from the very problem the page describe
 The DOE figures are not: the page describes only the scalar space `x` in `[-2, 2]` and
 passes `n_samples=10` in its only DOE snippet, while these figures need a space with
 enough variables for a pair plot. The design space and the settings used for them,
-`N_SAMPLES` included, are the ones defined below and belong to this script alone; do not
-look for them on the page. They draw more points than the figures they replace.
+`figure_n_samples` included, are the ones defined below and belong to this script alone;
+do not look for them on the page.
+They draw more points than the figures they replace.
 
 Usage:
     python tools/regenerate_optimization_page_figures.py [DIRECTORY_PATH]
@@ -37,6 +38,8 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
+from typing import Final
 
 from numpy import cos
 from numpy import exp
@@ -68,36 +71,41 @@ from gemseo.post.dataset.pair_plot import PairPlot
 from gemseo.post.dataset.pair_plot_settings import PairPlot_Settings
 from gemseo.space import DesignSpace
 
-DEFAULT_DIRECTORY_PATH = Path("docs/assets/images/doe")
+if TYPE_CHECKING:
+    from gemseo.doe.core.base_doe_settings import BaseDOESettings
+
+default_directory_path: Final[Path] = Path("docs/assets/images/doe")
 """The directory where the page reads its figures."""
 
-N_SAMPLES = 64
+figure_n_samples: Final[int] = 64
 """The number of samples of the DOE algorithms driven by a number of samples."""
 
-SEED = 1
+seed: Final[int] = 1
 """The seed of the random DOE algorithms, so that the figures do not change."""
 
-LEVELS = [0.25, 0.5, 0.75, 1.0]
+levels: Final[list[float]] = [0.25, 0.5, 0.75, 1.0]
 """The levels of the DOE algorithms driven by levels."""
 
-CENTERS = [0.5, 0.5, 0.5]
+centers: Final[list[float]] = [0.5, 0.5, 0.5]
 """The centers of the DOE algorithms driven by levels."""
 
-FILE_NAME_TO_DOE_SETTINGS = {
+file_name_to_doe_settings: Final[dict[str, BaseDOESettings]] = {
     "fullfact_pyDOE": PYDOE_FULLFACT_Settings(levels=[4, 4, 4]),
     "bbdesign_pyDOE": PYDOE_BBDESIGN_Settings(),
-    "lhs_pyDOE": PYDOE_LHS_Settings(n_samples=N_SAMPLES, seed=SEED),
-    "axial_openturns": OT_AXIAL_Settings(levels=LEVELS, centers=CENTERS),
-    "composite_openturns": OT_COMPOSITE_Settings(levels=LEVELS, centers=CENTERS),
-    "factorial_openturns": OT_FACTORIAL_Settings(levels=LEVELS, centers=CENTERS),
-    "faure_openturns": OT_FAURE_Settings(n_samples=N_SAMPLES, seed=SEED),
-    "halton_openturns": OT_HALTON_Settings(n_samples=N_SAMPLES, seed=SEED),
-    "haselgrove_openturns": OT_HASELGROVE_Settings(n_samples=N_SAMPLES, seed=SEED),
-    "sobol_openturns": OT_SOBOL_Settings(n_samples=N_SAMPLES, seed=SEED),
-    "mc_openturns": OT_MONTE_CARLO_Settings(n_samples=N_SAMPLES, seed=SEED),
-    "lhsc_openturns": OT_LHSC_Settings(n_samples=N_SAMPLES, seed=SEED),
-    "lhs_openturns": OT_LHS_Settings(n_samples=N_SAMPLES, seed=SEED),
-    "random_openturns": OT_RANDOM_Settings(n_samples=N_SAMPLES, seed=SEED),
+    "lhs_pyDOE": PYDOE_LHS_Settings(n_samples=figure_n_samples, seed=seed),
+    "axial_openturns": OT_AXIAL_Settings(levels=levels, centers=centers),
+    "composite_openturns": OT_COMPOSITE_Settings(levels=levels, centers=centers),
+    "factorial_openturns": OT_FACTORIAL_Settings(levels=levels, centers=centers),
+    "faure_openturns": OT_FAURE_Settings(n_samples=figure_n_samples, seed=seed),
+    "halton_openturns": OT_HALTON_Settings(n_samples=figure_n_samples, seed=seed),
+    "haselgrove_openturns": OT_HASELGROVE_Settings(
+        n_samples=figure_n_samples, seed=seed
+    ),
+    "sobol_openturns": OT_SOBOL_Settings(n_samples=figure_n_samples, seed=seed),
+    "mc_openturns": OT_MONTE_CARLO_Settings(n_samples=figure_n_samples, seed=seed),
+    "lhsc_openturns": OT_LHSC_Settings(n_samples=figure_n_samples, seed=seed),
+    "lhs_openturns": OT_LHS_Settings(n_samples=figure_n_samples, seed=seed),
+    "random_openturns": OT_RANDOM_Settings(n_samples=figure_n_samples, seed=seed),
 }
 """The settings of the DOE algorithms, per name of the figure that draws its samples."""
 
@@ -143,7 +151,7 @@ def create_doe_figures(directory_path: Path) -> None:
     design_space.add_real_variable("x_1", lower_bound=0.1, upper_bound=0.4)
     design_space.add_real_variable("x_2", lower_bound=0.75, upper_bound=1.25)
     design_space.add_real_variable("x_3", lower_bound=0.75, upper_bound=1.25)
-    for file_name, settings in FILE_NAME_TO_DOE_SETTINGS.items():
+    for file_name, settings in file_name_to_doe_settings.items():
         library = doe_library_factory.create(settings.target_class_name)
         samples = library.sample_space(design_space, settings=settings)
         dataset = Dataset.from_array(samples, variable_names=["x_1", "x_2", "x_3"])
@@ -152,6 +160,6 @@ def create_doe_figures(directory_path: Path) -> None:
 
 
 if __name__ == "__main__":
-    directory_path = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_DIRECTORY_PATH
+    directory_path = Path(sys.argv[1]) if len(sys.argv) > 1 else default_directory_path
     create_optimization_history_figure(directory_path)
     create_doe_figures(directory_path)

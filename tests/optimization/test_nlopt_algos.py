@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+from typing import ClassVar
 from unittest import TestCase
 from unittest import mock
 
@@ -49,13 +50,14 @@ from .problem.x2 import X2
 
 
 class TestNLOPT(TestCase):
-    OPT_LIB_NAME = "Nlopt"
+    opt_lib_name: ClassVar[str] = "Nlopt"
+    """The name of the optimization library."""
 
     def _test_init(self) -> None:
         """Tests the initialization of the problem."""
         factory = optimization_library_factory
-        if factory.is_available(self.OPT_LIB_NAME):
-            factory.create(self.OPT_LIB_NAME)
+        if factory.is_available(self.opt_lib_name):
+            factory.create(self.opt_lib_name)
 
     def test_failed(self) -> None:
         """"""

@@ -106,3 +106,20 @@ repos:
           # offsetting the license header shall be done manually.
           - --detect-license-in-X-top-lines
           - "20"
+
+  # No ruff rule enforces the lower snake case of the constants,
+  # pep8-naming asks for the opposite.
+  - repo: https://gitlab.com/gemseo/dev/lint-tools
+    rev: "0.1.0"
+    hooks:
+      - id: check-constant-names
+        files: ^(src|tests|tools)/.*\.py$
+        # The names imposed from outside are accepted in two ways:
+        # the option --allow=NAME for a name imposed everywhere,
+        # i.e. the public class attribute overridden by the algorithm libraries and the plugins,
+        # and the comment `# constant-name: imposed` on the line of the assignment
+        # for a name imposed in one place,
+        # e.g. the attributes of genson overridden by the JSON schema builder.
+        # The fields of a class body, e.g. the Pydantic ones, are not checked.
+        args:
+          - --allow=ALGORITHM_INFOS

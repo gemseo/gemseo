@@ -46,7 +46,8 @@ class FakeDiscipline(Discipline):
 class FormulationsBaseTest(unittest.TestCase):
     """"""
 
-    DV_NAMES: ClassVar[list[str]] = ["x_1", "x_2", "x_3", "x_shared"]
+    dv_names: ClassVar[list[str]] = ["x_1", "x_2", "x_3", "x_shared"]
+    """The names of the design variables."""
 
     def build_mdo_scenario(
         self,

@@ -19,6 +19,7 @@ from __future__ import annotations
 import pickle
 from copy import copy
 from copy import deepcopy
+from typing import Final
 
 import pytest
 from numpy import float64
@@ -46,14 +47,21 @@ from gemseo.uncertainty.distribution.scipy.uniform_settings import (
 )
 from gemseo.util.testing.helper import assert_exception
 
-NORMAL = SPNormalDistribution_Settings(mu=1.0, sigma=2.0)
-UNIFORM = SPUniformDistribution_Settings(minimum=0.0, maximum=1.0)
+normal: Final[SPNormalDistribution_Settings] = SPNormalDistribution_Settings(
+    mu=1.0, sigma=2.0
+)
+"""The settings of a SciPy normal distribution."""
+
+uniform: Final[SPUniformDistribution_Settings] = SPUniformDistribution_Settings(
+    minimum=0.0, maximum=1.0
+)
+"""The settings of a SciPy uniform distribution."""
 
 
 @pytest.fixture
 def variable() -> RandomVariable:
     """A random variable of size 2 with different marginals."""
-    return RandomVariable(distribution_settings=(NORMAL, UNIFORM))
+    return RandomVariable(distribution_settings=(normal, uniform))
 
 
 def test_derived_fields(variable) -> None:
@@ -63,14 +71,14 @@ def test_derived_fields(variable) -> None:
     assert_array_equal(variable.lower_bound, [-inf, 0.0])
     assert_array_equal(variable.upper_bound, [inf, 1.0])
     assert variable.distribution.dimension == 2
-    assert variable.distribution_settings == (NORMAL, UNIFORM)
+    assert variable.distribution_settings == (normal, uniform)
 
 
 def test_size_is_the_number_of_marginals(variable) -> None:
     """Check that the size is read from the settings, not from the distribution."""
     assert variable.size == variable.distribution.dimension
 
-    new_variable = RandomVariable(distribution_settings=(NORMAL, UNIFORM))
+    new_variable = RandomVariable(distribution_settings=(normal, uniform))
     assert new_variable.size == 2
     # The joint probability distribution has not been built to compute the size.
     assert set(new_variable.__dict__) == {"distribution_settings"}
@@ -155,7 +163,7 @@ def test_type_is_a_class_variable(variable, snapshot) -> None:
 def test_derived_fields_cannot_be_passed(field, snapshot) -> None:
     """Check that the settings are the only argument of a random variable."""
     with assert_exception(ValidationError, snapshot):
-        RandomVariable(distribution_settings=(NORMAL,), **{field: 3})
+        RandomVariable(distribution_settings=(normal,), **{field: 3})
 
 
 def test_missing_settings(snapshot) -> None:
@@ -174,13 +182,13 @@ def test_model_copy(variable) -> None:
     """Check that only the settings can be updated by model_copy."""
     assert variable.model_copy() is variable
 
-    new_variable = variable.model_copy(update={"distribution_settings": (UNIFORM,)})
-    assert new_variable.distribution_settings == (UNIFORM,)
+    new_variable = variable.model_copy(update={"distribution_settings": (uniform,)})
+    assert new_variable.distribution_settings == (uniform,)
     assert new_variable.size == 1
     assert_array_equal(new_variable.lower_bound, [0.0])
     assert new_variable.distribution.dimension == 1
     # The original variable is left alone.
-    assert variable.distribution_settings == (NORMAL, UNIFORM)
+    assert variable.distribution_settings == (normal, uniform)
     assert variable.size == 2
 
 
@@ -199,20 +207,20 @@ def test_filter_components(variable) -> None:
     """Check that keeping some components returns a variable built from them."""
     filtered_variable = variable.filter_components([1])
     assert filtered_variable is not variable
-    assert filtered_variable.distribution_settings == (UNIFORM,)
+    assert filtered_variable.distribution_settings == (uniform,)
 
 
 def test_mixed_libraries(snapshot) -> None:
     """Check that a random variable cannot mix libraries."""
     with assert_exception(ValueError, snapshot):
-        RandomVariable(distribution_settings=(NORMAL, OTNormalDistribution_Settings()))
+        RandomVariable(distribution_settings=(normal, OTNormalDistribution_Settings()))
 
 
 def test_equality(variable) -> None:
     """Check the equality of two random variables."""
-    assert variable == RandomVariable(distribution_settings=(NORMAL, UNIFORM))
-    assert variable != RandomVariable(distribution_settings=(UNIFORM, NORMAL))
-    assert variable != RandomVariable(distribution_settings=(NORMAL,))
+    assert variable == RandomVariable(distribution_settings=(normal, uniform))
+    assert variable != RandomVariable(distribution_settings=(uniform, normal))
+    assert variable != RandomVariable(distribution_settings=(normal,))
     assert variable != RealVariable(size=2)
 
 

@@ -32,7 +32,8 @@ if TYPE_CHECKING:
     from regex import Pattern
     from syrupy.assertion import SnapshotAssertion
 
-__ABSTRACTMETHODS__: Final[str] = "__abstractmethods__"
+_abstract_methods: Final[str] = "__abstractmethods__"
+"""The name of the attribute holding the abstract methods of a class."""
 
 # Pydantic embeds its version in error message URLs, e.g.
 # `https://errors.pydantic.dev/2.13/v/value_error`.
@@ -56,7 +57,7 @@ def concretize_classes(*classes: type) -> None:
     """
     classes_to___abstractmethods__ = {}
     for cls in classes:
-        if hasattr(cls, __ABSTRACTMETHODS__):
+        if hasattr(cls, _abstract_methods):
             classes_to___abstractmethods__[cls] = cls.__abstractmethods__
             del cls.__abstractmethods__
 

@@ -39,7 +39,6 @@ from gemseo.optimization.penalty.strategy.settings.static_additive import (
 from gemseo.optimization.scipy_local.scipy_local import ScipyOpt
 from gemseo.space import DesignSpace
 
-from .helper import MAX_ITER
 from .helper import PenaltyOptimizationForTest
 from .helper import add_constraint
 from .helper import add_penalty
@@ -52,6 +51,7 @@ from .helper import create_problem
 from .helper import create_settings
 from .helper import get_last_outer_iterate
 from .helper import get_points
+from .helper import max_iter
 
 
 @pytest.mark.parametrize("minimize", [True, False], ids=["minimize", "maximize"])
@@ -188,15 +188,15 @@ def test_several_strategies_and_penalties(recorder) -> None:
             (StaticAdditivePenalty_Settings(coefficient=2.0), ("R",)),
         ]),
     )
-    assert len(recorder.sub_problems) == MAX_ITER
+    assert len(recorder.sub_problems) == max_iter
     history = recorder.coefficient_history
-    mu = [(k - 1) ** 2 for k in range(1, MAX_ITER + 1)]
-    nu = [0.5 * (k - 1) for k in range(1, MAX_ITER + 1)]
+    mu = [(k - 1) ** 2 for k in range(1, max_iter + 1)]
+    nu = [0.5 * (k - 1) for k in range(1, max_iter + 1)]
     for name, expected in (
         ("P", mu),
         ("Q", mu),
         ("S", nu),
-        ("R", [2.0] * MAX_ITER),
+        ("R", [2.0] * max_iter),
     ):
         assert [c[name].item() for c in history] == expected
     assert_allclose(
@@ -223,7 +223,7 @@ def test_arguments_of_the_strategies(monkeypatch, recorder) -> None:
     problem = create_problem()
     PenaltyOptimizationForTest().execute(problem, settings=create_settings())
     # The coefficients are updated at the end of each outer iteration but the last.
-    assert len(calls) == MAX_ITER - 1
+    assert len(calls) == max_iter - 1
     first_database = calls[0][-1]
     for index, (
         penalty_values,

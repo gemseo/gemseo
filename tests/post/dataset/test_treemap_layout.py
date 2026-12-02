@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from typing import Final
 
 import pytest
 from numpy.random import default_rng
@@ -28,7 +29,8 @@ from gemseo.post.dataset.plot._treemap_layout import compute_squarified_layout
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-AREAS = [6, 6, 4, 3, 2, 2, 1]
+example_areas: Final[list[int]] = [6, 6, 4, 3, 2, 2, 1]
+"""The areas of the example."""
 
 
 def _assert_partition(
@@ -62,7 +64,7 @@ def test_compute_squarified_layout_paper_example() -> None:
         Rectangle(4.2, 7 / 3, 6 / 5, 5 / 3),
         Rectangle(5.4, 7 / 3, 3 / 5, 5 / 3),
     ]
-    rectangles = compute_squarified_layout(AREAS, 6, 4)
+    rectangles = compute_squarified_layout(example_areas, 6, 4)
     assert rectangles == [pytest.approx(rectangle) for rectangle in expected]
 
 
@@ -76,9 +78,9 @@ def test_compute_squarified_layout_paper_example() -> None:
 )
 def test_compute_squarified_layout_properties(width, height) -> None:
     """Check the areas, the containment in the rectangle and the absence of overlap."""
-    rectangles = compute_squarified_layout(AREAS, width, height)
-    total_area = sum(AREAS)
-    for area, rectangle in zip(AREAS, rectangles, strict=True):
+    rectangles = compute_squarified_layout(example_areas, width, height)
+    total_area = sum(example_areas)
+    for area, rectangle in zip(example_areas, rectangles, strict=True):
         # The result follows the order of the input.
         assert rectangle.width * rectangle.height == pytest.approx(
             area * width * height / total_area

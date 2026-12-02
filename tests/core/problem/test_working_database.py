@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 from typing import Any
+from typing import Final
 
 import pytest
 from numpy import array
@@ -41,6 +42,7 @@ from tests.space.transformation._helpers import create_default_transformation
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from gemseo.core.algorithm.base_driver_settings import BaseDriverSettings
     from gemseo.core.problem.database import Database
 
 
@@ -52,7 +54,7 @@ def working_database_is_enabled() -> Iterator[None]:
     EvaluationProblem.enable_working_database = False
 
 
-SETTINGS = {
+algo_settings: Final[dict[str, tuple[str, BaseDriverSettings]]] = {
     # A gradient-based run, whose Jacobians are recorded too.
     "gradient_based": ("opt", SLSQP_Settings(max_iter=5)),
     # A sampling run, which evaluates without iterating.
@@ -66,6 +68,7 @@ SETTINGS = {
         ),
     ),
 }
+"""The map from a kind of run to its algorithm name and settings."""
 
 
 def dump(database: Database) -> list[tuple[tuple[float, ...], list[Any]]]:
@@ -86,7 +89,9 @@ def dump(database: Database) -> list[tuple[tuple[float, ...], list[Any]]]:
     ]
 
 
-@pytest.mark.parametrize(("algo_type", "settings"), SETTINGS.values(), ids=SETTINGS)
+@pytest.mark.parametrize(
+    ("algo_type", "settings"), algo_settings.values(), ids=algo_settings
+)
 def test_the_store_changes_nothing(algo_type, settings) -> None:
     """Check that a run gives the same results whether the store is on or off.
 

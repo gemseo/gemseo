@@ -16,6 +16,10 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+from typing import Any
+from typing import Final
+
 import pytest
 from numpy import array
 from numpy import complex128
@@ -33,6 +37,9 @@ from gemseo.space.variable import CategoricalVariable
 from gemseo.space.variable import IntegerVariable
 from gemseo.space.variable import RealVariable
 from gemseo.util.testing.helper import assert_exception
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 def _build_value(*names: str) -> tuple[DesignVariables, Value]:
@@ -334,7 +341,7 @@ def test_to_complex_keeps_no_value(snapshot) -> None:
         value.get()
 
 
-GET_CALLS = [
+get_calls: Final[list[Callable[[Value], Any]]] = [
     lambda value: value.get(),
     lambda value: value.get(complex_to_real=True),
     lambda value: value.get(normalize=True),
@@ -346,7 +353,7 @@ GET_CALLS = [
 ]
 """The ways of reading the value of the variable `"x"`."""
 
-GET_CALL_IDS = [
+get_call_ids: Final[list[str]] = [
     "full",
     "full[complex_to_real]",
     "full[normalize]",
@@ -359,7 +366,7 @@ GET_CALL_IDS = [
 """The identifiers of the ways of reading a value."""
 
 
-@pytest.mark.parametrize("get_result", GET_CALLS, ids=GET_CALL_IDS)
+@pytest.mark.parametrize("get_result", get_calls, ids=get_call_ids)
 def test_get_returns_a_writeable_copy(get_result) -> None:
     """Check that a value read is a writeable array sharing nothing with the space."""
     _variables, value = _build_value("x")

@@ -20,28 +20,31 @@ from typing import Final
 
 from numpy import pi
 
-__A: Final[float] = 7
-__B: Final[float] = 0.1
+__a: Final[float] = 7
+"""The parameter `a` of the Ishigami function."""
 
-mean: Final[float] = __A / 2
+__b: Final[float] = 0.1
+"""The parameter `b` of the Ishigami function."""
+
+mean: Final[float] = __a / 2
 r"""The expectation of the output.
 
 $$\mathbb{E}[Y] = \frac{a}{2}$$
 """
 
-variance: Final[float] = 0.5 + __A**2 / 8 + __B**2 * pi**8 / 18 + __B * pi**4 / 5
+variance: Final[float] = 0.5 + __a**2 / 8 + __b**2 * pi**8 / 18 + __b * pi**4 / 5
 r"""The variance of the output.
 
 $$\mathbb{V}[Y] = \frac{1}{2} + \frac{a^2}{8} + \frac{b^2\pi^8}{18} + \frac{b\pi^4}{5}$$
 """
 
-sobol_1: Final[float] = 0.5 * (1 + __B * pi**4 / 5) ** 2 / variance
+sobol_1: Final[float] = 0.5 * (1 + __b * pi**4 / 5) ** 2 / variance
 r"""The first-order Sobol' index of $X_1$.
 
 $$S_1 = \frac{(1+b\frac{pi^4}{5})^2}{2\mathbb{V}[Y]}$$
 """
 
-sobol_2: Final[float] = __A**2 / 8 / variance
+sobol_2: Final[float] = __a**2 / 8 / variance
 r"""The first-order Sobol' index of $X_2$.
 
 $$S_2 = \frac{a^2}{8\mathbb{V}[Y]}$$
@@ -65,7 +68,7 @@ r"""The second-order Sobol' index of $X_2$ and $X_3$.
 $$S_{2,3} = 0$$
 """
 
-sobol_13: Final[float] = __B**2 * pi**8 * 8 / 225 / variance
+sobol_13: Final[float] = __b**2 * pi**8 * 8 / 225 / variance
 r"""The second-order Sobol' index of $X_1$ and $X_3$.
 
 $$S_{1,3} = \frac{8b^2\pi^8}{225\mathbb{V}[Y]}$$

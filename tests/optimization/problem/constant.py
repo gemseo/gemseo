@@ -22,7 +22,7 @@ algorithms."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
-from typing import Final
+from typing import ClassVar
 
 from numpy import array
 from numpy import zeros
@@ -44,7 +44,8 @@ class Constant(OptimizationProblem):
     The objective to minimize is :math:`x`.
     """
 
-    CONSTANT: Final[ndarray] = array([1.0])
+    constant: ClassVar[ndarray] = array([1.0])
+    """The constant value of the objective."""
 
     def __init__(self, initial_value: float = 1.0) -> None:
         """
@@ -74,7 +75,7 @@ class Constant(OptimizationProblem):
         Returns:
             The objective value.
         """
-        return self.CONSTANT
+        return self.constant
 
     @staticmethod
     def __compute_constant_jac(x_dv: ndarray) -> ndarray:

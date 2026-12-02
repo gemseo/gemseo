@@ -18,6 +18,7 @@
 #    OTHER AUTHORS   - MACROSCOPIC CHANGES
 from __future__ import annotations
 
+from typing import ClassVar
 from unittest import TestCase
 from warnings import warn
 
@@ -52,7 +53,8 @@ from gemseo.util.testing.opt_lib_test_base import OptLibraryTestBase
 class TestScipy(TestCase):
     """"""
 
-    OPT_LIB_NAME = "ScipyOpt"
+    opt_lib_name: ClassVar[str] = "ScipyOpt"
+    """The name of the optimization library."""
 
     def test_display(self) -> None:
         """"""
@@ -113,7 +115,7 @@ class TestScipy(TestCase):
         """"""
         algo_name = "TNC"
         OptLibraryTestBase.generate_one_test_unconstrained(
-            self.OPT_LIB_NAME,
+            self.opt_lib_name,
             algo_name=algo_name,
             max_iter=100,
             disp=True,
@@ -131,7 +133,7 @@ class TestScipy(TestCase):
         # disp is deprecated for L-BFGS-B since SciPy 1.15, and removed from GEMSEO.
         kwargs = {}
         OptLibraryTestBase.generate_one_test_unconstrained(
-            self.OPT_LIB_NAME,
+            self.opt_lib_name,
             algo_name=algo_name,
             max_iter=100,
             maxcor=12,
@@ -141,7 +143,7 @@ class TestScipy(TestCase):
         self.assertRaises(
             ValidationError,
             OptLibraryTestBase.generate_one_test_unconstrained,
-            self.OPT_LIB_NAME,
+            self.opt_lib_name,
             algo_name=algo_name,
             max_iter="100",
             disp=True,
@@ -151,7 +153,7 @@ class TestScipy(TestCase):
         )
 
         problem = OptLibraryTestBase.generate_one_test_unconstrained(
-            self.OPT_LIB_NAME, algo_name=algo_name, max_iter=100, max_time=0.0000000001
+            self.opt_lib_name, algo_name=algo_name, max_iter=100, max_time=0.0000000001
         )
         assert problem.solution.message.startswith("Maximum time reached")
 

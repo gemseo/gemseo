@@ -26,6 +26,7 @@ import warnings
 from copy import copy
 from copy import deepcopy
 from pathlib import Path
+from typing import Final
 
 import h5py
 import numpy as np
@@ -3655,7 +3656,7 @@ def test_discrete_variable_mixed_dtypes(discrete_design_space) -> None:
     assert discrete_design_space.get_current_value().dtype == float64
 
 
-CATALOG = Catalog(
+material_catalog: Final[Catalog] = Catalog(
     properties={"mass": [2.7, 7.8, 4.5], "supplier": ["ACME", "Foundry", "Mill"]},
     labels=["aluminium", "steel", "titanium"],
 )
@@ -3668,8 +3669,8 @@ def catalog_design_space() -> DesignSpace:
     design_space = DesignSpace()
     design_space.add_real_variable("x", lower_bound=0.0, upper_bound=1.0, value=0.5)
     design_space.add_discrete_variable("t", [0.72, 0.45, 0.55], value=0.55)
-    design_space.add_catalog_variable("m", CATALOG, value=1)
-    design_space.add_catalog_variable("s", CATALOG)
+    design_space.add_catalog_variable("m", material_catalog, value=1)
+    design_space.add_catalog_variable("s", material_catalog)
     return design_space
 
 
@@ -3740,20 +3741,23 @@ def test_catalog_variable_rejects_a_non_position(
 def test_add_catalog_variable_with_a_label(label) -> None:
     """Check that a label is converted to the position of its alternative."""
     design_space = DesignSpace()
-    design_space.add_catalog_variable("m", CATALOG, value=label)
+    design_space.add_catalog_variable("m", material_catalog, value=label)
     value = design_space.get_current_value(["m"])
     assert_array_equal(value, array([1]))
     assert value.dtype == int64
 
 
-_RAW_PROPERTIES = {"supplier": [" ACME ", "B"], "note": ["", ""]}
+_raw_properties: Final[dict[str, list[str]]] = {
+    "supplier": [" ACME ", "B"],
+    "note": ["", ""],
+}
 """Properties with strings to strip and a property holding no value."""
 
 
 @pytest.mark.parametrize(
     ("clean", "expected"),
     [
-        pytest.param(False, _RAW_PROPERTIES, id="raw"),
+        pytest.param(False, _raw_properties, id="raw"),
         pytest.param(True, {"supplier": ["ACME", "B"]}, id="cleaned"),
     ],
 )
@@ -3763,7 +3767,7 @@ def test_add_catalog_variable_keeps_the_properties_as_they_are(clean, expected) 
     `add_catalog_variable` does not clean the catalog it builds,
     while a cleaned catalog is passed as it is.
     """
-    catalog = Catalog(properties=_RAW_PROPERTIES).clean() if clean else _RAW_PROPERTIES
+    catalog = Catalog(properties=_raw_properties).clean() if clean else _raw_properties
     design_space = DesignSpace()
     design_space.add_catalog_variable("m", catalog)
 
@@ -3774,7 +3778,7 @@ def test_add_catalog_variable_with_a_wrong_label(snapshot) -> None:
     """Check that a label naming no alternative is rejected."""
     design_space = DesignSpace()
     with assert_exception(ValueError, snapshot):
-        design_space.add_catalog_variable("m", CATALOG, value="gold")
+        design_space.add_catalog_variable("m", material_catalog, value="gold")
 
     assert "m" not in design_space
 
@@ -3798,7 +3802,7 @@ def test_catalog_variable_hdf(tmp_wd, catalog_design_space) -> None:
     design_space = DesignSpace.from_hdf(file_path)
 
     assert design_space == catalog_design_space
-    assert design_space._variables["m"].catalog == CATALOG
+    assert design_space._variables["m"].catalog == material_catalog
 
 
 def test_catalog_variable_hdf_with_non_ascii_catalog(tmp_wd) -> None:
@@ -3830,7 +3834,7 @@ def test_catalog_variable_hdf_append(tmp_wd, catalog_design_space) -> None:
     assert DesignSpace.from_hdf(file_path) == catalog_design_space
 
 
-CHANGED_CATALOGS = pytest.mark.parametrize(
+changed_catalogs: Final[pytest.MarkDecorator] = pytest.mark.parametrize(
     "catalog",
     [
         Catalog(
@@ -3855,10 +3859,10 @@ CHANGED_CATALOGS = pytest.mark.parametrize(
     ],
     ids=["reordered", "dropped_row", "changed_value", "changed_properties"],
 )
-"""Catalogs differing from `CATALOG`."""
+"""Catalogs differing from `material_catalog`."""
 
 
-@CHANGED_CATALOGS
+@changed_catalogs
 def test_catalog_variable_hdf_append_with_changed_catalog(
     tmp_wd, catalog, snapshot
 ) -> None:
@@ -3870,7 +3874,7 @@ def test_catalog_variable_hdf_append_with_changed_catalog(
     """
     file_path = Path("ds.h5")
     design_space = DesignSpace()
-    design_space.add_catalog_variable("m", CATALOG, value=1)
+    design_space.add_catalog_variable("m", material_catalog, value=1)
     design_space.to_hdf(file_path)
     content = file_path.read_bytes()
 
@@ -3882,7 +3886,7 @@ def test_catalog_variable_hdf_append_with_changed_catalog(
     assert file_path.read_bytes() == content
 
 
-@CHANGED_CATALOGS
+@changed_catalogs
 def test_problem_to_hdf_append_with_changed_catalog(tmp_wd, catalog, snapshot) -> None:
     """Check that appending a problem whose catalog changed is rejected.
 
@@ -3892,7 +3896,7 @@ def test_problem_to_hdf_append_with_changed_catalog(tmp_wd, catalog, snapshot) -
     """
     file_path = Path("problem.h5")
     design_space = DesignSpace()
-    design_space.add_catalog_variable("m", CATALOG, value=1)
+    design_space.add_catalog_variable("m", material_catalog, value=1)
     problem = OptimizationProblem(design_space)
     problem.objective = ArrayFunction(lambda x: x.sum(), "f")
     problem.database.store(array([2]), {"f": 2.0})
@@ -3914,14 +3918,14 @@ def test_problem_to_hdf_append_with_same_catalog(tmp_wd) -> None:
     """Check that appending a problem with an equal catalog is allowed."""
     file_path = Path("problem.h5")
     design_space = DesignSpace()
-    design_space.add_catalog_variable("m", CATALOG, value=1)
+    design_space.add_catalog_variable("m", material_catalog, value=1)
     problem = OptimizationProblem(design_space)
     problem.objective = ArrayFunction(lambda x: x.sum(), "f")
     problem.database.store(array([2]), {"f": 2.0})
     problem.to_hdf(file_path)
 
     design_space = DesignSpace()
-    design_space.add_catalog_variable("m", CATALOG.model_copy(), value=1)
+    design_space.add_catalog_variable("m", material_catalog.model_copy(), value=1)
     problem = OptimizationProblem(design_space)
     problem.objective = ArrayFunction(lambda x: x.sum(), "f")
     problem.database.store(array([2]), {"f": 2.0})
@@ -3929,13 +3933,13 @@ def test_problem_to_hdf_append_with_same_catalog(tmp_wd) -> None:
     problem.to_hdf(file_path, append=True)
 
     read_problem = OptimizationProblem.from_hdf(file_path)
-    assert read_problem.design_space.variables["m"].catalog == CATALOG
+    assert read_problem.design_space.variables["m"].catalog == material_catalog
     assert_array_equal(
         [x.unwrap() for x in read_problem.database], [array([2]), array([0])]
     )
 
 
-@CHANGED_CATALOGS
+@changed_catalogs
 def test_database_update_from_hdf_with_changed_catalog(
     tmp_wd, catalog, snapshot
 ) -> None:
@@ -3947,7 +3951,7 @@ def test_database_update_from_hdf_with_changed_catalog(
     """
     file_path = Path("problem.h5")
     design_space = DesignSpace()
-    design_space.add_catalog_variable("m", CATALOG, value=1)
+    design_space.add_catalog_variable("m", material_catalog, value=1)
     problem = OptimizationProblem(design_space)
     problem.objective = ArrayFunction(lambda x: x.sum(), "f")
     problem.database.store(array([2]), {"f": 2.0})
@@ -3966,14 +3970,14 @@ def test_database_update_from_hdf_with_same_catalog(tmp_wd) -> None:
     """Check that loading a database stored with an equal catalog is allowed."""
     file_path = Path("problem.h5")
     design_space = DesignSpace()
-    design_space.add_catalog_variable("m", CATALOG, value=1)
+    design_space.add_catalog_variable("m", material_catalog, value=1)
     problem = OptimizationProblem(design_space)
     problem.objective = ArrayFunction(lambda x: x.sum(), "f")
     problem.database.store(array([2]), {"f": 2.0})
     problem.to_hdf(file_path)
 
     design_space = DesignSpace()
-    design_space.add_catalog_variable("m", CATALOG.model_copy(), value=1)
+    design_space.add_catalog_variable("m", material_catalog.model_copy(), value=1)
     problem = OptimizationProblem(design_space)
     problem.database.update_from_hdf(file_path)
 
@@ -3987,7 +3991,7 @@ def _create_catalog_database() -> Database:
         The database.
     """
     design_space = DesignSpace()
-    design_space.add_catalog_variable("m", CATALOG, value=1)
+    design_space.add_catalog_variable("m", material_catalog, value=1)
     database = Database(input_space=design_space)
     database.store(array([2]), {"f": 2.0})
     return database
@@ -4033,7 +4037,7 @@ def test_catalog_variable_hdf_append_then_integer(tmp_wd, snapshot) -> None:
     """
     file_path = Path("ds.h5")
     design_space = DesignSpace()
-    design_space.add_catalog_variable("m", CATALOG)
+    design_space.add_catalog_variable("m", material_catalog)
     design_space.to_hdf(file_path)
 
     design_space = DesignSpace()
@@ -4043,7 +4047,7 @@ def test_catalog_variable_hdf_append_then_integer(tmp_wd, snapshot) -> None:
 
     read_design_space = DesignSpace.from_hdf(file_path)
 
-    assert read_design_space.variables["m"].catalog == CATALOG
+    assert read_design_space.variables["m"].catalog == material_catalog
 
 
 def test_catalog_variable_hdf_append_with_unwritable_catalog(tmp_wd, snapshot) -> None:
@@ -4055,7 +4059,7 @@ def test_catalog_variable_hdf_append_with_unwritable_catalog(tmp_wd, snapshot) -
     """
     file_path = Path("ds.h5")
     design_space = DesignSpace()
-    design_space.add_catalog_variable("m", CATALOG)
+    design_space.add_catalog_variable("m", material_catalog)
     design_space.to_hdf(file_path)
 
     bad_catalog = Catalog(properties={"mass": [1.0, None]})
@@ -4066,7 +4070,7 @@ def test_catalog_variable_hdf_append_with_unwritable_catalog(tmp_wd, snapshot) -
 
     read_design_space = DesignSpace.from_hdf(file_path)
     assert read_design_space == design_space
-    assert read_design_space._variables["m"].catalog == CATALOG
+    assert read_design_space._variables["m"].catalog == material_catalog
 
 
 def test_catalog_variable_hdf_append_with_a_datetime_property(tmp_wd, snapshot) -> None:
@@ -4079,7 +4083,7 @@ def test_catalog_variable_hdf_append_with_a_datetime_property(tmp_wd, snapshot) 
     """
     file_path = Path("ds.h5")
     design_space = DesignSpace()
-    design_space.add_catalog_variable("m", CATALOG)
+    design_space.add_catalog_variable("m", material_catalog)
     design_space.to_hdf(file_path)
 
     bad_catalog = Catalog(
@@ -4094,7 +4098,7 @@ def test_catalog_variable_hdf_append_with_a_datetime_property(tmp_wd, snapshot) 
 
     read_design_space = DesignSpace.from_hdf(file_path)
     assert read_design_space == design_space
-    assert read_design_space._variables["m"].catalog == CATALOG
+    assert read_design_space._variables["m"].catalog == material_catalog
 
 
 @pytest.mark.parametrize("append", [False, True])
@@ -4110,7 +4114,7 @@ def test_catalog_variable_hdf_with_unwritable_catalog_leaves_file_untouched(
     """
     file_path = Path("ds.h5")
     design_space = DesignSpace()
-    design_space.add_catalog_variable("m", CATALOG)
+    design_space.add_catalog_variable("m", material_catalog)
     design_space.to_hdf(file_path)
 
     bad_catalog = Catalog(properties={"mass": [1.0, None]})
@@ -4121,7 +4125,7 @@ def test_catalog_variable_hdf_with_unwritable_catalog_leaves_file_untouched(
 
     read_design_space = DesignSpace.from_hdf(file_path)
     assert read_design_space == design_space
-    assert read_design_space._variables["m"].catalog == CATALOG
+    assert read_design_space._variables["m"].catalog == material_catalog
 
 
 @pytest.mark.parametrize("append", [False, True])
@@ -4162,7 +4166,7 @@ def test_from_hdf_rejects_a_catalog_on_another_kind(tmp_wd, snapshot) -> None:
     """
     file_path = Path("ds.h5")
     design_space = DesignSpace()
-    design_space.add_catalog_variable("m", CATALOG)
+    design_space.add_catalog_variable("m", material_catalog)
     design_space.to_hdf(file_path)
     with h5py.File(file_path, "a") as h5file:
         del h5file["design_space"]["m"]["var_type"]
@@ -4181,7 +4185,7 @@ def test_from_hdf_reports_every_payload_mismatch_at_once(tmp_wd, snapshot) -> No
     """
     file_path = Path("ds.h5")
     design_space = DesignSpace()
-    design_space.add_catalog_variable("m", CATALOG)
+    design_space.add_catalog_variable("m", material_catalog)
     design_space.to_hdf(file_path)
     with h5py.File(file_path, "a") as h5file:
         variable_group = h5file["design_space"]["m"]
@@ -4197,7 +4201,7 @@ def test_from_hdf_rejects_a_catalog_variable_without_catalog(tmp_wd, snapshot) -
     """Check that a catalog variable without a catalog group raises."""
     file_path = Path("ds.h5")
     design_space = DesignSpace()
-    design_space.add_catalog_variable("m", CATALOG)
+    design_space.add_catalog_variable("m", material_catalog)
     design_space.to_hdf(file_path)
     with h5py.File(file_path, "a") as h5file:
         del h5file["design_space"]["m"]["catalog"]
@@ -4209,11 +4213,11 @@ def test_from_hdf_rejects_a_catalog_variable_without_catalog(tmp_wd, snapshot) -
 @pytest.mark.parametrize(
     "variables",
     [
-        (("add_catalog_variable", ("m", CATALOG)),),
+        (("add_catalog_variable", ("m", material_catalog)),),
         (
             ("add_discrete_variable", ("t", [0.72, 0.45, 0.55])),
-            ("add_catalog_variable", ("m", CATALOG)),
-            ("add_catalog_variable", ("s", CATALOG)),
+            ("add_catalog_variable", ("m", material_catalog)),
+            ("add_catalog_variable", ("s", material_catalog)),
             ("add_categorical_variable", ("c", ("steel", "aluminium"))),
         ),
     ],
@@ -4505,14 +4509,14 @@ def test_catalog_variable_extend(catalog_design_space) -> None:
     design_space.add_variable("y")
     design_space.extend(catalog_design_space)
 
-    assert design_space._variables["m"].catalog == CATALOG
+    assert design_space._variables["m"].catalog == material_catalog
 
 
 def test_catalog_variable_rename(catalog_design_space) -> None:
     """Check that renaming a variable preserves the catalog."""
     catalog_design_space.rename_variable("m", "material")
 
-    assert catalog_design_space._variables["material"].catalog == CATALOG
+    assert catalog_design_space._variables["material"].catalog == material_catalog
 
 
 def test_catalog_variable_filter_dimensions(catalog_design_space) -> None:
@@ -4527,7 +4531,7 @@ def test_catalog_variable_to_scalar_variables(catalog_design_space) -> None:
     """Check that splitting into scalar variables preserves the catalog."""
     design_space = catalog_design_space.to_scalar_variables()
 
-    assert design_space._variables["m"].catalog == CATALOG
+    assert design_space._variables["m"].catalog == material_catalog
 
 
 def test_catalog_variable_copy_and_pickle(catalog_design_space) -> None:
@@ -4538,7 +4542,7 @@ def test_catalog_variable_copy_and_pickle(catalog_design_space) -> None:
     ):
         assert design_space == catalog_design_space
         catalog = design_space._variables["m"].catalog
-        assert catalog == CATALOG
+        assert catalog == material_catalog
         assert not catalog.labels.flags.writeable
 
 

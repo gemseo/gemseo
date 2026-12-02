@@ -37,9 +37,14 @@ if TYPE_CHECKING:
     from gemseo.util.typing import RealArray
 
 
-__EUCLIDEAN: Final[str] = "euclidean"
+__euclidean: Final[str] = "euclidean"
+"""The name of the Euclidean metric."""
+
 _default_discrepancy_type_name: Final[str] = "CD"
+"""The default name of the type of discrepancy."""
+
 _default_power: Final[int] = 50
+"""The default power of the PhiP criterion."""
 
 
 class DOEMeasures(NamedTuple):
@@ -157,7 +162,7 @@ def compute_mindist_criterion(samples: RealArray) -> float:
     Returns:
         The minimum-distance criterion.
     """
-    return min(distance.pdist(samples, __EUCLIDEAN))
+    return min(distance.pdist(samples, __euclidean))
 
 
 def compute_discrepancy(
@@ -194,4 +199,4 @@ def compute_phip_criterion(samples: RealArray, power: float = _default_power) ->
     Returns:
         The math:`\phi^p` criterion.
     """
-    return sum(distance.pdist(samples, __EUCLIDEAN) ** (-power)) ** (1.0 / power)
+    return sum(distance.pdist(samples, __euclidean) ** (-power)) ** (1.0 / power)

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import TYPE_CHECKING
+from typing import Final
 
 import pytest
 from numpy import array
@@ -51,13 +52,14 @@ if TYPE_CHECKING:
         JobSchedulerDiscipline,
     )
 
-MOCK_TEMPLATE_PATH = (
+mock_template_path: Final[Path] = (
     Path(__file__).parent.parent
     / "discipline"
     / "wrapper"
     / "job_scheduler"
     / "mock_job_scheduler.py"
 )
+"""The path to the template of the mock job scheduler."""
 
 
 @pytest.fixture
@@ -185,7 +187,7 @@ def wrap_in_mocked_scheduler(
             scenario,
             "SLURM",
             workdir_path=tmp_wd,
-            job_template_path=MOCK_TEMPLATE_PATH,
+            job_template_path=mock_template_path,
             job_out_filename="run_disc.py",
             scheduler_run_command="python",
         )
@@ -229,18 +231,24 @@ def test_sellar_scenario_remote_execution(
     assert abs(wrapper.io.output_data["obj"][0] - ref_obj) < 1e-3
 
 
-DESIGN_VARIABLE_NAMES = {"x_1", "x_2", "x_shared"}
+sellar_design_variable_names: Final[set[str]] = {"x_1", "x_2", "x_shared"}
+"""The names of the design variables of the Sellar problem."""
 
 
 @pytest.mark.parametrize(
     ("create", "use_doe", "input_names", "output_names"),
     [
-        ("create_sellar_scenario", False, DESIGN_VARIABLE_NAMES, {"obj", "c_1", "c_2"}),
+        (
+            "create_sellar_scenario",
+            False,
+            sellar_design_variable_names,
+            {"obj", "c_1", "c_2"},
+        ),
         ("create_sellar_scenario", True, set(), {"obj", "c_1", "c_2"}),
         (
             "create_sellar_scenario_with_standardized_functions",
             False,
-            DESIGN_VARIABLE_NAMES,
+            sellar_design_variable_names,
             {"obj", "c_1"},
         ),
         ("create_evaluation_scenario", True, set(), {"obj", "c_1", "c_2"}),
@@ -267,7 +275,7 @@ def test_wrapper_grammars(
     )
     wrapper = wrap_in_mocked_scheduler(scenario)
     assert set(wrapper.io.input_grammar) == input_names
-    assert set(wrapper.io.output_grammar) == output_names | DESIGN_VARIABLE_NAMES
+    assert set(wrapper.io.output_grammar) == output_names | sellar_design_variable_names
 
 
 def test_wrapper_grammars_with_several_top_level_disciplines(
@@ -285,7 +293,7 @@ def test_wrapper_grammars_with_several_top_level_disciplines(
     scenario.set_algorithm(algorithm_settings=SLSQP_Settings(max_iter=1))
     assert len(scenario.formulation.get_top_level_disciplines()) == 3
     wrapper = wrap_in_mocked_scheduler(scenario)
-    design_variable_names = DESIGN_VARIABLE_NAMES | {"y_1", "y_2"}
+    design_variable_names = sellar_design_variable_names | {"y_1", "y_2"}
     assert set(wrapper.io.input_grammar) == design_variable_names
     assert set(wrapper.io.output_grammar) == {"obj", "c_1", "c_2"} | (
         design_variable_names
@@ -389,7 +397,7 @@ def test_adapter_settings(tmp_wd, create_sellar_scenario) -> None:
             "save_databases": True,
             "database_file_prefix": "history",
         },
-        job_template_path=MOCK_TEMPLATE_PATH,
+        job_template_path=mock_template_path,
         job_out_filename="run_disc.py",
         scheduler_run_command="python",
     )
@@ -449,7 +457,7 @@ def test_partial_design_variable_inputs(
         "SLURM",
         workdir_path=tmp_wd,
         adapter_settings=adapter_settings,
-        job_template_path=MOCK_TEMPLATE_PATH,
+        job_template_path=mock_template_path,
         job_out_filename="run_disc.py",
         scheduler_run_command="python",
     )

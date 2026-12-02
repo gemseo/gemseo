@@ -35,7 +35,6 @@ from gemseo.optimization.result import OptimizationResult
 from gemseo.optimization.scipy_local.scipy_local import ScipyOpt
 from gemseo.space import DesignSpace
 
-from .helper import MAX_ITER
 from .helper import PenaltyOptimizationForTest
 from .helper import add_penalty
 from .helper import compute_objective
@@ -46,6 +45,7 @@ from .helper import create_design_space
 from .helper import create_problem
 from .helper import create_settings
 from .helper import get_last_outer_iterate
+from .helper import max_iter
 from .helper import not_converged_message
 
 if TYPE_CHECKING:
@@ -171,7 +171,7 @@ def test_stagnation_component_wise(recorder) -> None:
     result = PenaltyOptimizationForTest().execute(
         problem, settings=create_settings(xtol_rel=2e-6)
     )
-    assert len(recorder.sub_problems) == MAX_ITER
+    assert len(recorder.sub_problems) == max_iter
     assert result.message == "The maximum number of outer iterations is reached."
 
 
@@ -230,12 +230,12 @@ def run_after_previous_iterations(
     problem.evaluation_counter.current = n_previous_iterations
     settings = create_settings(reset_iteration_counters=False, xtol_abs=0.0)
     result = PenaltyOptimizationForTest().execute(problem, settings=settings)
-    assert problem.evaluation_counter.current == MAX_ITER
+    assert problem.evaluation_counter.current == max_iter
     return result
 
 
 @pytest.mark.parametrize(
-    ("n_previous_iterations", "n_sub_problems"), [(0, MAX_ITER), (2, 3), (5, 0)]
+    ("n_previous_iterations", "n_sub_problems"), [(0, max_iter), (2, 3), (5, 0)]
 )
 def test_iterations_of_a_previous_run(
     n_previous_iterations, n_sub_problems, recorder
@@ -253,7 +253,7 @@ def test_iterations_of_a_previous_run(
 def test_progress_bar_after_a_previous_run(n_previous_iterations, caplog) -> None:
     """Check that the progress bar ends at max_iter when a sub-problem is solved."""
     run_after_previous_iterations(n_previous_iterations)
-    assert any(f"| {MAX_ITER}/{MAX_ITER} [" in m for m in caplog.messages)
+    assert any(f"| {max_iter}/{max_iter} [" in m for m in caplog.messages)
 
 
 @pytest.mark.parametrize("n_previous_iterations", [2, 5])
@@ -273,7 +273,7 @@ def test_criteria_of_the_optimizers_not_checked(recorder) -> None:
     problem = create_problem()
     settings = create_settings(ftol_abs=1e10, ftol_rel=1e10, xtol_abs=0.0, xtol_rel=0.0)
     PenaltyOptimizationForTest().execute(problem, settings=settings)
-    assert len(recorder.sub_problems) == MAX_ITER
+    assert len(recorder.sub_problems) == max_iter
 
 
 def test_evaluation_counter_without_progress_bar(recorder) -> None:

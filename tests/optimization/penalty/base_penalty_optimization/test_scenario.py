@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import Final
 
 import pytest
 from numpy import array
@@ -33,7 +34,7 @@ from gemseo.space import DesignSpace
 
 from .helper import get_last_outer_iterate
 
-DATA = Path(__file__).parents[1] / "data"
+data: Final[Path] = Path(__file__).parents[1] / "data"
 """The directory of the penalty driver available through the factory."""
 
 
@@ -45,8 +46,8 @@ def square_penalty_optimization_settings(monkeypatch, reset_factory):
     Its module is removed from `sys.modules` at teardown,
     so that the test leaves no module imported from the test data.
     """
-    monkeypatch.setenv("GEMSEO_PATH", str(DATA))
-    monkeypatch.syspath_prepend(DATA)
+    monkeypatch.setenv("GEMSEO_PATH", str(data))
+    monkeypatch.syspath_prepend(data)
     from square_penalty_optimization import SquarePenaltyOptimization_Settings
 
     yield SquarePenaltyOptimization_Settings

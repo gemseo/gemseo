@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Final
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
@@ -161,8 +162,17 @@ def test_range(distribution) -> None:
     assert_almost_equal(distribution.range, array([-14.068968, 14.068974]), decimal=3)
 
 
-MU_L_0, SIGMA_L_0 = compute_mu_l_and_sigma_l(1.0, 1.0, 0.0)
-MU_L_1, SIGMA_L_1 = compute_mu_l_and_sigma_l(1.2, 1.3, 0.4)
+mu_l_and_sigma_l_0: Final[tuple[float, float]] = compute_mu_l_and_sigma_l(1.0, 1.0, 0.0)
+"""The mean and standard deviation of the logarithm of the default log-normal variable.
+
+This variable has a mean of 1, a standard deviation of 1 and a location of 0.
+"""
+
+mu_l_and_sigma_l_1: Final[tuple[float, float]] = compute_mu_l_and_sigma_l(1.2, 1.3, 0.4)
+"""The mean and standard deviation of the logarithm of a shifted log-normal variable.
+
+This variable has a mean of 1.2, a standard deviation of 1.3 and a location of 0.4.
+"""
 
 
 @pytest.mark.parametrize(
@@ -195,7 +205,11 @@ MU_L_1, SIGMA_L_1 = compute_mu_l_and_sigma_l(1.2, 1.3, 0.4)
         (
             "lognorm",
             SPLogNormalDistribution_Settings(),
-            {"s": SIGMA_L_0, "scale": exp(MU_L_0), "loc": 0.0},
+            {
+                "s": mu_l_and_sigma_l_0[1],
+                "scale": exp(mu_l_and_sigma_l_0[0]),
+                "loc": 0.0,
+            },
             "lognorm(mu=1.0, sigma=1.0, loc=0.0)",
         ),
         (
@@ -207,7 +221,11 @@ MU_L_1, SIGMA_L_1 = compute_mu_l_and_sigma_l(1.2, 1.3, 0.4)
         (
             "lognorm",
             SPLogNormalDistribution_Settings(mu=1.2, sigma=1.3, location=0.4),
-            {"s": SIGMA_L_1, "scale": exp(MU_L_1), "loc": 0.4},
+            {
+                "s": mu_l_and_sigma_l_1[1],
+                "scale": exp(mu_l_and_sigma_l_1[0]),
+                "loc": 0.4,
+            },
             "lognorm(mu=1.2, sigma=1.3, loc=0.4)",
         ),
         (

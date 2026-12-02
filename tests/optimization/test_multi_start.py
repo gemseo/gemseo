@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import operator
 from typing import TYPE_CHECKING
+from typing import Final
 
 import pytest
 from numpy import allclose
@@ -668,7 +669,8 @@ def test_all_starting_points_fail(n_processes, snapshot):
 # starting point's sub-optimization then evaluates it twice more
 # (calls 2 and 3) before the crash on call 4, leaving the second starting
 # point's sub-optimization (calls 5 onward) unaffected.
-_FAILING_CALL_INDEX = 4
+_failing_call_index: Final[int] = 4
+"""The 1-based index of the objective call that fails."""
 
 
 def test_partial_history_is_merged(caplog):
@@ -680,7 +682,7 @@ def test_partial_history_is_merged(caplog):
     the second starting point, `[0.99, 0.99, 0.9655]`,
     is evaluated afterward and its sub-optimization completes normally.
     """
-    problem = _FailingPower2(mode="exception", failing_call_index=_FAILING_CALL_INDEX)
+    problem = _FailingPower2(mode="exception", failing_call_index=_failing_call_index)
     algo = MultiStart()
     algo.execute(
         problem,
@@ -701,8 +703,8 @@ def test_partial_history_is_merged(caplog):
 
     # The initial evaluation (call 1) and the failed seed's starting point
     # and first iterate (calls 2 and 3) all succeeded before the crash.
-    assert len(problem.evaluated_x) > _FAILING_CALL_INDEX - 1
-    failed_seed_evaluated_x = problem.evaluated_x[1 : _FAILING_CALL_INDEX - 1]
+    assert len(problem.evaluated_x) > _failing_call_index - 1
+    failed_seed_evaluated_x = problem.evaluated_x[1 : _failing_call_index - 1]
     assert len(failed_seed_evaluated_x) == 2
     # The failed seed's pre-crash points reached the merged database.
     for x in failed_seed_evaluated_x:
@@ -725,7 +727,7 @@ def test_partial_history_is_merged_with_multistart_file_path(tmp_wd):
     local optimum, and neither the failed seed's starting point nor its
     failing design value.
     """
-    problem = _FailingPower2(mode="exception", failing_call_index=_FAILING_CALL_INDEX)
+    problem = _FailingPower2(mode="exception", failing_call_index=_failing_call_index)
     algo = MultiStart()
     algo.execute(
         problem,
@@ -742,7 +744,7 @@ def test_partial_history_is_merged_with_multistart_file_path(tmp_wd):
     )
     x_history = problem.database.get_x_vect_history()
     # The parent database keeps the pre-crash points of the failed seed...
-    pre_crash_evaluated_x = problem.evaluated_x[: _FAILING_CALL_INDEX - 1]
+    pre_crash_evaluated_x = problem.evaluated_x[: _failing_call_index - 1]
     failed_seed_evaluated_x = pre_crash_evaluated_x[1:]
     for x in failed_seed_evaluated_x:
         assert any(allclose(x, xi) for xi in x_history)
@@ -759,7 +761,7 @@ def test_partial_history_is_merged_with_multistart_file_path(tmp_wd):
     assert not any(allclose(x_opt, x) for x in failed_seed_evaluated_x)
     assert not allclose(x_opt, problem.failing_x)
     assert any(
-        allclose(x_opt, x) for x in problem.evaluated_x[_FAILING_CALL_INDEX - 1 :]
+        allclose(x_opt, x) for x in problem.evaluated_x[_failing_call_index - 1 :]
     )
 
 

@@ -60,20 +60,21 @@ from .helper import assert_run_refused
 
 if TYPE_CHECKING:
     from typing import ClassVar
+    from typing import Final
 
     from gemseo.util.typing import NumberArray
 
     from .helper import Recorder
 
-CHOICES = array([1.0, 2.0, 4.0])
+choices: Final[NumberArray] = array([1.0, 2.0, 4.0])
 """The choices of the discrete variable `d` encoded by the tests."""
 
 
-DECODING_MATRIX = array([[1.0, 2.0, 0.0], [0.0, 0.0, 1.0]])
+decoding_matrix: Final[NumberArray] = array([[1.0, 2.0, 0.0], [0.0, 0.0, 1.0]])
 """The matrix mapping `(d_increments, y)` to the relaxed `(d, y)`."""
 
 
-DECODING_OFFSET = array([1.0, 0.0])
+decoding_offset: Final[NumberArray] = array([1.0, 0.0])
 """The offset mapping `(d_increments, y)` to the relaxed `(d, y)`."""
 
 
@@ -103,11 +104,11 @@ class EncodingForTest(BaseSpaceEncoding):
 
     def encode(self, value: NumberArray) -> NumberArray:
         d = value[..., :1]
-        return asarray([*(d > CHOICES[:-1]).ravel(), *value[..., 1:]], dtype=float)
+        return asarray([*(d > choices[:-1]).ravel(), *value[..., 1:]], dtype=float)
 
     def decode(self, value: NumberArray) -> NumberArray:
-        relaxed_value = DECODING_MATRIX @ value + DECODING_OFFSET
-        relaxed_value[0] = CHOICES[abs(CHOICES - relaxed_value[0].real).argmin()]
+        relaxed_value = decoding_matrix @ value + decoding_offset
+        relaxed_value[0] = choices[abs(choices - relaxed_value[0].real).argmin()]
         return relaxed_value
 
     def create_constraints(self) -> tuple[ArrayFunction, ...]:
@@ -173,7 +174,7 @@ class EncodedPenaltyOptimizationForTest(
 
     def _create_encoding(self, problem):
         return EncodingForTest(problem.design_space), LinearFunction(
-            DECODING_MATRIX, "decoding", value_at_zero=DECODING_OFFSET
+            decoding_matrix, "decoding", value_at_zero=decoding_offset
         )
 
     def _create_penalties(self, problem):
@@ -232,7 +233,7 @@ def create_encoded_problem(
     """
     design_space = DesignSpace()
     design_space.add_discrete_variable(
-        "d", CHOICES, value=4.0 if with_starting_value else None
+        "d", choices, value=4.0 if with_starting_value else None
     )
     design_space.add_variable("y", lower_bound=-2.0, upper_bound=2.0, value=0.0)
     problem = OptimizationProblem(design_space)
@@ -330,7 +331,7 @@ def test_encoding_databases(encoded_run) -> None:
         "@f" in driver_database.get(x) for x in driver_database.get_x_vect_history()
     )
     for x in problem.database.get_x_vect_history():
-        assert x[0] in CHOICES
+        assert x[0] in choices
         values = recorder.database.get(encoding.encode(x))
         assert_allclose(values["f"], compute_encoded_objective(x))
         assert_allclose(values["increment_penalty"], 0.0)
@@ -438,14 +439,14 @@ def test_decoded_function_value(with_jacobian, pickled) -> None:
         jac=compute_encoded_objective_jacobian if with_jacobian else None,
     )
     decoding = LinearFunction(
-        DECODING_MATRIX, "decoding", value_at_zero=DECODING_OFFSET
+        decoding_matrix, "decoding", value_at_zero=decoding_offset
     )
     decoded_function = _DecodedFunction(function, decoding)
     if pickled:
         decoded_function = pickle.loads(pickle.dumps(decoded_function))
 
     value = array([1.0, 0.5, 0.0])
-    x = DECODING_MATRIX @ value + DECODING_OFFSET
+    x = decoding_matrix @ value + decoding_offset
     assert decoded_function.name == "f"
     assert_allclose(decoded_function.evaluate(value), compute_encoded_objective(x))
     assert decoded_function.has_jac is with_jacobian
@@ -457,13 +458,13 @@ def test_decoded_function_jacobian(sparse) -> None:
     function = ArrayFunction(
         compute_encoded_objective, "f", jac=compute_encoded_objective_jacobian
     )
-    matrix = csr_array(DECODING_MATRIX) if sparse else DECODING_MATRIX
-    decoding = LinearFunction(matrix, "decoding", value_at_zero=DECODING_OFFSET)
+    matrix = csr_array(decoding_matrix) if sparse else decoding_matrix
+    decoding = LinearFunction(matrix, "decoding", value_at_zero=decoding_offset)
     value = array([1.0, 0.5, 0.0])
-    x = DECODING_MATRIX @ value + DECODING_OFFSET
+    x = decoding_matrix @ value + decoding_offset
     assert_allclose(
         _DecodedFunction(function, decoding).jac(value),
-        compute_encoded_objective_jacobian(x) @ DECODING_MATRIX,
+        compute_encoded_objective_jacobian(x) @ decoding_matrix,
     )
 
 

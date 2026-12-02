@@ -19,6 +19,7 @@ from __future__ import annotations
 import pickle
 import sys
 from types import ModuleType
+from typing import Final
 
 import pytest
 from numpy import array
@@ -67,17 +68,26 @@ from gemseo.uncertainty.distribution.scipy.normal_settings import (
 from gemseo.uncertainty.sensitivity.correlation import CorrelationAnalysis
 from gemseo.util.testing.helper import assert_exception
 
-OT_NORMAL = OTNormalDistribution_Settings(mu=1.0, sigma=2.0)
-OT_UNIFORM = OTUniformDistribution_Settings(minimum=0.0, maximum=1.0)
-SP_NORMAL = SPNormalDistribution_Settings()
+ot_normal: Final[OTNormalDistribution_Settings] = OTNormalDistribution_Settings(
+    mu=1.0, sigma=2.0
+)
+"""The settings of an OpenTURNS normal distribution."""
+
+ot_uniform: Final[OTUniformDistribution_Settings] = OTUniformDistribution_Settings(
+    minimum=0.0, maximum=1.0
+)
+"""The settings of an OpenTURNS uniform distribution."""
+
+sp_normal: Final[SPNormalDistribution_Settings] = SPNormalDistribution_Settings()
+"""The settings of a SciPy normal distribution."""
 
 
 @pytest.fixture
 def space() -> RandomSpace:
     """A random space with a random vector and a scalar random variable."""
     space = RandomSpace("u")
-    space.add_variable("x", *[OT_UNIFORM] * 2)
-    space.add_variable("y", OT_NORMAL)
+    space.add_variable("x", *[ot_uniform] * 2)
+    space.add_variable("y", ot_normal)
     return space
 
 
@@ -85,8 +95,8 @@ def space() -> RandomSpace:
 def scalar_space() -> RandomSpace:
     """A random space with two scalar random variables."""
     space = RandomSpace()
-    space.add_variable("x", OT_UNIFORM)
-    space.add_variable("y", OT_NORMAL)
+    space.add_variable("x", ot_uniform)
+    space.add_variable("y", ot_normal)
     return space
 
 
@@ -155,7 +165,7 @@ def test_registry(space) -> None:
     registry = space.variables
     assert registry.distribution.dimension == 3
     assert registry["x"].distribution.dimension == 2
-    assert registry["x"].distribution_settings == (OT_UNIFORM, OT_UNIFORM)
+    assert registry["x"].distribution_settings == (ot_uniform, ot_uniform)
     assert_array_equal(registry["x"].distribution.support, [[0.0, 1.0], [0.0, 1.0]])
     assert_array_equal(registry["y"].distribution.support, [[-inf, inf]])
     assert registry["y"].distribution.range.shape == (1, 2)
@@ -172,7 +182,7 @@ def test_registry_bounds_are_the_support(space) -> None:
 def test_add_variable_with_heterogeneous_marginals() -> None:
     """Check a random vector whose components have different distributions."""
     space = RandomSpace()
-    space.add_variable("x", OT_UNIFORM, OT_NORMAL)
+    space.add_variable("x", ot_uniform, ot_normal)
     assert space.variables["x"].size == 2
     marginals = space.variables["x"].distribution.marginals
     assert marginals[0].mean == pytest.approx(0.5)
@@ -182,7 +192,7 @@ def test_add_variable_with_heterogeneous_marginals() -> None:
 def test_add_variable_with_iid_components() -> None:
     """Check a random variable whose components are identically distributed."""
     space = RandomSpace()
-    space.add_variable("x", *[OT_UNIFORM] * 3)
+    space.add_variable("x", *[ot_uniform] * 3)
     assert space.variables["x"].size == 3
     marginals = space.variables["x"].distribution.marginals
     assert [marginal.mean for marginal in marginals] == pytest.approx([0.5] * 3)
@@ -191,7 +201,7 @@ def test_add_variable_with_iid_components() -> None:
 def test_add_variable_duplicate_name(space, snapshot) -> None:
     """Check the error raised when the random variable already exists."""
     with assert_exception(ValueError, snapshot):
-        space.add_variable("x", OT_NORMAL)
+        space.add_variable("x", ot_normal)
 
 
 def test_add_variable_without_settings(space, snapshot) -> None:
@@ -203,19 +213,19 @@ def test_add_variable_without_settings(space, snapshot) -> None:
 def test_add_variable_mixed_libraries(space, snapshot) -> None:
     """Check the error raised when mixing distribution libraries."""
     with assert_exception(ValueError, snapshot):
-        space.add_variable("z", SP_NORMAL)
+        space.add_variable("z", sp_normal)
 
 
 def test_registry_is_read_only(space) -> None:
     """Check that a random variable cannot be replaced through the registry."""
     with pytest.raises(TypeError, match="does not support item assignment"):
-        space.variables["x"] = RandomVariable(distribution_settings=(OT_NORMAL,))
+        space.variables["x"] = RandomVariable(distribution_settings=(ot_normal,))
 
 
 def test_replace_variable(space) -> None:
     """Check that a random variable is replaced by removing and adding it again."""
     space.remove_variable("x")
-    space.add_variable("x", OT_NORMAL)
+    space.add_variable("x", ot_normal)
     assert list(space.variables) == ["y", "x"]
     assert space.variables["x"].size == 1
     assert space.dimension == 2
@@ -260,7 +270,7 @@ def test_add_copula_empty_names(space, snapshot) -> None:
     assert space.variables.distribution.dimension == 3
 
     # A later mutation succeeds, instead of failing because of a bogus copula.
-    space.add_variable("z", OT_NORMAL)
+    space.add_variable("z", ot_normal)
     assert list(space.variables) == ["x", "y", "z"]
 
 
@@ -280,7 +290,7 @@ def test_add_copula_already_has_copula(space, snapshot) -> None:
 def test_add_copula_without_dependency_support(snapshot) -> None:
     """Check the error raised when the library does not support dependency."""
     space = RandomSpace()
-    space.add_variable("x", SP_NORMAL)
+    space.add_variable("x", sp_normal)
     with assert_exception(ValueError, snapshot):
         space.add_copula("x", NormalCopula(2))
 
@@ -299,7 +309,7 @@ def test_add_copula_dimension_mismatch(scalar_space, snapshot) -> None:
     assert scalar_space.variables.distribution.dimension == 2
 
     # Later mutations succeed, instead of re-raising the same error.
-    scalar_space.add_variable("z", OT_NORMAL)
+    scalar_space.add_variable("z", ot_normal)
     assert list(scalar_space.variables) == ["x", "y", "z"]
     scalar_space.remove_variable("x")
     assert list(scalar_space.variables) == ["y", "z"]
@@ -414,7 +424,7 @@ def test_compute_samples_with_discrete_marginal() -> None:
     space.add_variable(
         "x", OTFiniteDiscreteDistribution_Settings(value_to_weight={0: 1, 1: 2})
     )
-    space.add_variable("y", OT_UNIFORM)
+    space.add_variable("y", ot_uniform)
 
     RandomGenerator.SetSeed(0)
     samples = space.compute_samples(10_000)
@@ -440,10 +450,10 @@ def test_remove_variable_keeps_the_other_copula_and_remaps_its_indices() -> None
     the positions of its variables in the remaining space.
     """
     space = RandomSpace()
-    space.add_variable("a", OT_NORMAL)
-    space.add_variable("b", OT_NORMAL)
-    space.add_variable("c", OT_NORMAL)
-    space.add_variable("d", OT_NORMAL)
+    space.add_variable("a", ot_normal)
+    space.add_variable("b", ot_normal)
+    space.add_variable("c", ot_normal)
+    space.add_variable("d", ot_normal)
     space.add_copula(("a", "c"), NormalCopula(2))
     space.add_copula(("b", "d"), NormalCopula(2))
 
@@ -472,21 +482,21 @@ def test_remove_all_variables(space, snapshot) -> None:
 def test_remove_all_variables_then_add_other_library() -> None:
     """Check that emptying a space resets the distribution library constraint."""
     space = RandomSpace()
-    space.add_variable("x", OT_NORMAL)
+    space.add_variable("x", ot_normal)
     space.remove_variable("x")
     assert len(space) == 0
-    space.add_variable("y", SP_NORMAL)
-    assert space.variables["y"].distribution_settings == (SP_NORMAL,)
+    space.add_variable("y", sp_normal)
+    assert space.variables["y"].distribution_settings == (sp_normal,)
 
 
 def test_filter_to_empty_then_add_other_library() -> None:
     """Check that filtering out all variables resets the distribution library."""
     space = RandomSpace()
-    space.add_variable("x", OT_NORMAL)
+    space.add_variable("x", ot_normal)
     space.filter([])
     assert len(space) == 0
-    space.add_variable("y", SP_NORMAL)
-    assert space.variables["y"].distribution_settings == (SP_NORMAL,)
+    space.add_variable("y", sp_normal)
+    assert space.variables["y"].distribution_settings == (sp_normal,)
 
 
 def test_rename_variable(space) -> None:
@@ -555,7 +565,7 @@ def test_filter_dimensions(space) -> None:
     assert space.dimension == 2
     assert space.variables["x"].size == 1
     assert space.variables["y"].size == 1
-    assert space.variables["x"].distribution_settings == (OT_UNIFORM,)
+    assert space.variables["x"].distribution_settings == (ot_uniform,)
     assert space.variables.distribution.dimension == 2
     assert space.compute_samples(3).shape == (3, 2)
 
@@ -609,8 +619,8 @@ def test_filter_dimensions_error_keeps_copula_and_dimension(space, snapshot) -> 
 def test_equality(space) -> None:
     """Check the equality of two random spaces."""
     other = RandomSpace("u")
-    other.add_variable("x", *[OT_UNIFORM] * 2)
-    other.add_variable("y", OT_NORMAL)
+    other.add_variable("x", *[ot_uniform] * 2)
+    other.add_variable("y", ot_normal)
     assert space == other
     other.remove_variable("y")
     assert space != other
@@ -619,8 +629,8 @@ def test_equality(space) -> None:
 def test_equality_with_copula(space) -> None:
     """Check that a copula is taken into account when comparing random spaces."""
     other = RandomSpace("u")
-    other.add_variable("x", *[OT_UNIFORM] * 2)
-    other.add_variable("y", OT_NORMAL)
+    other.add_variable("x", *[ot_uniform] * 2)
+    other.add_variable("y", ot_normal)
     space.add_copula(("x", "y"), NormalCopula(3))
     assert space != other
     other.add_copula(("x", "y"), NormalCopula(3))
@@ -640,7 +650,7 @@ def test_repr(space, snapshot) -> None:
 def test_str_with_transformation(snapshot) -> None:
     """Check the view when a probability distribution has a transformation."""
     space = RandomSpace()
-    space.add_variable("x", OT_NORMAL)
+    space.add_variable("x", ot_normal)
     space.add_variable("y", OTNormalDistribution_Settings(transformation="x+2"))
     assert str(space) == snapshot
 
@@ -660,7 +670,7 @@ def test_str_with_block_independent_copulas(snapshot) -> None:
     """Check that every block of random variables linked by a copula is rendered."""
     space = RandomSpace("u")
     for name in ("a", "b", "c", "d"):
-        space.add_variable(name, OT_NORMAL)
+        space.add_variable(name, ot_normal)
 
     space.add_copula(("a", "c"), NormalCopula(2))
     space.add_copula(("b", "d"), NormalCopula(2))
@@ -715,7 +725,7 @@ def test_get_pretty_table_ignores_fields(space) -> None:
 def test_get_pretty_table_with_transformation(snapshot) -> None:
     """Check the columns added when a probability distribution has a transformation."""
     space = RandomSpace()
-    space.add_variable("x", OT_NORMAL)
+    space.add_variable("x", ot_normal)
     space.add_variable("y", OTNormalDistribution_Settings(transformation="x+2"))
     assert space.get_pretty_table().get_string() == snapshot
 
@@ -849,8 +859,8 @@ def test_untransform_vect_boundary_after_unbounded_with_copula() -> None:
     coming after the unbounded ones does not alter their quantiles.
     """
     space = RandomSpace()
-    space.add_variable("x", OT_NORMAL)
-    space.add_variable("y", OT_UNIFORM)
+    space.add_variable("x", ot_normal)
+    space.add_variable("y", ot_uniform)
     space.add_copula(["x", "y"], _create_dependent_copula())
     value = space.untransform_vect(array([0.5, 0.0]))
     assert isfinite(value).all()
@@ -862,15 +872,15 @@ def test_untransform_vect_boundary_with_bounded_copula() -> None:
     No component of the block can be mapped to an infinite value.
     """
     space = RandomSpace()
-    space.add_variable("x", OT_UNIFORM)
-    space.add_variable("y", OT_UNIFORM)
+    space.add_variable("x", ot_uniform)
+    space.add_variable("y", ot_uniform)
     space.add_copula(["x", "y"], _create_dependent_copula())
     assert isfinite(space.untransform_vect(array([0.0, 1.0]))).all()
 
 
 def test_untransform_vect_boundary_outside_copula(scalar_space) -> None:
     """Check that a copula does not reject the boundary of the other variables."""
-    scalar_space.add_variable("z", OT_NORMAL)
+    scalar_space.add_variable("z", ot_normal)
     scalar_space.add_copula(["y", "z"], _create_dependent_copula())
     assert_allclose(scalar_space.untransform_vect(array([0.0, 0.5, 0.5]))[0], 0.0)
 
@@ -887,7 +897,7 @@ def test_untransform_vect_boundary_with_independent_copula(scalar_space) -> None
 
 def test_untransform_vect_boundary_several_points(scalar_space, snapshot) -> None:
     """Check that the error names the random variables mapped to infinite values."""
-    scalar_space.add_variable("z", OT_NORMAL)
+    scalar_space.add_variable("z", ot_normal)
     with assert_exception(ValueError, snapshot):
         scalar_space.untransform_vect(array([[0.0, 0.5, 1.0], [0.5, 0.0, 0.5]]))
 
@@ -900,7 +910,7 @@ def test_untransform_vect_outside_no_check() -> None:
     here a SciPy one mapping them to NaN.
     """
     space = RandomSpace()
-    space.add_variable("x", SP_NORMAL)
+    space.add_variable("x", sp_normal)
     assert isnan(space.untransform_vect(array([-0.1]), no_check=True)).all()
 
 
@@ -949,7 +959,7 @@ def test_untransform_vect_with_block_independent_copulas() -> None:
     """
     space = RandomSpace()
     for name in ["a", "b", "c", "d", "e"]:
-        space.add_variable(name, OT_NORMAL)
+        space.add_variable(name, ot_normal)
 
     correlation = CorrelationMatrix(2)
     correlation[0, 1] = 0.8
@@ -1045,7 +1055,7 @@ def test_evaluation_scenario_with_discrete_marginal() -> None:
     space.add_variable(
         "x", OTFiniteDiscreteDistribution_Settings(value_to_weight={0: 1, 1: 2})
     )
-    space.add_variable("y", OT_UNIFORM)
+    space.add_variable("y", ot_uniform)
     scenario = EvaluationScenario([AnalyticDiscipline({"z": "x+y"})], space)
     scenario.add_observable("z")
     scenario.execute(OT_MONTE_CARLO_Settings(n_samples=10, seed=1))

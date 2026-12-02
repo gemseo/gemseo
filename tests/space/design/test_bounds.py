@@ -17,6 +17,9 @@
 from __future__ import annotations
 
 import pickle
+from typing import TYPE_CHECKING
+from typing import Any
+from typing import Final
 
 import pytest
 from numpy import array
@@ -29,6 +32,9 @@ from gemseo.space._design.bounds import Bounds
 from gemseo.space._design.variables import DesignVariables
 from gemseo.space.variable import RealVariable
 from gemseo.util.testing.helper import assert_exception
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 @pytest.fixture
@@ -78,7 +84,7 @@ def test_set_bound_bumps_version(variables) -> None:
     assert variables.version > version
 
 
-BOUND_ACCESSORS = [
+bound_accessors: Final[list[tuple[Callable[[Bounds], Any], str | None]]] = [
     (lambda bounds: bounds.full_lower_bound, None),
     (lambda bounds: bounds.full_upper_bound, None),
     (lambda bounds: bounds.get_lower_bound("x"), None),
@@ -92,7 +98,7 @@ BOUND_ACCESSORS = [
 ]
 """The bound accessors of Bounds, with the dictionary key to read, if any."""
 
-BOUND_ACCESSOR_IDS = [
+bound_accessor_ids: Final[list[str]] = [
     "full_lower_bound",
     "full_upper_bound",
     "get_lower_bound",
@@ -108,7 +114,7 @@ BOUND_ACCESSOR_IDS = [
 
 
 @pytest.mark.parametrize(
-    ("get_result", "dict_key"), BOUND_ACCESSORS, ids=BOUND_ACCESSOR_IDS
+    ("get_result", "dict_key"), bound_accessors, ids=bound_accessor_ids
 )
 def test_read_only_bounds(variables, get_result, dict_key, snapshot) -> None:
     """Check that every bound accessor of Bounds returns a read-only array."""
@@ -125,7 +131,7 @@ def test_read_only_bounds(variables, get_result, dict_key, snapshot) -> None:
 
 
 @pytest.mark.parametrize(
-    ("get_result", "dict_key"), BOUND_ACCESSORS, ids=BOUND_ACCESSOR_IDS
+    ("get_result", "dict_key"), bound_accessors, ids=bound_accessor_ids
 )
 def test_read_only_bounds_cannot_be_unfrozen(
     variables, get_result, dict_key, snapshot
@@ -142,7 +148,7 @@ def test_read_only_bounds_cannot_be_unfrozen(
 
 
 @pytest.mark.parametrize(
-    ("get_result", "dict_key"), BOUND_ACCESSORS, ids=BOUND_ACCESSOR_IDS
+    ("get_result", "dict_key"), bound_accessors, ids=bound_accessor_ids
 )
 def test_bounds_cannot_be_thawed_through_their_base(
     variables, get_result, dict_key
@@ -169,7 +175,7 @@ def test_bounds_cannot_be_thawed_through_their_base(
 
 
 @pytest.mark.parametrize(
-    ("get_result", "dict_key"), BOUND_ACCESSORS, ids=BOUND_ACCESSOR_IDS
+    ("get_result", "dict_key"), bound_accessors, ids=bound_accessor_ids
 )
 @pytest.mark.parametrize(
     ("attribute_name", "value"),
