@@ -749,20 +749,30 @@ def _wrap_in_remapping_discipline(chain: DisciplineChain) -> RemappingDiscipline
         (_wrap_in_remapping_discipline, "a", "b"),
     ],
 )
-@pytest.mark.parametrize("use_chain_cache", [False, True])
+@pytest.mark.parametrize(
+    "stale_state",
+    [
+        "executed_elsewhere",
+        "chain_cache_hit",
+        "linearized_then_executed_elsewhere",
+    ],
+)
 @pytest.mark.parametrize("mode", _sweep_modes)
 def test_linearize_wrapped_chain_after_stale_execution(
-    mode, use_chain_cache, wrap, input_name, output_name
+    mode, stale_state, wrap, input_name, output_name
 ) -> None:
     """Check the Jacobian of a wrapped chain whose disciplines are not up to date.
 
     The wrapper calls the Jacobian computation of the chain without linearizing it.
     """
     chain = _create_square_chain(mode)
-    if use_chain_cache:
+    if stale_state == "chain_cache_hit":
         chain.set_cache(chain.CacheType.MEMORY_FULL)
         chain.execute({"x": array([1.0])})
         chain.execute({"x": array([2.0])})
+    elif stale_state == "linearized_then_executed_elsewhere":
+        chain.linearize({"x": array([1.0])})
+        chain.disciplines[0].execute({"x": array([2.0])})
     else:
         chain.execute({"x": array([1.0])})
         chain.disciplines[0].execute({"x": array([2.0])})
