@@ -52,7 +52,7 @@ if TYPE_CHECKING:
 
     from gemseo.scenario.evaluation import EvaluationScenario
 
-_SINGLE_VALUED_OBJECTIVE_MESSAGE: Final[str] = "The objective must be single-valued."
+_single_valued_objective_message: Final[str] = "The objective must be single-valued."
 """The message of the error raised when the objective is not single-valued."""
 
 
@@ -132,7 +132,7 @@ class MDOScenarioAdapter(EvaluationScenarioAdapter):
                 is_mono_objective = problem.is_mono_objective
 
             if not is_mono_objective:
-                raise ValueError(_SINGLE_VALUED_OBJECTIVE_MESSAGE)
+                raise ValueError(_single_valued_objective_message)
 
         self._output_multipliers = output_multipliers
         self._output_optimal_objective = output_optimal_objective
@@ -300,7 +300,7 @@ class MDOScenarioAdapter(EvaluationScenarioAdapter):
         # The dimension of the objective may only be known once it has been evaluated;
         # __init__ raises for a problem already known to be multi-objective.
         if not problem.is_mono_objective:
-            raise ValueError(_SINGLE_VALUED_OBJECTIVE_MESSAGE)
+            raise ValueError(_single_valued_objective_message)
 
         objective_name = problem.objective.output_names[0]
         if objective_name in self._output_names:
@@ -368,7 +368,7 @@ class MDOScenarioAdapter(EvaluationScenarioAdapter):
         """
         optimization_problem = self._optimization_problem
         if not optimization_problem.is_mono_objective:
-            raise ValueError(_SINGLE_VALUED_OBJECTIVE_MESSAGE)
+            raise ValueError(_single_valued_objective_message)
 
         objective_names = optimization_problem.objective.output_names
 

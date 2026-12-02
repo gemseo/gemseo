@@ -16,6 +16,8 @@
 
 from __future__ import annotations
 
+from typing import Final
+
 import pytest
 from openturns import NormalCopula
 
@@ -34,17 +36,22 @@ from gemseo.uncertainty.distribution.scipy.normal_settings import (
 )
 from gemseo.util.testing.helper import assert_exception
 
-OT_NORMAL = OTNormalDistribution_Settings()
-OT_UNIFORM = OTUniformDistribution_Settings()
-SP_NORMAL = SPNormalDistribution_Settings()
+ot_normal: Final[OTNormalDistribution_Settings] = OTNormalDistribution_Settings()
+"""The settings of an OpenTURNS normal distribution."""
+
+ot_uniform: Final[OTUniformDistribution_Settings] = OTUniformDistribution_Settings()
+"""The settings of an OpenTURNS uniform distribution."""
+
+sp_normal: Final[SPNormalDistribution_Settings] = SPNormalDistribution_Settings()
+"""The settings of a SciPy normal distribution."""
 
 
 @pytest.fixture
 def registry() -> RandomVariables:
     """A registry with two random variables based on OpenTURNS."""
     registry = RandomVariables()
-    registry["x"] = RandomVariable(distribution_settings=(OT_NORMAL, OT_NORMAL))
-    registry["y"] = RandomVariable(distribution_settings=(OT_NORMAL,))
+    registry["x"] = RandomVariable(distribution_settings=(ot_normal, ot_normal))
+    registry["y"] = RandomVariable(distribution_settings=(ot_normal,))
     return registry
 
 
@@ -69,7 +76,7 @@ def test_empty_registry() -> None:
 def test_single_version_bump_per_mutation(registry) -> None:
     """Check that a mutation bumps the version exactly once."""
     version = registry.version
-    registry["z"] = RandomVariable(distribution_settings=(OT_NORMAL,))
+    registry["z"] = RandomVariable(distribution_settings=(ot_normal,))
     assert registry.version == version + 1
     del registry["z"]
     assert registry.version == version + 2
@@ -79,7 +86,7 @@ def test_single_version_bump_per_mutation(registry) -> None:
 
 def test_setitem_replaces(registry) -> None:
     """Check that assigning an existing name replaces the random variable."""
-    registry["x"] = RandomVariable(distribution_settings=(OT_NORMAL,))
+    registry["x"] = RandomVariable(distribution_settings=(ot_normal,))
     assert list(registry) == ["x", "y"]
     assert registry["x"].size == 1
     assert registry.size == 2
@@ -95,7 +102,7 @@ def test_delitem_rebuilds_the_joint_distribution(registry) -> None:
 def test_mixed_libraries(registry, snapshot) -> None:
     """Check that the registry cannot mix distribution libraries."""
     with assert_exception(ValueError, snapshot):
-        registry["z"] = RandomVariable(distribution_settings=(SP_NORMAL,))
+        registry["z"] = RandomVariable(distribution_settings=(sp_normal,))
 
 
 def test_add_copula(registry) -> None:
@@ -119,7 +126,7 @@ def test_add_copula_empty_names(registry, snapshot) -> None:
     assert registry.distribution.dimension == 3
 
     # A later mutation succeeds, instead of failing because of a bogus copula.
-    registry["z"] = RandomVariable(distribution_settings=(OT_NORMAL,))
+    registry["z"] = RandomVariable(distribution_settings=(ot_normal,))
     assert list(registry) == ["x", "y", "z"]
     assert registry.distribution.dimension == 4
 
@@ -140,7 +147,7 @@ def test_add_copula_already_has_copula(registry, snapshot) -> None:
 def test_add_copula_without_dependency_support(snapshot) -> None:
     """Check the error raised when the library does not support dependency."""
     registry = RandomVariables()
-    registry["x"] = RandomVariable(distribution_settings=(SP_NORMAL,))
+    registry["x"] = RandomVariable(distribution_settings=(sp_normal,))
     with assert_exception(ValueError, snapshot):
         registry.add_copula("x", NormalCopula(2))
 
@@ -159,7 +166,7 @@ def test_add_copula_dimension_mismatch(registry, snapshot) -> None:
     assert registry.distribution.dimension == 3
 
     # A later mutation succeeds, instead of re-raising the same error.
-    registry["z"] = RandomVariable(distribution_settings=(OT_NORMAL,))
+    registry["z"] = RandomVariable(distribution_settings=(ot_normal,))
     assert list(registry) == ["x", "y", "z"]
     del registry["x"]
     assert list(registry) == ["y", "z"]
@@ -179,7 +186,7 @@ def test_setitem_failure_leaves_registry_unchanged(registry, snapshot) -> None:
     distribution = registry.distribution
 
     with assert_exception(ValueError, snapshot):
-        registry["y"] = RandomVariable(distribution_settings=(OT_NORMAL, OT_NORMAL))
+        registry["y"] = RandomVariable(distribution_settings=(ot_normal, ot_normal))
 
     assert registry["y"].size == 1
     assert registry.copulas == ((("x", "y"), registry.copulas[0][1]),)
@@ -187,7 +194,7 @@ def test_setitem_failure_leaves_registry_unchanged(registry, snapshot) -> None:
     assert registry._RandomVariables__distribution_library_name == library_name
 
     # A later mutation succeeds, instead of re-raising the same error.
-    registry["z"] = RandomVariable(distribution_settings=(OT_NORMAL,))
+    registry["z"] = RandomVariable(distribution_settings=(ot_normal,))
     assert list(registry) == ["x", "y", "z"]
     assert registry.distribution.dimension == 4
 
@@ -207,10 +214,10 @@ def test_delitem_keeps_the_other_copula_and_remaps_its_indices() -> None:
     the positions of its variables in the remaining registry.
     """
     registry = RandomVariables()
-    registry["a"] = RandomVariable(distribution_settings=(OT_NORMAL,))
-    registry["b"] = RandomVariable(distribution_settings=(OT_NORMAL,))
-    registry["c"] = RandomVariable(distribution_settings=(OT_NORMAL,))
-    registry["d"] = RandomVariable(distribution_settings=(OT_NORMAL,))
+    registry["a"] = RandomVariable(distribution_settings=(ot_normal,))
+    registry["b"] = RandomVariable(distribution_settings=(ot_normal,))
+    registry["c"] = RandomVariable(distribution_settings=(ot_normal,))
+    registry["d"] = RandomVariable(distribution_settings=(ot_normal,))
     registry.add_copula(("a", "c"), NormalCopula(2))
     registry.add_copula(("b", "d"), NormalCopula(2))
 
@@ -243,7 +250,7 @@ def test_rename_renames_the_copulas(registry) -> None:
 
 def test_rename_variable_without_copula(registry) -> None:
     """Check that renaming a random variable leaves the copulas of the others alone."""
-    registry["z"] = RandomVariable(distribution_settings=(OT_NORMAL,))
+    registry["z"] = RandomVariable(distribution_settings=(ot_normal,))
     registry.add_copula(("x", "y"), NormalCopula(3))
     registry.rename("z", "w")
     assert registry.copulas == ((("x", "y"), registry.copulas[0][1]),)
@@ -269,11 +276,11 @@ def test_rename_same_name_is_noop(registry) -> None:
 def test_filter_components(registry) -> None:
     """Check that filtering rebuilds the random variable from the kept components."""
     registry["x"] = RandomVariable(
-        distribution_settings=(OT_NORMAL, OT_UNIFORM, OT_NORMAL)
+        distribution_settings=(ot_normal, ot_uniform, ot_normal)
     )
     version = registry.version
     registry.filter_components("x", [0, 2])
-    assert registry["x"].distribution_settings == (OT_NORMAL, OT_NORMAL)
+    assert registry["x"].distribution_settings == (ot_normal, ot_normal)
     assert registry["x"].size == 2
     assert registry.size == 3
     assert registry.name_to_indices["y"] == range(2, 3)
@@ -305,7 +312,7 @@ def test_filter_components_keeping_all_keeps_the_copulas(registry) -> None:
 
 def test_filter_components_keeps_the_other_copulas(registry) -> None:
     """Check that filtering a random variable leaves the copulas of the others alone."""
-    registry["z"] = RandomVariable(distribution_settings=(OT_NORMAL,))
+    registry["z"] = RandomVariable(distribution_settings=(ot_normal,))
     registry.add_copula(("y", "z"), NormalCopula(2))
     registry.filter_components("x", [0])
     assert registry.copulas == ((("y", "z"), registry.copulas[0][1]),)

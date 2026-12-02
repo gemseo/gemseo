@@ -29,6 +29,7 @@ import weakref
 from copy import deepcopy
 from typing import TYPE_CHECKING
 from typing import ClassVar
+from typing import Final
 from typing import NoReturn
 from unittest import mock
 
@@ -1008,9 +1009,10 @@ class _AddingIntegerTransformation(SpaceIdentity):
         return space
 
 
-_RELAX_INTEGER_VARIABLES = pytest.mark.parametrize(
+_relax_integer_variables: Final[pytest.MarkDecorator] = pytest.mark.parametrize(
     "relax_integer_variables", [True, False], ids=["setting on", "setting off"]
 )
+"""The parametrization of the setting `relax_integer_variables`."""
 
 
 @pytest.mark.parametrize(
@@ -1289,7 +1291,7 @@ def test_relaxed_names_not_carried_back(snapshot) -> None:
     ],
     ids=["normalization-relaxation", "renaming-relaxation", "nested"],
 )
-@_RELAX_INTEGER_VARIABLES
+@_relax_integer_variables
 def test_relaxed_variable_names(factories, relax_integer_variables) -> None:
     """Check the names of the variables the working transformation relaxes.
 
@@ -1308,7 +1310,7 @@ def test_relaxed_variable_names(factories, relax_integer_variables) -> None:
     assert problem.database.relaxed_variable_names == {"x"}
 
 
-@_RELAX_INTEGER_VARIABLES
+@_relax_integer_variables
 def test_relaxation_warning(caplog, relax_integer_variables) -> None:
     """Check that a warning is logged when the chain relaxes, whatever the setting."""
     _create_driver([SpaceRelaxation]).execute(

@@ -21,6 +21,8 @@
 
 from __future__ import annotations
 
+from typing import Final
+
 import pytest
 from numpy import array
 from numpy import nan
@@ -29,7 +31,10 @@ from gemseo.dataset.dataset import Dataset
 from gemseo.post.dataset.surfaces import Surfaces
 from gemseo.post.dataset.surfaces_settings import Surfaces_Settings
 
-SAMPLES = ([0.0, 1.0, 1.0, 0.0], [1.0, 0.0, 0.0, 1.0])
+default_samples: Final[tuple[list[float], list[float]]] = (
+    [0.0, 1.0, 1.0, 0.0],
+    [1.0, 0.0, 0.0, 1.0],
+)
 """The default samples of the 2D variable 'output'."""
 
 
@@ -43,7 +48,7 @@ def dataset(request):
     or by default [0., 1., 1. , 0.] and [1., 0., 0., 1.].
     """
     dataset = Dataset.from_array(
-        array(getattr(request, "param", SAMPLES)),
+        array(getattr(request, "param", default_samples)),
         variable_names=["output"],
         variable_name_to_n_components={"output": 4},
     )
@@ -54,11 +59,11 @@ def dataset(request):
 @pytest.mark.parametrize(
     ("kwargs", "dataset"),
     [
-        ({}, SAMPLES),
-        ({"samples": [1]}, SAMPLES),
-        ({"add_points": True}, SAMPLES),
-        ({"fill": False}, SAMPLES),
-        ({"levels": 2}, SAMPLES),
+        ({}, default_samples),
+        ({"samples": [1]}, default_samples),
+        ({"add_points": True}, default_samples),
+        ({"fill": False}, default_samples),
+        ({"levels": 2}, default_samples),
         (
             {
                 "properties": {
@@ -67,14 +72,14 @@ def dataset(request):
                     "title": "The title",
                 }
             },
-            SAMPLES,
+            default_samples,
         ),
         # A sample with only NaN has neither surface nor colorbar.
         ({}, [[nan, nan, nan, nan]]),
         # The NaN at the vertex [0, 1] leaves out the triangle of this vertex.
         # The mask of the first sample does not apply to the second one,
         # whose surface is full.
-        ({}, [[0.0, nan, 1.0, 0.0], SAMPLES[1]]),
+        ({}, [[0.0, nan, 1.0, 0.0], default_samples[1]]),
     ],
     ids=[
         "default",
@@ -108,7 +113,9 @@ def test_save_multiple_files(dataset, tmp_wd) -> None:
     assert surfaces.output_files == [str(file_path) for file_path in file_paths]
 
 
-@pytest.mark.parametrize("dataset", [(*SAMPLES, SAMPLES[0])], indirect=True)
+@pytest.mark.parametrize(
+    "dataset", [(*default_samples, default_samples[0])], indirect=True
+)
 def test_title_of_selected_samples(dataset) -> None:
     """Check that the title of a selected sample uses the name of this sample."""
     dataset.index = ["s0", "s1", "s2"]

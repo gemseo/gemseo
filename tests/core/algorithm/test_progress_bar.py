@@ -104,8 +104,6 @@ class TestDriver_Settings(BaseOptimizerSettings):  # noqa: N801
 
 
 class ProgressOpt(BaseOptimizationLibrary):
-    _OPTIONS_MAP: ClassVar[dict[Any, str]] = {}
-
     ALGORITHM_INFOS: ClassVar[dict[str, OptimizationAlgorithmDescription]] = {
         "TestDriver": TestDesc(
             algorithm_name="TestDriver",

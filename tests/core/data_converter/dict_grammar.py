@@ -48,11 +48,14 @@ class DictGrammar(SimpleGrammar):
 class DictDataConverter(SimpleGrammarDataConverter):
     """A converter that accepts dictionaries."""
 
-    _MAPPING_TYPES: ClassVar[tuple[type, ...]] = (dict, Mapping)
+    _mapping_types: ClassVar[tuple[type, ...]] = (dict, Mapping)
+    """The types of the mappings."""
 
-    _is_continuous_types: ClassVar[tuple[type, ...]] = (float, complex, *_MAPPING_TYPES)
+    _is_continuous_types: ClassVar[tuple[type, ...]] = (float, complex, *_mapping_types)
+    """The types of the continuous values."""
 
     _is_numeric_types: ClassVar[tuple[type, ...]] = (int, *_is_continuous_types)
+    """The types of the numeric values."""
 
     def convert_value_to_array(  # noqa: D102
         self,
@@ -69,6 +72,6 @@ class DictDataConverter(SimpleGrammarDataConverter):
         return super().convert_array_to_value(name, array)
 
     def get_value_size(self, name: str, value: ValueType):  # noqa: D102
-        if self._grammar[name] in self._MAPPING_TYPES:
+        if self._grammar[name] in self._mapping_types:
             return len(value.items())
         return super().get_value_size(name, value)

@@ -30,7 +30,6 @@ from multiprocessing import parent_process
 from typing import TYPE_CHECKING
 from typing import Any
 from typing import ClassVar
-from typing import Final
 from typing import TypeVar
 
 from numpy import array
@@ -128,7 +127,7 @@ class BaseDOELibrary(BaseDriverLibrary[T, BaseVariableSpace], Serializable):
     __jacobian_functions: list[ArrayFunction] | None
     """The functions to compute the Jacobians, if any."""
 
-    __UNIT_HYPERCUBE_VARIABLE: Final[str] = "__unit_hypercube"
+    __unit_hypercube_variable: ClassVar[str] = "__unit_hypercube"
     """The name of the variable spanning the unit hypercube sampled by dimension.
 
     This name is not a valid name for a variable of a caller,
@@ -542,7 +541,7 @@ class BaseDOELibrary(BaseDriverLibrary[T, BaseVariableSpace], Serializable):
         # otherwise a setting referring to that name would match this variable.
         space = DesignSpace()
         space.add_real_variable(
-            self.__UNIT_HYPERCUBE_VARIABLE,
+            self.__unit_hypercube_variable,
             size=dimension,
             lower_bound=0.0,
             upper_bound=1.0,

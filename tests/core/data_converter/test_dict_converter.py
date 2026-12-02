@@ -74,13 +74,13 @@ class DictSellarBase(Discipline):
     _output_names: ClassVar[tuple[str]]
     """The names of the output variables."""
 
-    NAME: str
+    discipline_name: ClassVar[str]
     """The name of the discipline."""
 
     default_grammar_type = "DictGrammar"
 
     def __init__(self) -> None:
-        super().__init__(self.NAME)
+        super().__init__(self.discipline_name)
         default_input_data = {
             name: {name: value}
             for name, value in get_initial_data(self._input_names).items()
@@ -104,7 +104,8 @@ class DictSellar1(DictSellarBase):
 
     _output_names: ClassVar[tuple[str]] = (variable.y_1,)
 
-    NAME: str = "DictSellar1"
+    discipline_name: ClassVar[str] = "DictSellar1"
+    """The name of the discipline."""
 
     def _run(self, input_data: StrKeyMapping) -> StrKeyMapping | None:
         x_1 = input_data[variable.x_1][variable.x_1]
@@ -134,7 +135,8 @@ class DictSellar2(DictSellarBase):
 
     _output_names: ClassVar[tuple[str]] = (variable.y_2,)
 
-    NAME: str = "DictSellar2"
+    discipline_name: ClassVar[str] = "DictSellar2"
+    """The name of the discipline."""
 
     def _run(self, input_data: StrKeyMapping) -> StrKeyMapping | None:
         x_shared = input_data[variable.x_shared][variable.x_shared]

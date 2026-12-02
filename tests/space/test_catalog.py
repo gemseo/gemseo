@@ -584,7 +584,7 @@ def test_bytes_labels_is_a_single_label(value) -> None:
     assert_array_equal(catalog.labels, array(["ab"]))
 
 
-_BYTE_STRING_LABELS: Final[tuple[ParameterSet, ...]] = (
+_byte_string_labels: Final[tuple[ParameterSet, ...]] = (
     pytest.param([b"\xc3\xa9", b" b\xc2\xa0"], " b\u00a0", id="bytes-list"),
     pytest.param(array([b"\xc3\xa9", b"b"]), "b", id="bytes-array"),
     pytest.param([bytearray(b"\xc3\xa9"), "b"], "b", id="bytearray"),
@@ -592,7 +592,7 @@ _BYTE_STRING_LABELS: Final[tuple[ParameterSet, ...]] = (
 """The byte-string labels and the second label they are decoded into."""
 
 
-@pytest.mark.parametrize(("labels", "second_label"), _BYTE_STRING_LABELS)
+@pytest.mark.parametrize(("labels", "second_label"), _byte_string_labels)
 def test_byte_string_labels_are_decoded_from_utf8(labels, second_label) -> None:
     """Check that byte-string labels are decoded from UTF-8.
 
@@ -605,7 +605,7 @@ def test_byte_string_labels_are_decoded_from_utf8(labels, second_label) -> None:
     assert_array_equal(catalog.labels, array(["\u00e9", second_label]))
 
 
-@pytest.mark.parametrize(("labels", "second_label"), _BYTE_STRING_LABELS)
+@pytest.mark.parametrize(("labels", "second_label"), _byte_string_labels)
 def test_clean_strips_the_decoded_byte_string_labels(labels, second_label) -> None:
     """Check that clean strips the labels decoded from byte strings."""
     catalog = Catalog(properties={"mass": [2.7, 7.8]}, labels=labels)

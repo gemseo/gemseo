@@ -45,6 +45,9 @@ from .helper import not_converged_message
 
 if TYPE_CHECKING:
     from typing import ClassVar
+    from typing import Final
+
+    from _pytest.mark.structures import ParameterSet
 
     from gemseo.optimization.core.base_optimization_library import (
         OptimizationAlgorithmDescription,
@@ -62,7 +65,7 @@ class IntegerPenaltyOptimizationForTest(PenaltyOptimizationForTest):
     }
 
 
-INTEGER_DRIVERS = [
+integer_drivers: Final[list[ParameterSet]] = [
     pytest.param(PenaltyOptimizationForTest, True, id="relax_integer_variables"),
     pytest.param(
         IntegerPenaltyOptimizationForTest, False, id="driver_handles_integers"
@@ -75,7 +78,7 @@ without `relax_integer_variables`.
 """
 
 
-@pytest.mark.parametrize(("driver_class", "relax_integer_variables"), INTEGER_DRIVERS)
+@pytest.mark.parametrize(("driver_class", "relax_integer_variables"), integer_drivers)
 def test_no_relaxed_variable_in_the_database(
     driver_class, relax_integer_variables
 ) -> None:
@@ -155,7 +158,7 @@ def test_create_penalties_from_the_problem_of_the_user() -> None:
     assert problems[0].design_space.variables["x"].type == "integer"
 
 
-@pytest.mark.parametrize(("driver_class", "relax_integer_variables"), INTEGER_DRIVERS)
+@pytest.mark.parametrize(("driver_class", "relax_integer_variables"), integer_drivers)
 def test_continuation_from_relaxed_outer_iterates(
     driver_class, relax_integer_variables, recorder
 ) -> None:

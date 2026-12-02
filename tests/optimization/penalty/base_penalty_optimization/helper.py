@@ -54,7 +54,7 @@ if TYPE_CHECKING:
     from gemseo.core.problem.database import Database
     from gemseo.util.typing import NumberArray
 
-MAX_ITER = 5
+max_iter: Final[int] = 5
 """The number of outer iterations of the tests."""
 
 
@@ -276,7 +276,7 @@ def create_settings(
         sub_settings: The settings of the SLSQP sub-driver,
             besides its maximum number of iterations, 50.
         **settings: The other settings of the driver.
-            `max_iter` is `MAX_ITER` by default
+            `max_iter` is the number of outer iterations of the tests by default
             and `sub_algorithm_settings` replaces the SLSQP sub-driver.
 
     Returns:
@@ -285,7 +285,7 @@ def create_settings(
     settings.setdefault(
         "sub_algorithm_settings", SLSQP_Settings(max_iter=50, **(sub_settings or {}))
     )
-    settings.setdefault("max_iter", MAX_ITER)
+    settings.setdefault("max_iter", max_iter)
     return PenaltyOptimizationForTest_Settings(penalties=penalties, **settings)
 
 

@@ -73,7 +73,8 @@ class _MergeStrategy(Object):  # type: ignore[misc]
     """
 
     # Do not merge the name and id properties.
-    KEYWORDS = (*Object.KEYWORDS, "name", "id")
+    # The name of the class attribute is imposed by genson.
+    KEYWORDS = (*Object.KEYWORDS, "name", "id")  # constant-name: imposed
 
     # TODO: this `update` flag is a class-level switch toggled by the context
     # manager `__handle_update` to drive the merge-vs-update behavior of every
@@ -148,7 +149,8 @@ class _MultipleMeta(ABCMeta, _MetaSchemaBuilder):  # type: ignore[misc]
 class _Number(Number):  # type: ignore[misc]
     """A number strategy that handles numpy data."""
 
-    PYTHON_TYPES = (*Number.PYTHON_TYPES, float64, int64)
+    # The name of the class attribute is imposed by genson.
+    PYTHON_TYPES = (*Number.PYTHON_TYPES, float64, int64)  # constant-name: imposed
 
 
 class MutableMappingSchemaBuilder(
@@ -164,8 +166,9 @@ class MutableMappingSchemaBuilder(
     to delete a property.
     """
 
-    EXTRA_STRATEGIES = (_MergeStrategy, _Number)
-    NODE_CLASS = _SchemaNode
+    # The names of these class attributes are imposed by genson.
+    EXTRA_STRATEGIES = (_MergeStrategy, _Number)  # constant-name: imposed
+    NODE_CLASS = _SchemaNode  # constant-name: imposed
 
     def __getitem__(self, key: str) -> SchemaNode:
         self.check_property_names(key)

@@ -25,6 +25,7 @@ from functools import partial
 from pickle import dumps
 from pickle import loads
 from typing import TYPE_CHECKING
+from typing import ClassVar
 from unittest import mock
 from unittest.case import TestCase
 
@@ -77,7 +78,8 @@ if TYPE_CHECKING:
 class TestScipyGlobalOpt(TestCase):
     """"""
 
-    OPT_LIB_NAME = "ScipyGlobalOpt"
+    opt_lib_name: ClassVar[str] = "ScipyGlobalOpt"
+    """The name of the optimization library."""
 
     @staticmethod
     def get_problem():
@@ -85,7 +87,7 @@ class TestScipyGlobalOpt(TestCase):
 
     def test_init(self) -> None:
         factory = optimization_library_factory
-        if factory.is_available(self.OPT_LIB_NAME):
+        if factory.is_available(self.opt_lib_name):
             factory.create("DUAL_ANNEALING")
 
 

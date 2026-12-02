@@ -39,6 +39,7 @@ from enum import StrEnum
 from enum import auto
 from math import isinf
 from typing import TYPE_CHECKING
+from typing import Final
 from typing import TypeAlias
 
 import pytest
@@ -59,16 +60,28 @@ if TYPE_CHECKING:
 
     from gemseo.util.typing import RealArray
 
-_EQ = ArrayFunction.ConstraintType.EQ
-_INEQ = ArrayFunction.ConstraintType.INEQ
-_INEQUALITY_TOLERANCE = 1e-3
+_eq: Final[ArrayFunction.ConstraintType] = ArrayFunction.ConstraintType.EQ
+"""The type of the equality constraints."""
+
+_ineq: Final[ArrayFunction.ConstraintType] = ArrayFunction.ConstraintType.INEQ
+"""The type of the inequality constraints."""
+
+_inequality_tolerance: Final[float] = 1e-3
+"""The tolerance of the inequality constraints."""
+
 # Distinct from the inequality tolerance,
 # so that swapping the two tolerances in `Constraints.__get_tolerance`
 # would be caught by these tests.
-_EQUALITY_TOLERANCE = 2 * _INEQUALITY_TOLERANCE
-_N_SEEDS = 10
-_N_CASES_PER_SEED = 50
-_X = array([0.5])
+_equality_tolerance: Final[float] = 2 * _inequality_tolerance
+"""The tolerance of the equality constraints."""
+
+_n_seeds: Final[int] = 10
+"""The number of seeds of the random generator."""
+
+_n_cases_per_seed: Final[int] = 50
+"""The number of generated cases per seed."""
+
+_x: Final[RealArray] = array([0.5])
 """The design point at which the constraint values are stored."""
 
 _Specs: TypeAlias = list[tuple[str, ArrayFunction.ConstraintType, int]]
@@ -93,7 +106,7 @@ def _tolerance_of(constraint_type: ArrayFunction.ConstraintType) -> float:
     Returns:
         The tolerance.
     """
-    return _EQUALITY_TOLERANCE if constraint_type == _EQ else _INEQUALITY_TOLERANCE
+    return _equality_tolerance if constraint_type == _eq else _inequality_tolerance
 
 
 def _make_problem(specs: _Specs, point: Mapping[str, RealArray]) -> OptimizationProblem:
@@ -109,15 +122,15 @@ def _make_problem(specs: _Specs, point: Mapping[str, RealArray]) -> Optimization
     design_space = DesignSpace()
     design_space.add_variable("x", lower_bound=0.0, upper_bound=1.0, value=0.5)
     problem = OptimizationProblem(design_space)
-    problem.tolerances.inequality = _INEQUALITY_TOLERANCE
-    problem.tolerances.equality = _EQUALITY_TOLERANCE
+    problem.tolerances.inequality = _inequality_tolerance
+    problem.tolerances.equality = _equality_tolerance
     problem.objective = ArrayFunction(lambda x: x, name="f")
     for name, constraint_type, _ in specs:
         problem.add_constraint(
             ArrayFunction(lambda x: x, name=name), constraint_type=constraint_type
         )
 
-    problem.database.store(_X, {"f": array([0.5]), **point})
+    problem.database.store(_x, {"f": array([0.5]), **point})
     return problem
 
 
@@ -169,7 +182,7 @@ def _generate_case(
         and the map from the names of the present constraints to their values.
     """
     specs = [
-        (f"c{i}", _EQ if rng.random() < 0.5 else _INEQ, int(rng.integers(1, 4)))
+        (f"c{i}", _eq if rng.random() < 0.5 else _ineq, int(rng.integers(1, 4)))
         for i in range(int(rng.integers(1, 4)))  # 1 to 3 constraints
     ]
     defective_index = int(rng.integers(0, len(specs)))
@@ -187,20 +200,20 @@ def _generate_case(
     return specs, point
 
 
-@pytest.mark.parametrize("seed", range(_N_SEEDS))
+@pytest.mark.parametrize("seed", range(_n_seeds))
 def test_consistency_without_nan_nor_missing_value(seed) -> None:
     """Check that the feasibility functions agree without NaN nor missing value."""
     rng = default_rng(seed)
-    for _ in range(_N_CASES_PER_SEED):
+    for _ in range(_n_cases_per_seed):
         specs, point = _generate_case(rng)
         problem = _make_problem(specs, point)
-        stored = problem.database.get(_X)
+        stored = problem.database.get(_x)
         constraints = problem.constraints
         case = f"specs={specs}, point={point}"
 
         is_feasible = constraints.is_point_feasible(stored)
         check_feasible, check_violation = (
-            problem.history.check_design_point_is_feasible(_X)
+            problem.history.check_design_point_is_feasible(_x)
         )
         assessment = constraints.assess(stored)
         n_unsatisfied = constraints.get_number_of_unsatisfied_constraints(point)
@@ -233,20 +246,20 @@ def test_consistency_without_nan_nor_missing_value(seed) -> None:
         )
 
 
-@pytest.mark.parametrize("seed", range(_N_SEEDS))
+@pytest.mark.parametrize("seed", range(_n_seeds))
 def test_consistency_with_nan_value(seed) -> None:
     """Check that the feasibility functions agree with a NaN value."""
     rng = default_rng(seed)
-    for _ in range(_N_CASES_PER_SEED):
+    for _ in range(_n_cases_per_seed):
         specs, point = _generate_case(rng, _Defect.NAN)
         problem = _make_problem(specs, point)
-        stored = problem.database.get(_X)
+        stored = problem.database.get(_x)
         constraints = problem.constraints
         case = f"specs={specs}, point={point}"
 
         is_feasible = constraints.is_point_feasible(stored)
         check_feasible, check_violation = (
-            problem.history.check_design_point_is_feasible(_X)
+            problem.history.check_design_point_is_feasible(_x)
         )
         assessment = constraints.assess(stored)
         n_unsatisfied = constraints.get_number_of_unsatisfied_constraints(point)
@@ -275,20 +288,20 @@ def test_consistency_with_nan_value(seed) -> None:
         )
 
 
-@pytest.mark.parametrize("seed", range(_N_SEEDS))
+@pytest.mark.parametrize("seed", range(_n_seeds))
 def test_consistency_with_missing_value(seed) -> None:
     """Check that the feasibility functions agree with a missing value."""
     rng = default_rng(seed)
-    for _ in range(_N_CASES_PER_SEED):
+    for _ in range(_n_cases_per_seed):
         specs, point = _generate_case(rng, _Defect.MISSING)
         problem = _make_problem(specs, point)
-        stored = problem.database.get(_X)
+        stored = problem.database.get(_x)
         constraints = problem.constraints
         case = f"specs={specs}, point={point}"
 
         is_feasible = constraints.is_point_feasible(stored)
         check_feasible, check_violation = (
-            problem.history.check_design_point_is_feasible(_X)
+            problem.history.check_design_point_is_feasible(_x)
         )
         assessment = constraints.assess(stored)
         n_unsatisfied = constraints.get_number_of_unsatisfied_constraints(point)
@@ -318,10 +331,10 @@ def test_consistency_with_missing_value(seed) -> None:
 @pytest.mark.parametrize(
     ("constraint_type", "value", "is_feasible"),
     [
-        (_EQ, 0.5 * _EQUALITY_TOLERANCE + 10j, True),
-        (_EQ, 2 * _EQUALITY_TOLERANCE + 0j, False),
-        (_INEQ, _INEQUALITY_TOLERANCE + 10j, True),
-        (_INEQ, 2 * _INEQUALITY_TOLERANCE - 10j, False),
+        (_eq, 0.5 * _equality_tolerance + 10j, True),
+        (_eq, 2 * _equality_tolerance + 0j, False),
+        (_ineq, _inequality_tolerance + 10j, True),
+        (_ineq, 2 * _inequality_tolerance - 10j, False),
     ],
     ids=[
         "equality-small-real-part-large-imaginary-part",
@@ -334,7 +347,7 @@ def test_consistency_with_complex_value(constraint_type, value, is_feasible) -> 
     """Check that the feasibility functions assess a complex value on its real part."""
     point = {"c": array([value])}
     problem = _make_problem([("c", constraint_type, 1)], point)
-    stored = problem.database.get(_X)
+    stored = problem.database.get(_x)
     constraints = problem.constraints
 
     assert constraints.is_point_feasible(stored) == is_feasible
@@ -342,4 +355,4 @@ def test_consistency_with_complex_value(constraint_type, value, is_feasible) -> 
     assert (constraints.get_number_of_unsatisfied_constraints(point) == 0) == (
         is_feasible
     )
-    assert problem.history.check_design_point_is_feasible(_X)[0] == is_feasible
+    assert problem.history.check_design_point_is_feasible(_x)[0] == is_feasible

@@ -22,7 +22,7 @@ algorithms."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
-from typing import Final
+from typing import ClassVar
 
 from numpy import array
 from numpy import zeros
@@ -45,7 +45,11 @@ class X2(OptimizationProblem):
     - Analytical optimum: :math:`x^*=0.`
     """
 
-    SOLUTION: Final[tuple[ndarray, ndarray]] = (array([0.0]), array([0.0]))
+    analytical_solution: ClassVar[tuple[ndarray, ndarray]] = (
+        array([0.0]),
+        array([0.0]),
+    )
+    """The design and objective values at the optimum."""
 
     def __init__(self, initial_value: float = 1.0) -> None:
         """
@@ -114,4 +118,4 @@ class X2(OptimizationProblem):
         Returns:
             The theoretical optimum of the problem.
         """
-        return self.SOLUTION
+        return self.analytical_solution

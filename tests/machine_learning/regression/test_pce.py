@@ -408,16 +408,21 @@ def test_learning_cleaning(
     assert len(pce.algo.getCoefficients()) == n_coefficients
 
 
-__MESSAGE_1 = "max_considered_terms is too important; set it to max_terms."
-__MESSAGE_2 = "most_significant is too important; set it to max_considered_terms."
+__message_1: Final[str] = "max_considered_terms is too important; set it to max_terms."
+"""The message of the error raised when `max_considered_terms` is too large."""
+
+__message_2: Final[str] = (
+    "most_significant is too important; set it to max_considered_terms."
+)
+"""The message of the error raised when `most_significant` is too large."""
 
 
 @pytest.mark.parametrize(
     ("max_considered_terms", "most_significant", "messages"),
     [
-        (40, 15, [__MESSAGE_1]),
-        (40, 21, [__MESSAGE_1, __MESSAGE_2]),
-        (18, 21, [__MESSAGE_2]),
+        (40, 15, [__message_1]),
+        (40, 21, [__message_1, __message_2]),
+        (18, 21, [__message_2]),
     ],
 )
 def test_learning_cleaning_options_logging(

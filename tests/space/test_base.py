@@ -25,6 +25,7 @@ from __future__ import annotations
 import pickle
 from copy import deepcopy
 from pathlib import Path
+from typing import Final
 
 import pytest
 from numpy import array
@@ -52,7 +53,8 @@ from gemseo.uncertainty.distribution.openturns.triangular_settings import (
 from gemseo.util.read_only_mapping import ReadOnlyMapping
 from gemseo.util.testing.helper import assert_exception
 
-OT_NORMAL = OTNormalDistribution_Settings()
+ot_normal: Final[OTNormalDistribution_Settings] = OTNormalDistribution_Settings()
+"""The settings of an OpenTURNS normal distribution."""
 
 
 def add_variable(space: BaseVariableSpace, name: str) -> None:
@@ -63,7 +65,7 @@ def add_variable(space: BaseVariableSpace, name: str) -> None:
         name: The name of the variable.
     """
     if isinstance(space, RandomSpace):
-        space.add_variable(name, OT_NORMAL)
+        space.add_variable(name, ot_normal)
     else:
         space.add_variable(name)
 
@@ -115,7 +117,7 @@ def build_normal_random_space() -> RandomSpace:
         The random space.
     """
     space = RandomSpace()
-    space.add_variable("x", OT_NORMAL)
+    space.add_variable("x", ot_normal)
     return space
 
 
@@ -215,7 +217,7 @@ def test_reference_value_of_a_design_space() -> None:
 def test_reference_value_of_a_random_space() -> None:
     """Check that the reference value of a random space is the mean of its variables."""
     space = RandomSpace()
-    space.add_variable("x", OT_NORMAL, OT_NORMAL)
+    space.add_variable("x", ot_normal, ot_normal)
     space.add_variable(
         "y", OTTriangularDistribution_Settings(minimum=0.0, mode=1.0, maximum=2.0)
     )
@@ -235,7 +237,7 @@ def test_current_value_of_an_empty_space(cls) -> None:
 def test_current_value_of_a_random_space() -> None:
     """Check that a random space has no current value and ignores a write."""
     space = RandomSpace()
-    space.add_variable("x", OT_NORMAL)
+    space.add_variable("x", ot_normal)
 
     space._current_value = {"x": array([123.0])}
 
@@ -245,7 +247,7 @@ def test_current_value_of_a_random_space() -> None:
 def test_to_complex_of_a_random_space() -> None:
     """Check that a random space has no current value and so nothing to cast."""
     space = RandomSpace()
-    space.add_variable("x", OT_NORMAL)
+    space.add_variable("x", ot_normal)
 
     space._to_complex()
 

@@ -54,7 +54,7 @@ if TYPE_CHECKING:
     from gemseo.util.typing import BooleanArray
 
 
-_VARIABLES_VIEW: Final[str] = f"_{BaseVariableSpace.__name__}__variables_view"
+_variables_view: Final[str] = f"_{BaseVariableSpace.__name__}__variables_view"
 """The name of the attribute holding the view over the registry of variables.
 
 An attribute set by any space of variables of this release, hence absent from the
@@ -116,7 +116,7 @@ class RandomSpace(BaseVariableSpace[RandomVariables, RandomVariablesView]):
         # The name ParameterSpace, removed in favor of RandomSpace, is redirected
         # onto this class by gemseo._deprecation, so a space pickled by a previous
         # release is restored here, with a state this class cannot read.
-        if _VARIABLES_VIEW not in state:
+        if _variables_view not in state:
             msg = (
                 "This state is the one of a ParameterSpace, "
                 "a class removed in favor of RandomSpace, "
