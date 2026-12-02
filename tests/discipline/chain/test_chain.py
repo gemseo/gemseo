@@ -27,6 +27,8 @@ from numpy.testing import assert_array_equal
 from gemseo.core.derivative.jacobian_operator import JacobianOperator
 from gemseo.core.discipline import Discipline
 from gemseo.discipline import AutoPyDiscipline
+from gemseo.discipline import FilteringDiscipline
+from gemseo.discipline import RemappingDiscipline
 from gemseo.discipline.analytic import AnalyticDiscipline
 from gemseo.discipline.chain.chain import ChainDerivationMode
 from gemseo.discipline.chain.chain import DisciplineChain
@@ -729,6 +731,46 @@ def test_linearize_after_discipline_executed_elsewhere(mode) -> None:
     chain.disciplines[0].execute({"x": array([2.0])})
     jacobian = chain.linearize({"x": array([1.0])})
     assert_array_equal(jacobian["z"]["x"], array([[4.0]]))
+
+
+def _wrap_in_filtering_discipline(chain: DisciplineChain) -> FilteringDiscipline:
+    return FilteringDiscipline(chain, ["x"], ["z"])
+
+
+def _wrap_in_remapping_discipline(chain: DisciplineChain) -> RemappingDiscipline:
+    chain.io.input_grammar.defaults.update({"x": array([0.0])})
+    return RemappingDiscipline(chain, {"a": "x"}, {"b": "z"})
+
+
+@pytest.mark.parametrize(
+    ("wrap", "input_name", "output_name"),
+    [
+        (_wrap_in_filtering_discipline, "x", "z"),
+        (_wrap_in_remapping_discipline, "a", "b"),
+    ],
+)
+@pytest.mark.parametrize("use_chain_cache", [False, True])
+@pytest.mark.parametrize("mode", _sweep_modes)
+def test_linearize_wrapped_chain_after_stale_execution(
+    mode, use_chain_cache, wrap, input_name, output_name
+) -> None:
+    """Check the Jacobian of a wrapped chain whose disciplines are not up to date.
+
+    The wrapper calls the Jacobian computation of the chain without linearizing it.
+    """
+    chain = _create_square_chain(mode)
+    if use_chain_cache:
+        chain.set_cache(chain.CacheType.MEMORY_FULL)
+        chain.execute({"x": array([1.0])})
+        chain.execute({"x": array([2.0])})
+    else:
+        chain.execute({"x": array([1.0])})
+        chain.disciplines[0].execute({"x": array([2.0])})
+
+    jacobian = wrap(chain).linearize(
+        {input_name: array([1.0])}, compute_all_jacobians=True
+    )
+    assert_array_equal(jacobian[output_name][input_name], array([[4.0]]))
 
 
 @pytest.mark.parametrize("mode", _sweep_modes)

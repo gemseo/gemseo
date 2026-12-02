@@ -113,11 +113,10 @@ class DisciplineChain(ProcessDiscipline):
     """Mapping from each active discipline to its coupling I/Os for the sweep."""
 
     __disciplines_are_at_input_data: bool
-    """Whether the disciplines were executed by the chain at its input data.
+    """Whether the chain executed its disciplines during the current linearization."""
 
-    It is `False` at the beginning of a linearization
-    and `True` once the chain has executed its disciplines.
-    """
+    __is_linearizing: bool
+    """Whether `linearize` is in progress."""
 
     def __init__(self, disciplines: Sequence[BaseDiscipline], name: str = "") -> None:
         """
@@ -132,6 +131,7 @@ class DisciplineChain(ProcessDiscipline):
         self.__execution_graph = DiGraph()
         self.__last_differentiated_io_key = None
         self.__disciplines_are_at_input_data = False
+        self.__is_linearizing = False
 
         self._initialize_grammars()
 
@@ -170,7 +170,7 @@ class DisciplineChain(ProcessDiscipline):
 
     def _execute(self) -> None:
         self.__execute_disciplines(output_data=self.io.output_data)
-        self.__disciplines_are_at_input_data = True
+        self.__disciplines_are_at_input_data = self.__is_linearizing
 
     def __execute_disciplines(
         self, output_data: MutableStrKeyMapping | None = None
@@ -195,11 +195,16 @@ class DisciplineChain(ProcessDiscipline):
         execute: bool = True,
     ) -> JacobianData:
         self.__disciplines_are_at_input_data = False
-        return super().linearize(
-            input_data,
-            compute_all_jacobians=compute_all_jacobians,
-            execute=execute,
-        )
+        self.__is_linearizing = True
+        try:
+            return super().linearize(
+                input_data,
+                compute_all_jacobians=compute_all_jacobians,
+                execute=execute,
+            )
+        finally:
+            self.__is_linearizing = False
+            self.__disciplines_are_at_input_data = False
 
     def __select_linearization_mode(
         self,
