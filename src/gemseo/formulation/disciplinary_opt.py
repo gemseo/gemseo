@@ -27,6 +27,7 @@ from typing import TypeVar
 from gemseo.discipline.chain.chain import DisciplineChain
 from gemseo.formulation.core.base_mdo import BaseMDOFormulation
 from gemseo.formulation.disciplinary_opt_settings import DisciplinaryOpt_Settings
+from gemseo.space._catalog_input import get_feeding_variable_names
 from gemseo.util.discipline import get_all_inputs
 
 if TYPE_CHECKING:
@@ -60,8 +61,9 @@ class DisciplinaryOpt(BaseMDOFormulation[DisciplinaryOpt_Settings, _SpaceT]):
         return self.__top_level_disciplines
 
     def _update_input_space(self) -> None:
-        all_input_names = get_all_inputs(self.get_top_level_disciplines())
+        all_input_names = set(get_all_inputs(self.get_top_level_disciplines()))
         design_space = self.problem.input_space
-        kept_variable_names = set(all_input_names).intersection(design_space)
-        design_space.filter(kept_variable_names)
+        design_space.filter(
+            get_feeding_variable_names(design_space.variables, all_input_names)
+        )
         self._set_default_input_values_from_space()

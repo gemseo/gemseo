@@ -1,0 +1,22 @@
+# serializer version: 1
+# name: test_catalog_variable_errors[non-finite-property]
+  "The input 'density' is named after a property of the catalog variable 'material' that is not numerical or holds non-finite values, so the catalog cannot feed it: clean the catalog or rename the input."
+# ---
+# name: test_catalog_variable_errors[property-and-output]
+  "The input 'density' is both a property of the catalog variable 'material' and an output of the discipline 'd0': rename the property or the output."
+# ---
+# name: test_catalog_variable_errors[property-and-target]
+  "The input 'density' is both a property of the catalog variable 'material' and an output of the discipline 'd0': rename the property or the output."
+# ---
+# name: test_catalog_variable_errors[property-named-like-variable-at-equilibrium]
+  "The catalog variable 'material' has a property of the same name and this name is an input of a discipline, which would receive the label of the alternative instead of the value of this property: rename the property or the input."
+# ---
+# name: test_catalog_variable_errors[property-named-like-variable]
+  "The catalog variable 'material' has a property of the same name and this name is an input of a discipline, which would receive the label of the alternative instead of the value of this property: rename the property or the input."
+# ---
+# name: test_catalog_variable_errors[removed-variable]
+  "The catalog variable 'material' was removed from the input space by the formulation, whereas the disciplines take as inputs properties of its catalog ('young_modulus'): keep this variable in the input space or rename these inputs."
+# ---
+# name: test_catalog_variable_errors[string-property]
+  "The input 'supplier' is named after a property of the catalog variable 'material' that is not numerical or holds non-finite values, so the catalog cannot feed it: clean the catalog or rename the input."
+# ---

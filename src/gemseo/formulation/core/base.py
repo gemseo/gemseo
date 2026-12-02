@@ -40,10 +40,18 @@ from gemseo.core.function.function_from_discipline import FunctionFromDiscipline
 from gemseo.core.function.taylor_polynomial import compute_linear_approximation
 from gemseo.formulation.core.base_settings import BaseFormulationSettings
 from gemseo.scenario.scenario_result.scenario_result import ScenarioResult
+from gemseo.space._catalog_input import cast_property_values
+from gemseo.space._catalog_input import get_catalog_input_values
+from gemseo.space._catalog_input import get_catalog_variables
+from gemseo.space._catalog_input import get_fed_input_names
+from gemseo.space._catalog_input import get_feeding_variable_names
+from gemseo.space.catalog._input import raise_errors
 from gemseo.util.constant import read_only_empty_dict
 from gemseo.util.discipline import check_disciplines_consistency
+from gemseo.util.discipline import get_sub_disciplines
 from gemseo.util.metaclass import ABCGoogleDocstringInheritanceMeta
 from gemseo.util.pydantic import create_model
+from gemseo.util.string import pretty_repr
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -54,10 +62,12 @@ if TYPE_CHECKING:
 
     from gemseo.core.discipline import Discipline
     from gemseo.core.discipline.base_discipline import BaseDiscipline
+    from gemseo.core.grammar.base import BaseGrammar
     from gemseo.core.grammar.json import JSONGrammar
     from gemseo.core.problem.evaluation import EvaluationProblem
     from gemseo.scenario.mdo import MDOScenario
     from gemseo.space.base import BaseVariableSpace
+    from gemseo.space.variable.catalog import CatalogVariable
     from gemseo.util.typing import StrKeyMapping
 
 logger = logging.getLogger(__name__)
@@ -114,6 +124,10 @@ class BaseFormulation(Generic[T, _SpaceT], metaclass=ABCGoogleDocstringInheritan
                 from which the evaluation functions will be created.
             settings: The settings of the formulation.
                 If `None`, use the default settings.
+
+        Raises:
+            ValueError: When the catalog variables of the input space
+                cannot feed the top-level disciplines unambiguously.
         """  # noqa: D205, D212, D415
         self.extra_constraint_functions = []
         self._settings = create_model(self.settings_class, settings_model=settings)
@@ -124,8 +138,13 @@ class BaseFormulation(Generic[T, _SpaceT], metaclass=ABCGoogleDocstringInheritan
             name: variable.size
             for name, variable in problem.input_space.variables.items()
         }
+        # The input space is read before the formulation updates it,
+        # so as to detect a catalog variable removed by mistake.
+        catalog_variables = get_catalog_variables(problem.input_space.variables)
         self._create_multidisciplinary_process()
         self._update_input_space()
+        if catalog_variables:
+            self.__check_catalog_variables(catalog_variables)
 
     @abstractmethod
     def create_objective(
@@ -197,6 +216,111 @@ class BaseFormulation(Generic[T, _SpaceT], metaclass=ABCGoogleDocstringInheritan
         disciplines = [d for d in self.disciplines if d not in sub_scenarios]
         if disciplines:
             check_disciplines_consistency(disciplines, False, True)
+
+    def __check_catalog_variables(
+        self, catalog_variables: Mapping[str, CatalogVariable]
+    ) -> None:
+        """Check that the catalog variables feed the disciplines without ambiguity.
+
+        A catalog variable feeds the inputs named after its numerical properties.
+
+        Args:
+            catalog_variables: The catalog variables of the input space
+                before its update, by name.
+
+        Raises:
+            ValueError: When a fed input is an output of a top-level discipline,
+                when a feeding catalog variable was removed from the input space
+                and is not a variable of a sub-scenario,
+                when a property named like its catalog variable is an input,
+                or when an input is named after a non-numerical property
+                or a property with non-finite values.
+        """
+        input_space = self.problem.input_space
+        disciplines = self.get_top_level_disciplines()
+        input_names = {name for d in disciplines for name in d.io.input_grammar}
+        error_messages = []
+        for name, variable in catalog_variables.items():
+            catalog = variable.catalog
+            numerical_property_names = catalog.numerical_property_names
+            error_messages.extend(
+                f"The input {property_name!r} is named after a property "
+                f"of the catalog variable {name!r} "
+                "that is not numerical or holds non-finite values, "
+                "so the catalog cannot feed it: "
+                "clean the catalog or rename the input."
+                for property_name in catalog.properties
+                if property_name in input_names
+                and property_name != name
+                and property_name not in numerical_property_names
+            )
+            property_names = tuple(
+                input_name
+                for input_name in get_fed_input_names(name, variable, input_names)
+                if input_name != name
+            )
+            if name not in input_space:
+                if property_names and not any(
+                    name in scenario.formulation.input_space
+                    for scenario in self.get_sub_scenarios()
+                ):
+                    error_messages.append(
+                        f"The catalog variable {name!r} was removed "
+                        "from the input space by the formulation, "
+                        "whereas the disciplines take as inputs "
+                        f"properties of its catalog ({pretty_repr(property_names)}): "
+                        "keep this variable in the input space "
+                        "or rename these inputs."
+                    )
+                continue
+
+            if name in input_names and name in numerical_property_names:
+                error_messages.append(
+                    f"The catalog variable {name!r} has a property of the same name "
+                    "and this name is an input of a discipline, "
+                    "which would receive the label of the alternative "
+                    "instead of the value of this property: "
+                    "rename the property or the input."
+                )
+
+            error_messages.extend(
+                self._get_catalog_output_errors(name, property_names, disciplines)
+            )
+
+        raise_errors(
+            "The catalog variables cannot feed the disciplines unambiguously:",
+            error_messages,
+        )
+
+    @staticmethod
+    def _get_catalog_output_errors(
+        variable_name: str,
+        property_names: Iterable[str],
+        disciplines: Sequence[Discipline],
+    ) -> list[str]:
+        """Return the errors of the properties of a catalog variable that are outputs.
+
+        A process discipline, e.g. an MDA, is replaced by the disciplines
+        it is made of, so that the messages name the disciplines of the user.
+
+        Args:
+            variable_name: The name of the catalog variable.
+            property_names: The names of the properties feeding discipline inputs.
+            disciplines: The disciplines whose outputs are checked.
+
+        Returns:
+            One error message per property and discipline outputting it.
+        """
+        sub_disciplines = get_sub_disciplines(disciplines, recursive=True)
+        return [
+            f"The input {property_name!r} is both a property "
+            f"of the catalog variable {variable_name!r} "
+            f"and an output of the discipline {discipline.name!r}: "
+            "rename the property or the output."
+            for property_name in property_names
+            for discipline in sub_disciplines
+            if property_name in discipline.io.output_grammar
+        ]
 
     @property
     def input_space(self) -> _SpaceT:
@@ -523,12 +647,15 @@ class BaseFormulation(Generic[T, _SpaceT], metaclass=ABCGoogleDocstringInheritan
         return x_mask
 
     def _remove_unused_variables(self) -> None:
-        """Remove variables in the input space that are not discipline inputs."""
+        """Remove variables in the input space that feed no discipline input."""
         input_space = self.problem.input_space
         disciplines = self.get_top_level_disciplines()
         all_inputs = {var for disc in disciplines for var in disc.io.input_grammar}
+        feeding_names = set(
+            get_feeding_variable_names(input_space.variables, all_inputs)
+        )
         for name in list(input_space.variables):
-            if name not in all_inputs:
+            if name not in feeding_names:
                 input_space.remove_variable(name)
                 logger.info(
                     "Variable %s was removed from the input space, it is not an input"
@@ -562,15 +689,20 @@ class BaseFormulation(Generic[T, _SpaceT], metaclass=ABCGoogleDocstringInheritan
     ) -> list[str]:
         """Get the design variables names of a given discipline.
 
+        A catalog variable is a design variable of a discipline
+        when a numerical property of its catalog is an input of this discipline.
+
         Args:
             discipline: The discipline.
 
         Returns:
-             The names of the design variables.
+             The names of the design variables, in the order of the input space.
         """
-        optim_variable_names = self.problem.input_space.variables
-        input_names = discipline.io.input_grammar
-        return [name for name in optim_variable_names if name in input_names]
+        return list(
+            get_feeding_variable_names(
+                self.problem.input_space.variables, discipline.io.input_grammar
+            )
+        )
 
     def get_sub_scenarios(self) -> list[MDOScenario]:
         """List the disciplines that are actually scenarios.
@@ -597,19 +729,56 @@ class BaseFormulation(Generic[T, _SpaceT], metaclass=ABCGoogleDocstringInheritan
         space, so that they need not be set discipline by discipline and follow
         the definition of the space, e.g. the probability distributions of a
         random space.
+        The numerical properties of the current alternative of a catalog variable
+        are also default input values.
         """
-        current_x = self.problem.input_space.reference_value
-        if not current_x:
-            return
-
         for discipline in self.get_top_level_disciplines():
-            input_names = discipline.io.input_grammar
-            to_value = discipline.io.input_grammar.data_converter.convert_array_to_value
-            discipline.io.input_grammar.defaults.update({
-                name: to_value(name, value)
-                for name, value in current_x.items()
-                if name in input_names
-            })
+            input_grammar = discipline.io.input_grammar
+            input_grammar.defaults.update(
+                self._get_input_values_from_space(input_grammar)
+            )
+
+    def _get_input_values_from_space(
+        self, input_grammar: BaseGrammar
+    ) -> dict[str, Any]:
+        """Return the values of the inputs of a grammar read from the input space.
+
+        The value of a variable is the reference value of the input space,
+        e.g. the label of a catalog variable.
+        The numerical properties of the current alternative of a catalog variable
+        are the values of the inputs named after them.
+
+        Args:
+            input_grammar: The input grammar.
+
+        Returns:
+            The values of the inputs of the grammar, by name,
+            empty if the input space has no reference value.
+        """
+        input_space = self.problem.input_space
+        values = input_space.reference_value
+        if not values:
+            return {}
+
+        to_value = input_grammar.data_converter.convert_array_to_value
+        if get_catalog_variables(input_space.variables):
+            # The label prevails over a property named like its catalog variable,
+            # as in the discipline adapters.
+            values = {
+                **{
+                    name: cast_property_values(name, value, input_grammar)
+                    for name, value in get_catalog_input_values(
+                        input_space, input_grammar
+                    ).items()
+                },
+                **values,
+            }
+
+        return {
+            name: to_value(name, value)
+            for name, value in values.items()
+            if name in input_grammar
+        }
 
     @classmethod
     def get_default_sub_option_values(cls, **options: str) -> StrKeyMapping:

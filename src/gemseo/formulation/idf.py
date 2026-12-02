@@ -40,11 +40,14 @@ from gemseo.formulation._idf_chain import IDFChain
 from gemseo.formulation.core.base_mdo import BaseMDOFormulation
 from gemseo.formulation.idf_settings import IDF_Settings
 from gemseo.mda.chain import MDAChain
+from gemseo.space._catalog_input import get_catalog_variables
+from gemseo.space.catalog._input import raise_errors
 from gemseo.space.design import DesignSpace
 from gemseo.util.pydantic import create_model
 from gemseo.util.string import pretty_repr
 
 if TYPE_CHECKING:
+    from collections.abc import Container
     from collections.abc import Iterable
     from collections.abc import Sequence
 
@@ -148,6 +151,9 @@ class IDF(BaseMDOFormulation[IDF_Settings, _SpaceT]):
             raise ValueError(msg)
 
         super().__init__(problem, disciplines, settings=settings_)
+        # The disciplines are executed once the catalog variables have been checked.
+        if self._settings.start_at_equilibrium:
+            self._compute_equilibrium()
 
     def _create_multidisciplinary_process(self) -> None:
         self.__coupling_structure = CouplingStructure(self.disciplines)
@@ -172,8 +178,6 @@ class IDF(BaseMDOFormulation[IDF_Settings, _SpaceT]):
 
         self._update_top_level_disciplines()
         self._build_consistency_constraints()
-        if self._settings.start_at_equilibrium:
-            self._compute_equilibrium()
 
     def _update_input_space(self) -> None:
         strong_couplings = self.__coupling_structure.strong_couplings
@@ -208,19 +212,25 @@ class IDF(BaseMDOFormulation[IDF_Settings, _SpaceT]):
             settings=self._settings.mda_chain_settings_for_start_at_equilibrium,
         )
         initial = design_space.get_current_value(as_dict=True)
+        # The disciplines read the labels and the properties of the current
+        # alternatives, not their positions, as from their default input values.
+        initial.update(self._get_input_values_from_space(mda_chain.io.input_grammar))
         final = mda_chain.execute(initial)
 
         # Set the target coupling variables to their equilibrium values.
         msg = "IDF formulation: the initial MDA sets %s to %s (before: %s)."
         for name in self.__coupling_structure.all_couplings:
-            logger.info(msg, name, current := final[name], initial[name])
-            design_space.set_current_variable(name, current)
+            # The input space no longer has the weak coupling targets it excludes.
+            if name in design_space:
+                logger.info(msg, name, current := final[name], initial[name])
+                design_space.set_current_variable(name, current)
 
     def _update_top_level_disciplines(self) -> None:
         """Update the default input values of the top-level disciplines.
 
         Raises:
-            ValueError: When a coupling variable is not defined in the input space.
+            ValueError: When a coupling variable is not defined in the input space
+                or is a numerical property of a catalog variable.
         """
         couplings = set(
             self.__coupling_structure.all_couplings
@@ -236,7 +246,41 @@ class IDF(BaseMDOFormulation[IDF_Settings, _SpaceT]):
                 "must be added to the input space."
             )
             raise ValueError(msg)
+
+        # Reading the input space would only report an input fed by two variables.
+        self.__check_catalog_properties(couplings)
         self._set_default_input_values_from_space()
+
+    def __check_catalog_properties(self, couplings: Container[str]) -> None:
+        """Check that no target coupling variable is a property of a catalog variable.
+
+        Both the target coupling variable and the catalog variable
+        would feed the input named after this property.
+
+        Args:
+            couplings: The names of the target coupling variables.
+
+        Raises:
+            ValueError: When a target coupling variable
+                is a numerical property of a catalog variable.
+        """
+        error_messages = []
+        for name, variable in get_catalog_variables(
+            self.problem.input_space.variables
+        ).items():
+            property_names = tuple(
+                property_name
+                for property_name in variable.catalog.numerical_property_names
+                if property_name in couplings and property_name != name
+            )
+            error_messages.extend(
+                self._get_catalog_output_errors(name, property_names, self.disciplines)
+            )
+
+        raise_errors(
+            "The catalog variables cannot feed the disciplines unambiguously:",
+            error_messages,
+        )
 
     def get_top_level_disciplines(  # noqa:D102
         self, include_sub_formulations: bool = False

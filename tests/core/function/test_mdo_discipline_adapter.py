@@ -41,11 +41,12 @@ from gemseo.core.function.discipline_adapter import DisciplineAdapter
 from gemseo.core.function.discipline_adapter_generator import DisciplineAdapterGenerator
 from gemseo.discipline.analytic import AnalyticDiscipline
 from gemseo.discipline.auto_py import AutoPyDiscipline
-from gemseo.space import Catalog
 from gemseo.space.variable import CatalogVariable
 from gemseo.space.variable import CategoricalVariable
 from gemseo.util.constant import read_only_empty_dict
 from gemseo.util.testing.helper import assert_exception
+from tests.space.catalog._material_catalog import integer_material_catalog
+from tests.space.catalog._material_catalog import material_catalog
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -413,19 +414,6 @@ def test_integer_input_converted_by_user(
     assert array(discipline.n).dtype == int64
 
 
-_material_catalog: Final[Catalog] = Catalog(
-    properties={"young_modulus": [200.0, 70.0, 110.0], "density": [7.8, 2.7, 4.5]},
-    labels=("steel", "aluminium", "titanium"),
-)
-"""A catalog of materials, whose density is not an input of the disciplines."""
-
-_integer_material_catalog: Final[Catalog] = Catalog(
-    properties={"young_modulus": [200, 70, 110]},
-    labels=("steel", "aluminium", "titanium"),
-)
-"""A catalog of materials with an integer property, e.g. read from a CSV file."""
-
-
 class _CatalogDiscipline(Discipline):
     """A discipline computing `y = young_modulus * x`, maybe reading the label."""
 
@@ -508,7 +496,7 @@ def _create_catalog_function(
         discipline,
         name_to_size,
         name_to_categorical_variable={
-            "material": CatalogVariable(catalog=_material_catalog)
+            "material": CatalogVariable(catalog=material_catalog)
         },
     )
 
@@ -555,7 +543,7 @@ _material_variable: Final[CategoricalVariable] = CategoricalVariable(
         ),
         pytest.param(
             _CatalogDiscipline,
-            CatalogVariable(catalog=_material_catalog),
+            CatalogVariable(catalog=material_catalog),
             array([2.0, 0.5]),
             110.0 * 0.5,
             {"young_modulus": array([110.0])},
@@ -563,7 +551,7 @@ _material_variable: Final[CategoricalVariable] = CategoricalVariable(
         ),
         pytest.param(
             partial(_CatalogDiscipline, float),
-            CatalogVariable(catalog=_material_catalog),
+            CatalogVariable(catalog=material_catalog),
             array([2.0, 0.5]),
             110.0 * 0.5,
             {"young_modulus": 110.0},
@@ -571,7 +559,7 @@ _material_variable: Final[CategoricalVariable] = CategoricalVariable(
         ),
         pytest.param(
             _JSONCatalogDiscipline,
-            CatalogVariable(catalog=_material_catalog),
+            CatalogVariable(catalog=material_catalog),
             array([2.0, 0.5]),
             110.0 * 0.5,
             {"young_modulus": array([110.0])},
@@ -579,7 +567,7 @@ _material_variable: Final[CategoricalVariable] = CategoricalVariable(
         ),
         pytest.param(
             partial(_JSONCatalogDiscipline, float),
-            CatalogVariable(catalog=_material_catalog),
+            CatalogVariable(catalog=material_catalog),
             array([2.0, 0.5]),
             110.0 * 0.5,
             {"young_modulus": 110.0},
@@ -587,7 +575,7 @@ _material_variable: Final[CategoricalVariable] = CategoricalVariable(
         ),
         pytest.param(
             partial(_CatalogDiscipline, label_type=str),
-            CatalogVariable(catalog=_material_catalog),
+            CatalogVariable(catalog=material_catalog),
             array([2.0, 0.5]),
             110.0 * 0.5,
             {"young_modulus": array([110.0]), "material": "titanium"},
@@ -595,7 +583,7 @@ _material_variable: Final[CategoricalVariable] = CategoricalVariable(
         ),
         pytest.param(
             _CatalogDiscipline,
-            CatalogVariable(catalog=_material_catalog),
+            CatalogVariable(catalog=material_catalog),
             array([2 + 0j, 0.5 + 1e-30j]),
             110.0 * 0.5,
             {"young_modulus": array([110.0])},
@@ -603,7 +591,7 @@ _material_variable: Final[CategoricalVariable] = CategoricalVariable(
         ),
         pytest.param(
             partial(_CatalogDiscipline, float),
-            CatalogVariable(catalog=_integer_material_catalog),
+            CatalogVariable(catalog=integer_material_catalog),
             array([2.0, 0.5]),
             110.0 * 0.5,
             {"young_modulus": 110.0},
@@ -611,7 +599,7 @@ _material_variable: Final[CategoricalVariable] = CategoricalVariable(
         ),
         pytest.param(
             partial(_CatalogDiscipline, int),
-            CatalogVariable(catalog=_integer_material_catalog),
+            CatalogVariable(catalog=integer_material_catalog),
             array([2.0, 0.5]),
             110.0 * 0.5,
             {"young_modulus": 110},
@@ -619,7 +607,7 @@ _material_variable: Final[CategoricalVariable] = CategoricalVariable(
         ),
         pytest.param(
             partial(_JSONCatalogDiscipline, float),
-            CatalogVariable(catalog=_integer_material_catalog),
+            CatalogVariable(catalog=integer_material_catalog),
             array([2.0, 0.5]),
             110.0 * 0.5,
             {"young_modulus": 110.0},
@@ -627,7 +615,7 @@ _material_variable: Final[CategoricalVariable] = CategoricalVariable(
         ),
         pytest.param(
             partial(_JSONCatalogDiscipline, int),
-            CatalogVariable(catalog=_integer_material_catalog),
+            CatalogVariable(catalog=integer_material_catalog),
             array([2.0, 0.5]),
             110.0 * 0.5,
             {"young_modulus": 110},
@@ -635,7 +623,7 @@ _material_variable: Final[CategoricalVariable] = CategoricalVariable(
         ),
         pytest.param(
             _NullableJSONCatalogDiscipline,
-            CatalogVariable(catalog=_integer_material_catalog),
+            CatalogVariable(catalog=integer_material_catalog),
             array([2.0, 0.5]),
             110.0 * 0.5,
             {"young_modulus": array([110.0])},
@@ -677,14 +665,14 @@ def test_categorical_input_is_decoded(
         ),
         pytest.param(
             _CatalogDiscipline,
-            CatalogVariable(catalog=_material_catalog),
+            CatalogVariable(catalog=material_catalog),
             array([110.0 * 0.5, 200.0, 70.0 * 2.0]),
             {"young_modulus": array([110.0, 200.0, 70.0])},
             id="properties",
         ),
         pytest.param(
             partial(_CatalogDiscipline, label_type=ndarray),
-            CatalogVariable(catalog=_material_catalog),
+            CatalogVariable(catalog=material_catalog),
             array([110.0 * 0.5, 200.0, 70.0 * 2.0]),
             {
                 "young_modulus": array([110.0, 200.0, 70.0]),
@@ -726,14 +714,14 @@ def test_catalog_input_out_of_range(snapshot) -> None:
     [
         pytest.param(
             ["material", "young_modulus", "x"],
-            {"material": CatalogVariable(catalog=_material_catalog)},
+            {"material": CatalogVariable(catalog=material_catalog)},
             id="variable-and-property",
         ),
         pytest.param(
             ["material", "alloy", "x"],
             {
-                "material": CatalogVariable(catalog=_material_catalog),
-                "alloy": CatalogVariable(catalog=_integer_material_catalog),
+                "material": CatalogVariable(catalog=material_catalog),
+                "alloy": CatalogVariable(catalog=integer_material_catalog),
             },
             id="two-catalogs",
         ),
@@ -766,7 +754,7 @@ def test_input_dimension_without_sizes(default_input_data, expected) -> None:
         default_input_data,
         _CatalogDiscipline(),
         name_to_categorical_variable={
-            "material": CatalogVariable(catalog=_material_catalog)
+            "material": CatalogVariable(catalog=material_catalog)
         },
     )
     assert function.input_dimension == expected
@@ -791,7 +779,7 @@ def test_shared_sizes_without_catalog_input() -> None:
         ),
         pytest.param(
             partial(AnalyticDiscipline, {"y": "young_modulus"}),
-            CatalogVariable(catalog=_material_catalog),
+            CatalogVariable(catalog=material_catalog),
             70.0,
             id="properties",
         ),
@@ -816,7 +804,7 @@ def test_jacobian_wrt_catalog_input() -> None:
     generator = DisciplineAdapterGenerator(
         discipline,
         name_to_categorical_variable={
-            "material": CatalogVariable(catalog=_material_catalog)
+            "material": CatalogVariable(catalog=material_catalog)
         },
     )
     function = generator.get_function(["material", "x"], ["y"])
@@ -833,7 +821,7 @@ def test_jacobian_wrt_catalog_input() -> None:
         ),
         pytest.param(
             _CatalogDiscipline,
-            CatalogVariable(catalog=_material_catalog),
+            CatalogVariable(catalog=material_catalog),
             id="properties",
         ),
     ],

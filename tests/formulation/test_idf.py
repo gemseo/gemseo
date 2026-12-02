@@ -22,10 +22,15 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
+from numpy import array
 from numpy import isfinite
+from numpy import ndarray
+from numpy.testing import assert_equal
 
+from gemseo.core.discipline import Discipline
 from gemseo.core.function.array_function import ArrayFunction
 from gemseo.core.function.consistency_constraint import ConsistencyConstraint
+from gemseo.discipline import AnalyticDiscipline
 from gemseo.doe.custom_doe.settings.custom_doe_settings import CustomDOE_Settings
 from gemseo.formulation.idf import IDF
 from gemseo.formulation.idf_settings import IDF_Settings
@@ -37,6 +42,7 @@ from gemseo.problem.mdo.sobieski.discipline import SobieskiStructure
 from gemseo.problem.mdo.sobieski.standalone.design_space import SobieskiDesignSpace
 from gemseo.problem.mdo.sobieski.standalone.problem import SobieskiProblem
 from gemseo.scenario.evaluation import EvaluationScenario
+from gemseo.space import DesignSpace
 from gemseo.space.random import RandomSpace
 from gemseo.uncertainty.distribution.scipy.normal_settings import (
     SPNormalDistribution_Settings,
@@ -47,9 +53,11 @@ from gemseo.uncertainty.distribution.scipy.uniform_settings import (
 from gemseo.util.derivative.check.function import FunctionJacobianChecker
 from gemseo.util.testing.disciplines_creator import create_disciplines_from_desc
 from gemseo.util.testing.helper import assert_exception
+from tests.space.catalog._material_catalog import integer_material_catalog
+from tests.space.catalog._material_catalog import material_catalog
 
 if TYPE_CHECKING:
-    from gemseo.core.discipline import Discipline
+    from gemseo.util.typing import StrKeyMapping
 
 
 def test_build_func_from_disc() -> None:
@@ -283,6 +291,80 @@ def test_idf_start_equilibrium() -> None:
             current_couplings[coupling_name] - ref_couplings[coupling_name]
         ) / np.linalg.norm(ref_couplings[coupling_name])
         assert residual < 1e-3
+
+
+def test_idf_start_at_equilibrium_with_a_catalog_variable() -> None:
+    """Check that the initial MDA reads the properties of the current alternative."""
+    disciplines = [
+        AnalyticDiscipline({"y_1": "young_modulus*x"}),
+        AnalyticDiscipline({"y_2": "density*y_1"}),
+    ]
+    design_space = DesignSpace()
+    design_space.add_catalog_variable("material", material_catalog, value="aluminium")
+    design_space.add_real_variable("x", value=2.0)
+    design_space.add_real_variable("y_1", lower_bound=0.0, upper_bound=1e3, value=0.0)
+    # In parallel, the top-level discipline is a chain
+    # and the disciplines keep their default inputs.
+    IDF(
+        OptimizationProblem(design_space),
+        disciplines,
+        IDF_Settings(start_at_equilibrium=True, n_processes=2, use_threading=True),
+    )
+    assert_equal(design_space.get_current_value(as_dict=True)["y_1"], array([140.0]))
+
+
+class _LabelDiscipline(Discipline):
+    """A discipline computing `y_1` from the label and a property of a material."""
+
+    def __init__(self) -> None:  # noqa: D107
+        super().__init__()
+        self.io.input_grammar.update_from_types({
+            "material": str,
+            "young_modulus": float,
+        })
+        self.io.output_grammar.update_from_types({"y_1": ndarray})
+        self.io.input_grammar.defaults = {"material": "steel", "young_modulus": 1.0}
+
+    def _run(self, input_data: StrKeyMapping) -> StrKeyMapping:
+        is_aluminium = input_data["material"] == "aluminium"
+        return {"y_1": array([input_data["young_modulus"] if is_aluminium else 0.0])}
+
+
+@pytest.fixture(
+    params=[
+        pytest.param(material_catalog, id="float-property"),
+        pytest.param(integer_material_catalog, id="integer-property"),
+    ]
+)
+def idf_with_a_label_input(request) -> tuple[DesignSpace, _LabelDiscipline]:
+    """An IDF starting at equilibrium with a discipline reading a label.
+
+    Returns:
+        The design space of the IDF and the discipline reading a label.
+    """
+    discipline = _LabelDiscipline()
+    design_space = DesignSpace()
+    design_space.add_catalog_variable("material", request.param, value="aluminium")
+    design_space.add_real_variable("y_1", lower_bound=0.0, upper_bound=1e3, value=0.0)
+    IDF(
+        OptimizationProblem(design_space),
+        [discipline, AnalyticDiscipline({"y_2": "y_1"})],
+        IDF_Settings(start_at_equilibrium=True),
+    )
+    return design_space, discipline
+
+
+def test_idf_start_at_equilibrium_with_a_label_input(idf_with_a_label_input) -> None:
+    """Check that the initial MDA reads the label and the property of a material."""
+    design_space, _ = idf_with_a_label_input
+    assert_equal(design_space.get_current_value(as_dict=True)["y_1"], array([70.0]))
+
+
+def test_idf_default_inputs_with_a_label_input(idf_with_a_label_input) -> None:
+    """Check that the default input values set from the design space are valid."""
+    _, discipline = idf_with_a_label_input
+    input_grammar = discipline.io.input_grammar
+    input_grammar.validate(input_grammar.defaults)
 
 
 def test_idf_evaluation_problem() -> None:

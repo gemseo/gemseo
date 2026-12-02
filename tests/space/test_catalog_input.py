@@ -24,6 +24,7 @@ from numpy.testing import assert_array_equal
 
 from gemseo.space import DesignSpace
 from gemseo.space._catalog_input import get_catalog_input_values
+from gemseo.space._catalog_input import get_catalog_variables
 from gemseo.space._catalog_input import get_fed_input_names
 from gemseo.space._catalog_input import get_feeding_variable_names
 from gemseo.space._catalog_input import get_input_to_variable_names
@@ -82,6 +83,14 @@ def test_get_feeding_variable_names() -> None:
         "material",
         "z",
     )
+
+
+def test_get_catalog_variables() -> None:
+    """Check the catalog variables, in the order of the mapping."""
+    other = CatalogVariable(catalog=_catalog.catalog)
+    variables = {"b": other, "x": RealVariable(), "a": _catalog}
+    catalog_variables = get_catalog_variables(variables)
+    assert tuple(catalog_variables.items()) == (("b", other), ("a", _catalog))
 
 
 def _create_space(
