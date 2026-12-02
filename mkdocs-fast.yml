@@ -6,6 +6,12 @@ site_description: GEMSEO is an open-source Python software to automate multidisc
 site_url: https://gemseo.gitlab.io/dev/gemseo/
 copyright: Copyright &copy; 2026 IRT Saint Exupéry
 
+# The sources of the examples, rendered by the docs-tools prebuild into docs/generated/examples.
+# Building them as pages would duplicate the headings of the gallery indexes,
+# and autorefs could then resolve a cross-reference to these unrendered copies.
+exclude_docs: |
+  /examples/
+
 theme:
   custom_dir: docs/overrides
   favicon: assets/images/gemseo/small_monogram.png

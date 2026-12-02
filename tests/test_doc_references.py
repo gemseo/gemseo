@@ -19,10 +19,14 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
+import yaml
 
 doc_path = Path(__file__, "..", "..", "docs").resolve()
 
 bib_path = doc_path / "references.bib"
+
+_config_path = doc_path.parent / "mkdocs-fast.yml"
+"""The Zensical configuration inherited by ``mkdocs.yml``."""
 
 _generated_path = doc_path / "generated"
 """The mkdocs-gallery build directory, mirroring the sources in ``docs/examples``."""
@@ -139,3 +143,23 @@ def test_citations_are_defined(page_path: Path) -> None:
     """
     keys = get_citation_keys(page_path.read_text(encoding="utf-8"))
     assert not keys.difference(get_bib_keys())
+
+
+class _ConfigLoader(yaml.SafeLoader):
+    """A YAML loader ignoring the Python objects of a Zensical configuration."""
+
+
+_ConfigLoader.add_multi_constructor(
+    "tag:yaml.org,2002:python/", lambda loader, suffix, node: None
+)
+
+
+def test_example_sources_are_not_built() -> None:
+    """Check that the sources of the examples are not built as pages.
+
+    The docs-tools prebuild renders them into ``docs/generated/examples``.
+    Building them too would duplicate the headings of the gallery indexes,
+    and autorefs could then resolve a cross-reference to the unrendered copy.
+    """
+    config = yaml.load(_config_path.read_text(encoding="utf-8"), _ConfigLoader)  # noqa: S506
+    assert "/examples/" in config["exclude_docs"].splitlines()
