@@ -22,7 +22,6 @@ from __future__ import annotations
 
 from enum import StrEnum
 from typing import TYPE_CHECKING
-from typing import Any
 from typing import ClassVar
 
 from networkx import DiGraph
@@ -40,6 +39,7 @@ if TYPE_CHECKING:
 
     from gemseo.core.discipline.base_discipline import BaseDiscipline
     from gemseo.core.util._graph_traversal import DisciplineIOs
+    from gemseo.util.typing import MutableStrKeyMapping
 
 
 class _ProcessFlow(BaseProcessFlow):
@@ -158,22 +158,23 @@ class DisciplineChain(ProcessDiscipline):
                         break
 
     def _execute(self) -> None:
-        self.io.output_data.update(self.__execute_disciplines())
+        self.__execute_disciplines(self.io.output_data)
 
-    def __execute_disciplines(self) -> dict[str, Any]:
+    def __execute_disciplines(
+        self, output_data: MutableStrKeyMapping | None = None
+    ) -> None:
         """Execute the disciplines in sequence from the input data of the chain.
 
-        Returns:
-            The output data of the disciplines;
-            a variable output by several disciplines has the value of the last one.
+        Args:
+            output_data: The mapping to update with the output data
+                of the disciplines, if any.
         """
         data = self.io.get_input_data()
-        output_data = {}
         for discipline in self._disciplines:
             output = discipline.execute(data)
             data.update(output)
-            output_data.update(output)
-        return output_data
+            if output_data is not None:
+                output_data.update(output)
 
     def __select_linearization_mode(
         self,
@@ -336,11 +337,9 @@ class DisciplineChain(ProcessDiscipline):
             )
             self.__last_differentiated_io_key = io_key
 
-        # The disciplines are linearized on their current data,
-        # which may correspond to other input data,
-        # e.g. when the chain output data were loaded from its cache
-        # or when a discipline was executed elsewhere in the meantime.
-        # Re-executing them is cheap when they have a cache.
+        # Bring the disciplines to the input data of the chain,
+        # as they may be at others (chain cache hit, execution elsewhere);
+        # their caches make it cheap.
         self.__execute_disciplines()
 
         mode = self.linearization_mode
