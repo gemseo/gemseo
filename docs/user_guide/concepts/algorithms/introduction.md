@@ -22,8 +22,8 @@ GEMSEO solves numerical problems with algorithms of four families.
 
 | Family                      | Package                                      | Description                              |
 | --------------------------- | -------------------------------------------- | ---------------------------------------- |
-| Optimization                | [`gemseo.optimization`][gemseo.optimization] | [Optimizers][concept-optimizers]         |
 | Design of experiments (DOE) | [`gemseo.doe`][gemseo.doe]                   | [Samplers (DOE)][concept-samplers-doe]   |
+| Optimization                | [`gemseo.optimization`][gemseo.optimization] | [Optimizers][concept-optimizers]         |
 | Linear solvers              | [`gemseo.linear`][gemseo.linear]             | [Linear solvers][concept-linear-solvers] |
 | ODE solvers                 | [`gemseo.ode`][gemseo.ode]                   | [ODE solvers][concept-ode-solvers]       |
 
@@ -40,6 +40,9 @@ Each family is split into algorithm libraries.
 They all derive from
 [BaseAlgorithmLibrary][gemseo.core.algorithm.base_algorithm_library.BaseAlgorithmLibrary].
 A library can wrap several algorithms of the same third-party package.
+In GEMSEO,
+an algorithm is an instance of its algorithm library,
+created from the name of the algorithm.
 For each of them,
 an [AlgorithmDescription][gemseo.core.algorithm.base_algorithm_library.AlgorithmDescription]
 records:
@@ -271,7 +274,7 @@ which covers:
 
 !!! tutorial
     - [Tutorial - Execute your first Multi-Disciplinary Optimization][tutorial-execute-your-first-multi-disciplinary-optimization]
-    - [Tutorial - Execute your first Design of Experiment (DoE)][tutorial-execute-your-first-design-of-experiment-doe]
+    - [Tutorial - Execute your first Design of Experiment (DOE)][tutorial-execute-your-first-design-of-experiment-doe]
 
 !!! how-to
     - [Define and solve an optimization problem][]

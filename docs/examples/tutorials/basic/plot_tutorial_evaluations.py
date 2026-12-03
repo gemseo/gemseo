@@ -13,7 +13,7 @@
 # FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT,
 # NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION
 # WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-"""# Tutorial - Execute your first Design of Experiment (DoE)
+"""# Tutorial - Execute your first Design of Experiment (DOE)
 
 ## Goal
 
@@ -58,7 +58,7 @@ design_space.add_integer_variable("x1", lower_bound=-5, upper_bound=5)
 design_space.add_integer_variable("x2", lower_bound=-5, upper_bound=5)
 
 # %%
-# ## Step 3 - Define your DoE scenario
+# ## Step 3 - Define your DOE scenario
 #
 # Then,
 # you define an [EvaluationScenario][gemseo.scenario.evaluation.EvaluationScenario]
@@ -81,11 +81,11 @@ scenario = EvaluationScenario((discipline,), design_space, name="My evaluation")
 # for plot purposes.
 scenario.add_observable("y", observable_name="Result")
 # %%
-# ## Step 4 - Execute your DoE scenario
+# ## Step 4 - Execute your DOE scenario
 #
 # The sampling strategy of your
 # [DesignSpace][gemseo.space.design.DesignSpace],
-# is determinded through the selection of a DoE algorithm.
+# is determinded through the selection of a DOE algorithm.
 # In your case,
 # since all possible combinations correspond to only 121 points,
 # you want to evaluate all of them.

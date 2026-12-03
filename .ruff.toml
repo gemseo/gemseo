@@ -184,6 +184,7 @@ convention = "google"
 [lint.per-file-ignores]
 "tests/**/*.py" = ["D", "PT009", "PT011", "PT027", "PTH", "B018"]
 "tools/**/*.py" = ["INP001"]
+"tools/regenerate_samplers_page_figures.py" = ["T201"]
 "docs/**/*.py" = [
     "T",
     "D",
