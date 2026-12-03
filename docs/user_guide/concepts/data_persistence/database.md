@@ -64,7 +64,7 @@ A [Database][gemseo.core.problem.database.Database] plays two roles:
       to record a run in the coordinates the algorithm works on as well.
 
     Typically, the same [cache][concept-cache] attached to a discipline may be used
-    through several types of analysis (DoE, different optimization scenarios, etc.),
+    through several types of analysis (DOE, different optimization scenarios, etc.),
     which makes it possible to store and aggregate all the executions of the same
     discipline.
     The [Database][gemseo.core.problem.database.Database] is solely related to

@@ -71,7 +71,7 @@ logging, live XDSM diagram updates, the observer design pattern, and Gantt chart
 
 !!! tutorial
     - [Tutorial - Execute your first Multi-Disciplinary Optimization][tutorial-execute-your-first-multi-disciplinary-optimization]
-    - [Tutorial - Execute your first Design of Experiment (DoE)][tutorial-execute-your-first-design-of-experiment-doe]
+    - [Tutorial - Execute your first Design of Experiment (DOE)][tutorial-execute-your-first-design-of-experiment-doe]
 
 !!! how-to
     - [Execute a scenario][execute-a-scenario]

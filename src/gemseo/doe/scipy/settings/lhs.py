@@ -28,9 +28,9 @@ class LHS_Settings(BaseSciPyDOESettings):  # noqa: N801
 
     scramble: bool = Field(
         default=True,
-        description="""Whether to use scrambling (Owen type).
+        description="""Whether to place the points at random within their cells.
 
-Only available with SciPy >= 1.10.0.""",
+Otherwise, place them at the centers of their cells.""",
     )
 
     optimization: Optimizer | None = Field(

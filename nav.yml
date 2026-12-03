@@ -13,7 +13,7 @@ nav:
           - Tutorial - The design space: generated/examples/tutorials/basic/plot_tutorial_design_space.md
           - Tutorial - The Multidisciplinary Design Analysis: generated/examples/tutorials/basic/plot_tutorial_create_mda.md
           - Tutorial - Prototyping a multidisciplinary study: generated/examples/tutorials/basic/plot_tutorial_study_analysis.md
-          - Tutorial - Execute your first Design of Experiment (DoE): generated/examples/tutorials/basic/plot_tutorial_evaluations.md
+          - Tutorial - Execute your first Design of Experiment (DOE): generated/examples/tutorials/basic/plot_tutorial_evaluations.md
           - Tutorial - Execute your first Multi-Disciplinary Optimization: generated/examples/tutorials/basic/plot_tutorial_mdo.md
           - Tutorial - Manipulating a dataset: generated/examples/tutorials/basic/plot_tutorial_dataset.md
           - Define an MDO problem: interface/study_analysis.md
@@ -68,8 +68,8 @@ nav:
           - Post-processors: user_guide/concepts/post_processor.md
           - Algorithms:
               - Introduction: user_guide/concepts/algorithms/introduction.md
-              - Optimizers: user_guide/concepts/algorithms/optimizers.md
               - Samplers (DOE): user_guide/concepts/algorithms/samplers.md
+              - Optimizers: user_guide/concepts/algorithms/optimizers.md
               - Linear solvers: user_guide/concepts/algorithms/linear_solvers.md
               - ODE solvers: user_guide/concepts/algorithms/ode_solvers.md
           - ODE:

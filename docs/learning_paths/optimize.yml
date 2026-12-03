@@ -17,8 +17,6 @@
 # Reading order within a type follows the order of this file: the home page
 # groups the resources by type and keeps their relative order.
 # The path covers both drivers of a design space: an optimizer and a DOE.
-# The concept pages user_guide/concepts/algorithms/{optimizers,samplers} are
-# deliberately absent: they are still empty stubs.
 id: optimize
 code: OPT
 title: Optimize a problem
@@ -47,6 +45,12 @@ resources:
   - type: explanation
     desc: Objective, constraints, tolerances and the optimum.
     path: user_guide/concepts/problems/optimization/
+  - type: explanation
+    desc: Local and global optimizers, their stopping criteria and their result.
+    path: user_guide/concepts/algorithms/optimizers/
+  - type: explanation
+    desc: The families of designs of experiments, their properties and how they are evaluated.
+    path: user_guide/concepts/algorithms/samplers/
   - type: explanation
     desc: The settings model of an algorithm, and how to serialize it.
     path: user_guide/user_experience/settings/
@@ -89,8 +93,8 @@ resources:
   - type: reference
     title: Catalog of design of experiments (DOE)
     desc: Every sampling algorithm shipped with GEMSEO.
-    path: https://gemseo.org/more_on/catalogs/optimization/
+    path: https://gemseo.org/more_on/catalogs/doe/
   - type: reference
     title: Catalog of optimizers
     desc: Every optimizer, filterable by constraint, variable type and gradients.
-    path: https://gemseo.org/more_on/catalogs/doe/
+    path: https://gemseo.org/more_on/catalogs/optimization/

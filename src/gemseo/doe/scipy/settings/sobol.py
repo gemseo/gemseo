@@ -35,9 +35,9 @@ If `None`, use the DOE as is. New in SciPy 1.10.0.""",
 
     scramble: bool = Field(
         default=True,
-        description="""Whether to use scrambling (Owen type).
+        description="""Whether to scramble the sequence.
 
-Only available with SciPy >= 1.10.0.""",
+The scrambling is a linear matrix scrambling with a digital shift.""",
     )
 
     bits: PositiveInt = Field(

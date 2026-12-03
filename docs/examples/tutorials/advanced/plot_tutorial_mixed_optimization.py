@@ -279,7 +279,7 @@ outer_scenario.xdsmize(save_html=False)
 #
 # You can execute the outer scenario
 # (which contains the inner scenario)
-# with a DoE algorithm,
+# with a DOE algorithm,
 # Doing so, you will solve your entire optimization problem.
 # The console will show the progress of the optimization.
 # For each DOE point,
@@ -289,7 +289,7 @@ outer_scenario.execute(PYDOE_FULLFACT_Settings(n_samples=9))
 # %%
 #
 # !!! tip
-#     When using a DoE algorithm,
+#     When using a DOE algorithm,
 #     you know a priori the samples that will be evaluated.
 #     This means you can run the outer scenario in parallel
 #     if you set the setting `n_processes` to at least 2.

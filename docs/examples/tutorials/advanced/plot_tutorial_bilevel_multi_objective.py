@@ -38,7 +38,7 @@ This tutorial uses the [BiLevel][gemseo.formulation.bilevel.BiLevel] formulation
 to nest a lower-level [MDOScenario][gemseo.scenario.mdo.MDOScenario]
 (minimizing $f_2$ for a given `obj1_target`)
 inside a system-level [MDOScenario][gemseo.scenario.mdo.MDOScenario]
-solved by a DoE
+solved by a DOE
 (sweeping `obj1_target`).
 
 The test case is the Binh-Korn problem:

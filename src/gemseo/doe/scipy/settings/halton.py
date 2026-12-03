@@ -27,9 +27,9 @@ class Halton_Settings(BaseSciPyDOESettings):  # noqa: N801
 
     scramble: bool = Field(
         default=True,
-        description="""Whether to use scrambling (Owen type).
+        description="""Whether to scramble the sequence.
 
-Only available with SciPy >= 1.10.0.""",
+The scrambling applies random permutations to the digits.""",
     )
 
     optimization: Optimizer | None = Field(

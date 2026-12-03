@@ -33,7 +33,7 @@ and statistics are computed on the resulting output [IODataset][gemseo.dataset.i
 
 Input samples are drawn from the joint probability distribution defined in the [RandomSpace][gemseo.space.random.RandomSpace]
 using a design of experiment (DOE) algorithm — typically crude MC or a space-filling variant
-such as [Latin hypercube sampling](https://en.wikipedia.org/wiki/Latin_hypercube_sampling) (LHS).
+such as [Latin hypercube sampling][concept-doe-lhs].
 In practice,
 we create an [EvaluationScenario][gemseo.scenario.evaluation.EvaluationScenario]
 and execute it using a DOE algorithm, e.g. MC.
@@ -55,15 +55,11 @@ However,
 this rate is independent of the input dimension,
 which makes MC robust in high-dimensional settings.
 
-Space-filling DOE strategies improve on pure random sampling.
-[Latin hypercube sampling](https://en.wikipedia.org/wiki/Latin_hypercube_sampling) (LHS)
-stratifies each input into $N$ iso-probabilistic intervals,
-ensuring that every stratum is represented exactly once,
-which can increase the convergence rate compared to crude MC.
-Quasi-MC methods,
-a.k.a. [low-discrepancy sequences](https://en.wikipedia.org/wiki/Low-discrepancy_sequence),
-such as Sobol', Halton, or Faure,
-achieve an even faster convergence rate of $O((\log(N))^d/N)$ at the cost of being sensitive to the input dimension $d$.
+Space-filling designs,
+such as [Latin hypercube sampling][concept-doe-lhs]
+and [low-discrepancy sequences][concept-doe-low-discrepancy],
+can estimate the statistics more accurately than crude MC with the same number of samples
+([read more][concept-samplers-doe]).
 
 ## Output statistics { #concept-output-statistics }
 
