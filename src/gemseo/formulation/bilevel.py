@@ -40,10 +40,16 @@ from gemseo.scenario.adapter.mdo import MDOScenarioAdapter
 from gemseo.scenario.scenario_result.bilevel_scenario_result import (
     BiLevelScenarioResult,
 )
+from gemseo.space._catalog_input import get_catalog_variables
+from gemseo.space._catalog_input import get_fed_input_names
+from gemseo.space.catalog._input import raise_errors
 from gemseo.util.discipline import get_sub_disciplines
+from gemseo.util.string import pretty_repr
 
 if TYPE_CHECKING:
+    from collections.abc import Container
     from collections.abc import Iterable
+    from collections.abc import Mapping
     from collections.abc import Sequence
 
     from gemseo.core.discipline import Discipline
@@ -51,6 +57,7 @@ if TYPE_CHECKING:
     from gemseo.core.problem.database import DatabaseKeyType
     from gemseo.scenario.mdo import MDOScenario
     from gemseo.space.base import BaseVariableSpace
+    from gemseo.space.variable.base import BaseVariable
     from gemseo.util.hashable_ndarray import HashableNdarray
     from gemseo.util.typing import StrKeyMapping
 
@@ -210,6 +217,10 @@ class BiLevel(BaseMDOFormulation[BiLevel_Settings, _SpaceT]):
         Args:
             adapter_class: The class of the adapters.
             **adapter_options: The options for the adapters' initialization.
+
+        Raises:
+            ValueError: When catalog variables of several sub-scenarios
+                feed a property that their adapters output.
         """
         for index, scenario in enumerate(self.get_sub_scenarios()):
             input_names = self._compute_adapter_inputs(scenario)
@@ -225,8 +236,36 @@ class BiLevel(BaseMDOFormulation[BiLevel_Settings, _SpaceT]):
             )
             self._scenario_adapters.append(adapter)
 
+        # The disciplines executed after the sub-scenarios
+        # would read the property from one adapter only.
+        property_to_variable_names: dict[str, list[str]] = {}
+        for adapter in self._scenario_adapters:
+            output_names = adapter.io.output_grammar
+            variables = adapter.scenario.formulation.input_space.variables
+            for name, variable in get_catalog_variables(variables).items():
+                for property_name in variable.catalog.numerical_property_names:
+                    if property_name in output_names and property_name != name:
+                        property_to_variable_names.setdefault(property_name, []).append(
+                            name
+                        )
+
+        raise_errors(
+            "The sub-scenarios cannot output the properties unambiguously:",
+            [
+                f"The property {property_name!r} is output by several sub-scenarios, "
+                "through the catalog variables "
+                f"{pretty_repr(variable_names, sort=False)}: "
+                "rename the property in all the catalogs but one."
+                for property_name, variable_names in property_to_variable_names.items()
+                if len(variable_names) > 1
+            ],
+        )
+
     def _compute_adapter_outputs(self, scenario: MDOScenario) -> list[str]:
         """Compute the scenario adapter outputs.
+
+        The outputs include the design variables of the sub-scenario
+        and the numerical catalog properties that are inputs of the disciplines.
 
         Args:
              scenario: A sub-scenario.
@@ -239,8 +278,19 @@ class BiLevel(BaseMDOFormulation[BiLevel_Settings, _SpaceT]):
         top_disc = scenario.formulation.get_top_level_disciplines()
         top_outputs = [output for disc in top_disc for output in disc.io.output_grammar]
         sc_out_coupl = list(set(top_outputs) & set(couplings + mda2_inputs))
-        adapter_outputs = sc_out_coupl + list(
-            scenario.formulation.input_space.variables
+        variables = scenario.formulation.input_space.variables
+        adapter_outputs = sc_out_coupl + list(variables)
+        # The disciplines executed after the sub-scenario, e.g. those of the MDA2,
+        # read the properties of the optimal alternatives of its catalog variables.
+        input_names = {
+            name
+            for discipline in self.coupling_structure.disciplines
+            for name in discipline.io.input_grammar
+        }
+        adapter_outputs.extend(
+            name
+            for name in self.__get_input_names_fed_by_variables(variables, input_names)
+            if name not in variables
         )
         if not self._mda2:
             top_disc = scenario.formulation.get_top_level_disciplines()
@@ -256,34 +306,67 @@ class BiLevel(BaseMDOFormulation[BiLevel_Settings, _SpaceT]):
     ) -> list[str]:
         """Compute the scenario adapter inputs.
 
+        A design variable stands for the inputs it feeds, e.g. the catalog properties.
+
         Args:
             scenario: A sub-scenario.
 
         Returns:
             The input variables of the adapter.
         """
-        local_dv = [
+        top_disc = scenario.formulation.get_top_level_disciplines()
+        top_inputs = {inpt for disc in top_disc for inpt in disc.io.input_grammar}
+        local_dv = {
             var
             for scn in self.get_sub_scenarios()
-            for var in scn.design_space.variables
-        ]
-        shared_dv = set(self.problem.input_space.variables)
+            for var in self.__get_input_names_fed_by_variables(
+                scn.design_space.variables, top_inputs
+            )
+        }
+        shared_dv = set(
+            self.__get_input_names_fed_by_variables(
+                self.problem.input_space.variables, top_inputs
+            )
+        )
         couplings = self.coupling_structure.all_couplings
         mda1_outputs = self._get_mda1_outputs()
-        top_disc = scenario.formulation.get_top_level_disciplines()
-        top_inputs = [inpt for disc in top_disc for inpt in disc.io.input_grammar]
-
-        nonshared_var = set(scenario.design_space.variables)
+        nonshared_var = set(
+            self.__get_input_names_fed_by_variables(
+                scenario.design_space.variables, top_inputs
+            )
+        )
 
         # All couplings of the scenarios are taken from the MDA
         return list(
             # Add shared variables from system scenario driver
-            set(top_inputs)
+            top_inputs
             & (
                 set(couplings)
                 | shared_dv
                 | set(mda1_outputs)
-                | set(local_dv) - nonshared_var
+                | local_dv - nonshared_var
+            )
+        )
+
+    @staticmethod
+    def __get_input_names_fed_by_variables(
+        variables: Mapping[str, BaseVariable], input_names: Container[str]
+    ) -> tuple[str, ...]:
+        """Return the names of the inputs fed by design variables.
+
+        Args:
+            variables: The design variables, by name.
+            input_names: The names of the inputs.
+
+        Returns:
+            The names of the inputs fed by the design variables, each once,
+            in the order of the variables, then of the inputs they feed.
+        """
+        return tuple(
+            dict.fromkeys(
+                fed_input_name
+                for name, variable in variables.items()
+                for fed_input_name in get_fed_input_names(name, variable, input_names)
             )
         )
 

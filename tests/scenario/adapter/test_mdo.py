@@ -28,11 +28,13 @@ from numpy import allclose
 from numpy import array
 from numpy import atleast_2d
 from numpy import concatenate
+from numpy import float64
 from numpy import matmul
 from numpy import ones
 from numpy import ones_like
 from numpy import zeros
 from numpy import zeros_like
+from numpy.testing import assert_allclose
 
 from gemseo import create_scenario
 from gemseo.core.discipline import Discipline
@@ -42,6 +44,7 @@ from gemseo.core.problem.database import Database
 from gemseo.discipline.analytic import AnalyticDiscipline
 from gemseo.discipline.chain.chain import DisciplineChain
 from gemseo.discipline.chain.parallel_chain import ParallelDisciplineChain
+from gemseo.doe import CustomDOE_Settings
 from gemseo.doe.pydoe.settings.pydoe_fullfact import PYDOE_FULLFACT_Settings
 from gemseo.doe.scipy.settings.lhs import LHS_Settings
 from gemseo.formulation.disciplinary_opt_settings import DisciplinaryOpt_Settings
@@ -67,6 +70,8 @@ from gemseo.space.design import DesignSpace
 from gemseo.util.derivative.derivatives_approx import DisciplineJacApprox
 from gemseo.util.name_generator import NameGenerator
 from gemseo.util.testing.helper import assert_exception
+from tests.space.catalog._material_catalog import integer_material_catalog
+from tests.space.catalog._material_catalog import material_catalog
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -1003,3 +1008,53 @@ def test_mdo_adapter_of_evaluation_scenario(evaluation_scenario, snapshot) -> No
     """
     with assert_exception(TypeError, snapshot):
         MDOScenarioAdapter(evaluation_scenario, input_names=["z"], output_names=["y"])
+
+
+class DtypeRecordingDiscipline(AnalyticDiscipline):
+    """A discipline recording the data type of `young_modulus` at each execution."""
+
+    def __init__(self) -> None:  # noqa: D107
+        super().__init__({"y": "young_modulus*x*z"})
+        self.set_cache(self.CacheType.NONE)
+        self.young_modulus_dtypes = []
+
+    def _run(self, input_data: StrKeyMapping) -> StrKeyMapping:
+        self.young_modulus_dtypes.append(input_data["young_modulus"].dtype)
+        return super()._run(input_data)
+
+
+@pytest.mark.parametrize(
+    "catalog",
+    [
+        pytest.param(material_catalog, id="float"),
+        pytest.param(integer_material_catalog, id="integer"),
+    ],
+)
+@pytest.mark.parametrize(
+    "input_names",
+    [
+        pytest.param(["z"], id="without-label"),
+        pytest.param(["z", "material"], id="with-label"),
+    ],
+)
+@pytest.mark.usefixtures("custom_doe_handling_catalog_variables")
+def test_compute_jacobian_with_catalog_variable(catalog, input_names) -> None:
+    """Check the post-optimal Jacobian with a catalog variable feeding a discipline."""
+    design_space = DesignSpace()
+    design_space.add_catalog_variable("material", catalog, value=0)
+    design_space.add_real_variable("x", lower_bound=0.0, upper_bound=1.0, value=0.5)
+    discipline = DtypeRecordingDiscipline()
+    scenario = MDOScenario(
+        [discipline],
+        design_space,
+        formulation_settings=DisciplinaryOpt_Settings(),
+    )
+    scenario.add_objective("y")
+    scenario.set_algorithm(CustomDOE_Settings(samples=array([[0.0, 1.0], [1.0, 0.5]])))
+    adapter = MDOScenarioAdapter(scenario, input_names, ["y"])
+
+    adapter.linearize({"z": array([1.0])}, compute_all_jacobians=True)
+
+    assert adapter.jac["y"].keys() == {"z"}
+    assert_allclose(adapter.jac["y"]["z"], array([[35.0]]), rtol=1e-12)
+    assert all(dtype == float64 for dtype in discipline.young_modulus_dtypes)

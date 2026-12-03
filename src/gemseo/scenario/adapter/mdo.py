@@ -41,6 +41,8 @@ from gemseo.optimization.lagrange_multipliers import LagrangeMultipliers
 from gemseo.optimization.post_optimal_analysis import PostOptimalAnalysis
 from gemseo.optimization.problem import OptimizationProblem
 from gemseo.scenario.adapter.evaluation import EvaluationScenarioAdapter
+from gemseo.space._catalog_input import cast_property_values
+from gemseo.space._catalog_input import get_catalog_input_values
 from gemseo.util.name_generator import NameGenerator
 from gemseo.util.string import pretty_repr
 
@@ -341,6 +343,18 @@ class MDOScenarioAdapter(EvaluationScenarioAdapter):
             for name, mult in multipliers[lagrange.inequality].items()
         })
 
+    def _get_differentiated_io(
+        self,
+        compute_all_jacobians: bool = False,
+    ) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        input_names, output_names = super()._get_differentiated_io(
+            compute_all_jacobians
+        )
+        # The labels of the catalog variables are not differentiable.
+        return tuple(
+            name for name in input_names if name not in self._catalog_input_names
+        ), output_names
+
     def _compute_jacobian(
         self,
         input_names: Iterable[str] = (),
@@ -407,7 +421,12 @@ class MDOScenarioAdapter(EvaluationScenarioAdapter):
             raise ValueError(msg)
 
         # Initialize the Jacobian
-        diff_inputs = [name for name in input_names if name not in bound_inputs]
+        # N.B. the labels of the catalog variables are not differentiable
+        diff_inputs = [
+            name
+            for name in input_names
+            if name not in bound_inputs and name not in self._catalog_input_names
+        ]
         # N.B. there may be only bound inputs
         self._init_jacobian(
             diff_inputs, output_names, init_type=Discipline.InitJacobianType.EMPTY
@@ -497,8 +516,31 @@ class MDOScenarioAdapter(EvaluationScenarioAdapter):
         # Update the local data with the optimal design parameters
         # [The adapted scenario is assumed to have been run beforehand.]
         post_opt_data = self.io.get_merged_data()
-        post_opt_data.update(opt_problem.design_space.get_current_value(as_dict=True))
-        parallel_linearization.execute([post_opt_data] * len(unique_disciplines))
+        design_space = opt_problem.design_space
+        post_opt_data.update(design_space.get_current_value(as_dict=True))
+        # The disciplines read the properties of the optimal alternatives
+        # of the catalog variables.
+        catalog_values = get_catalog_input_values(
+            design_space,
+            {
+                name
+                for discipline in unique_disciplines
+                for name in discipline.io.input_grammar
+            },
+        )
+        input_data = []
+        for discipline in unique_disciplines:
+            input_grammar = discipline.io.input_grammar
+            input_data.append({
+                **post_opt_data,
+                **{
+                    name: cast_property_values(name, value, input_grammar)
+                    for name, value in catalog_values.items()
+                    if name in input_grammar
+                },
+            })
+
+        parallel_linearization.execute(input_data)
 
         # Store the Jacobians
         jacobians = {}

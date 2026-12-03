@@ -6,3 +6,9 @@
       For further information visit https://errors.pydantic.dev/X.Y/v/value_error
   '''
 # ---
+# name: test_catalog_variables_feeding_the_same_property[system-and-sub-scenario]
+  "The input 'density' is both a property of the catalog variable 'spar' and an output of the discipline 'MDOScenario_adapter': rename the property or the output."
+# ---
+# name: test_catalog_variables_feeding_the_same_property[two-sub-scenarios]
+  "The property 'density' is output by several sub-scenarios, through the catalog variables 'skin' and 'spar': rename the property in all the catalogs but one."
+# ---

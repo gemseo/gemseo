@@ -16,24 +16,29 @@
 
 from __future__ import annotations
 
-import dataclasses
 from typing import TYPE_CHECKING
 
 import pytest
 from numpy import allclose
 from numpy import array
+from numpy import float64
 from numpy.testing import assert_allclose
+from numpy.testing import assert_array_equal
 from pandas import DataFrame
 
 from gemseo.core.discipline import Discipline
+from gemseo.discipline import AnalyticDiscipline
 from gemseo.doe import CustomDOE_Settings
-from gemseo.doe.custom_doe.custom_doe import CustomDOE
 from gemseo.scenario import EvaluationScenario
 from gemseo.scenario.adapter.evaluation import EvaluationScenarioAdapter
+from gemseo.space import Catalog
 from gemseo.space import DesignSpace
 from gemseo.util.testing.helper import assert_exception
+from tests.space.catalog._material_catalog import material_catalog
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from gemseo.util.typing import StrKeyMapping
 
 
@@ -163,21 +168,13 @@ class DisciplineWithMaterial(Discipline):
         ),
     ],
 )
-def test_set_x0_and_bounds_with_a_categorical_variable(
-    method, domain, monkeypatch
-) -> None:
+@pytest.mark.usefixtures("custom_doe_handling_catalog_variables")
+def test_set_x0_and_bounds_with_a_categorical_variable(method, domain) -> None:
     """Check that the adapter handles a categorical design variable.
 
     A catalog variable is a categorical variable;
     the DOE is made to handle it, as no GEMSEO driver does yet.
     """
-    monkeypatch.setitem(
-        CustomDOE.ALGORITHM_INFOS,
-        "CustomDOE",
-        dataclasses.replace(
-            CustomDOE.ALGORITHM_INFOS["CustomDOE"], handle_catalog_variables=True
-        ),
-    )
     design_space = DesignSpace()
     getattr(design_space, method)("material", domain)
     design_space.add_real_variable("x", lower_bound=0.0, upper_bound=1.0, value=0.5)
@@ -216,3 +213,96 @@ def test_categorical_design_variable_as_output() -> None:
     adapter.execute()
 
     assert adapter.io.output_data["material"] == "aluminium"
+
+
+def _create_catalog_adapter(
+    young_moduli: Sequence[float] = (200.0, 70.0, 110.0),
+) -> EvaluationScenarioAdapter:
+    """Create an adapter with a catalog variable as input.
+
+    Args:
+        young_moduli: The Young moduli of the alternatives of the catalog.
+
+    Returns:
+        The adapter.
+    """
+    catalog = Catalog(
+        properties={
+            "young_modulus": young_moduli,
+            "density": material_catalog.properties["density"],
+        },
+        labels=material_catalog.labels,
+    )
+    design_space = DesignSpace()
+    design_space.add_catalog_variable("material", catalog, value=0)
+    design_space.add_real_variable("x", lower_bound=0.0, upper_bound=1.0, value=0.5)
+    scenario = EvaluationScenario(
+        [AnalyticDiscipline({"y": "density*x"})], design_space
+    )
+    scenario.add_observable("y")
+    scenario.set_algorithm(CustomDOE_Settings(samples=array([[1.0, 0.5]])))
+    return EvaluationScenarioAdapter(
+        scenario,
+        ("x", "material"),
+        ["y", "material", "density", "young_modulus"],
+        set_x0_before_exec=True,
+    )
+
+
+def test_catalog_variable_input_grammar() -> None:
+    """Check the input grammar of an adapter with a catalog variable as input."""
+    adapter = _create_catalog_adapter()
+
+    input_grammar = adapter.io.input_grammar
+    assert set(input_grammar) == {"x", "material"}
+    assert input_grammar["material"] is str
+    default_label = input_grammar.defaults["material"]
+    assert isinstance(default_label, str)
+    assert default_label == "steel"
+
+
+@pytest.mark.parametrize(
+    "young_moduli",
+    [
+        pytest.param((200.0, 70.0, 110.0), id="float"),
+        pytest.param((200, 70, 110), id="integer"),
+    ],
+)
+@pytest.mark.usefixtures("custom_doe_handling_catalog_variables")
+def test_catalog_variable_execution(young_moduli) -> None:
+    """Check a catalog variable feeding the disciplines through its properties."""
+    adapter = _create_catalog_adapter(young_moduli)
+
+    output_data = adapter.execute()
+
+    assert output_data["material"] == "aluminium"
+    assert_allclose(output_data["y"], array([1.35]), rtol=1e-12)
+    assert_array_equal(output_data["density"], array([2.7]))
+    assert_array_equal(output_data["young_modulus"], array([70.0]))
+    assert output_data["young_modulus"].dtype == float64
+
+
+def test_property_of_several_catalog_variables_as_output(snapshot) -> None:
+    """Check the error when an output is a property of several catalog variables."""
+    design_space = DesignSpace()
+    design_space.add_catalog_variable(
+        "skin",
+        Catalog(
+            properties={"density": (7.8, 2.7), "young_modulus": (200.0, 70.0)},
+            labels=("steel", "aluminium"),
+        ),
+    )
+    design_space.add_catalog_variable(
+        "spar",
+        Catalog(
+            properties={"density": (1.5, 1.8), "cost": (3.0, 5.0)},
+            labels=("carbon", "glass"),
+        ),
+    )
+    scenario = EvaluationScenario(
+        [AnalyticDiscipline({"y": "young_modulus+cost"})], design_space
+    )
+    scenario.add_observable("y")
+
+    with assert_exception(ValueError, snapshot):
+        EvaluationScenarioAdapter(scenario, (), ["y", "density"])
