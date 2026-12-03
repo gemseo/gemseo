@@ -34,6 +34,10 @@ from numpy import clip
 from gemseo.core._process_flow.base_process_flow import BaseProcessFlow
 from gemseo.core.discipline import Discipline
 from gemseo.core.discipline.process_discipline import ProcessDiscipline
+from gemseo.space._catalog_input import cast_property_values
+from gemseo.space._catalog_input import get_catalog_input_values
+from gemseo.space._catalog_input import get_catalog_variables
+from gemseo.space._catalog_input import get_feeding_variable_names
 from gemseo.space.variable.base_categorical import BaseCategoricalVariable
 from gemseo.space.variable.numeric import BaseNumericVariable
 from gemseo.util.discipline import update_default_input_values
@@ -155,6 +159,21 @@ class EvaluationScenarioAdapter(ProcessDiscipline):
         ])
     )
 
+    _catalog_input_names: tuple[str, ...]
+    """The names of the inputs that are catalog variables.
+
+    Their values are labels,
+    so they are not differentiable.
+    """
+
+    _property_output_names: tuple[str, ...]
+    """The names of the outputs that are properties of catalog variables.
+
+    These numerical properties are neither design variables
+    nor outputs of the top-level disciplines.
+    Their values are those of the current alternatives.
+    """
+
     _reset_x0_before_exec: bool
     """Whether to reset the current value of the design space before execution.
 
@@ -200,9 +219,13 @@ class EvaluationScenarioAdapter(ProcessDiscipline):
             input_names: The names of the inputs of the top-level disciplines
                 to overload before executing the scenario.
                 These are the adapter's input variables.
+                A catalog variable feeding these disciplines
+                through its properties can also be an input; its value is a label.
             output_names: The names of the outputs of the top-level disciplines
                 to get after executing the scenario.
                 These are the adapter's output variables.
+                The design variables and the numerical properties
+                of the catalog variables can also be outputs.
             reset_x0_before_exec: Whether to reset the current value
                 of the design space of the scenario before executing it,
                 to the value it had when the problem of the scenario was created.
@@ -312,13 +335,20 @@ class EvaluationScenarioAdapter(ProcessDiscipline):
     def _update_grammars(self) -> None:
         """Update the input and output grammars.
 
+        A catalog variable can be an input when it feeds the top-level disciplines
+        through its numerical properties; its input value is a label.
+        A numerical property of a catalog variable can be an output.
+
         Raises:
-            ValueError: Either if a specified input is missing from the input grammar
-                or if a specified output is missing from the output grammar.
+            ValueError: Either if a specified input is missing from the input grammar,
+                if a specified output is missing from the output grammar
+                or if a specified output is a property of several catalog variables.
         """
         formulation = self.scenario.formulation
+        design_space = formulation.problem.design_space
         input_grammar = self.io.input_grammar
         output_grammar = self.io.output_grammar
+        top_level_output_names = set()
         for discipline in formulation.get_top_level_disciplines():
             input_grammar.update(
                 discipline.io.input_grammar, allow_namespace_nesting=True
@@ -326,6 +356,7 @@ class EvaluationScenarioAdapter(ProcessDiscipline):
             output_grammar.update(
                 discipline.io.output_grammar, allow_namespace_nesting=True
             )
+            top_level_output_names.update(discipline.io.output_grammar)
             # The output may also be the optimum value of the design
             # variables, so the output grammar may contain inputs
             # of the disciplines. All grammars are filtered just after
@@ -334,6 +365,27 @@ class EvaluationScenarioAdapter(ProcessDiscipline):
                 discipline.io.input_grammar, allow_namespace_nesting=True
             )
             input_grammar.defaults.update(discipline.io.input_grammar.defaults)
+
+        catalog_input_names = self._catalog_input_names = get_feeding_variable_names(
+            {
+                name: design_space.variables[name]
+                for name in self._input_names
+                if name not in input_grammar and name in design_space
+            },
+            input_grammar,
+        )
+        if catalog_input_names:
+            catalog_grammar = input_grammar.__class__("catalogs")
+            catalog_grammar.update_from_types(dict.fromkeys(catalog_input_names, str))
+            input_grammar.update(catalog_grammar)
+            reference_value = design_space.reference_value
+            input_grammar.defaults.update({
+                name: input_grammar.data_converter.convert_array_to_value(
+                    name, reference_value[name]
+                )
+                for name in catalog_input_names
+                if name in reference_value
+            })
 
         try:
             input_grammar.restrict_to(self._input_names)
@@ -364,12 +416,44 @@ class EvaluationScenarioAdapter(ProcessDiscipline):
             })
             input_grammar.update(bounds_grammar)
 
-        # If a design variable is not an input of the top-level disciplines:
+        property_to_variable_names: dict[str, list[str]] = {}
+        for variable_name, variable in get_catalog_variables(
+            design_space.variables
+        ).items():
+            for property_name in variable.catalog.numerical_property_names:
+                property_to_variable_names.setdefault(property_name, []).append(
+                    variable_name
+                )
+
+        property_output_names = tuple(
+            name
+            for name in self._output_names
+            if name in property_to_variable_names
+            and name not in design_space
+            and name not in top_level_output_names
+        )
+        conflicts = [
+            f"the output '{name}' is a property of the catalog variables "
+            f"{pretty_repr(property_to_variable_names[name], sort=False)}"
+            for name in property_output_names
+            if len(property_to_variable_names[name]) > 1
+        ]
+        if conflicts:
+            msg = (
+                "An output must be a property of a single catalog variable; "
+                f"{'; '.join(conflicts)}."
+            )
+            raise ValueError(msg)
+
+        self._property_output_names = property_output_names
+        # If a design variable or a catalog property
+        # is not an input of the top-level disciplines:
         missing_outputs = set(self._output_names).difference(output_grammar)
         if missing_outputs:
-            missing_design_variables = set(missing_outputs).intersection(
-                formulation.problem.design_space
-            )
+            missing_design_variables = set(missing_outputs).intersection({
+                *design_space,
+                *self._property_output_names,
+            })
             if missing_design_variables:
                 dv_grammar = output_grammar.__class__("dvs")
                 dv_grammar.update_from_names(missing_design_variables)
@@ -531,7 +615,8 @@ class EvaluationScenarioAdapter(ProcessDiscipline):
 
         This method overwrites the adapter outputs with the top-level discipline outputs
         and the current design values,
-        using the labels of the categorical variables.
+        using the labels of the categorical variables
+        and the properties of the current alternatives of the catalog variables.
         """
         data = self.io.output_data
         formulation = self.scenario.formulation
@@ -547,6 +632,17 @@ class EvaluationScenarioAdapter(ProcessDiscipline):
                 current_value[name] = data_converter.convert_array_to_value(
                     name, variable.decode(value)
                 )
+
+        if self._property_output_names:
+            output_grammar = self.io.output_grammar
+            current_value.update({
+                name: data_converter.convert_array_to_value(
+                    name, cast_property_values(name, value, output_grammar)
+                )
+                for name, value in get_catalog_input_values(
+                    design_space, self._property_output_names
+                ).items()
+            })
 
         for output_name in self._output_names:
             for discipline in top_level_disciplines:

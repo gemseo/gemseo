@@ -79,6 +79,7 @@ from .bilevel_test_helper import create_sobieski_sub_scenarios
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from collections.abc import Sequence
 
 
 @pytest.fixture(params=["BiLevel", "BiLevelBCD"])
@@ -1180,15 +1181,19 @@ def test_bilevel_on_a_random_space(to_random_space):
     assert isfinite(dataset.get_view(variable_names="y_4").to_numpy()).all()
 
 
-@pytest.mark.parametrize(
-    ("in_sub_scenario", "expected"),
-    [
-        pytest.param(False, ["material", "z"], id="system"),
-        pytest.param(True, ["z"], id="sub-scenario"),
-    ],
-)
-def test_catalog_variable(in_sub_scenario, expected) -> None:
-    """Check the system input space with a catalog variable feeding the disciplines."""
+def _create_bilevel_with_catalog_variable(
+    in_sub_scenario: bool, samples: Sequence[Sequence[float]]
+) -> tuple[BiLevel, MDOScenario, MDOScenario]:
+    """Create a BiLevel formulation with a catalog variable feeding the disciplines.
+
+    Args:
+        in_sub_scenario: Whether the catalog variable is a variable
+            of the first sub-scenario instead of the system level.
+        samples: The samples of the DOE of the first sub-scenario.
+
+    Returns:
+        The formulation and its two sub-scenarios.
+    """
     design_space_1 = DesignSpace()
     design_space_1.add_real_variable("x_1", value=0.5)
     if in_sub_scenario:
@@ -1200,6 +1205,7 @@ def test_catalog_variable(in_sub_scenario, expected) -> None:
         formulation_settings=DisciplinaryOpt_Settings(),
     )
     scenario_1.add_objective("y_1")
+    scenario_1.set_algorithm(CustomDOE_Settings(samples=array(samples)))
     design_space_2 = DesignSpace()
     design_space_2.add_real_variable("x_2", value=0.5)
     scenario_2 = MDOScenario(
@@ -1208,9 +1214,106 @@ def test_catalog_variable(in_sub_scenario, expected) -> None:
         formulation_settings=DisciplinaryOpt_Settings(),
     )
     scenario_2.add_objective("y_2")
+    scenario_2.set_algorithm(CustomDOE_Settings(samples=array([[0.5]])))
     design_space = DesignSpace()
     design_space.add_catalog_variable("material", material_catalog, value=0)
     design_space.add_real_variable("z", value=0.5)
     formulation = BiLevel(OptimizationProblem(design_space), [scenario_1, scenario_2])
+    return formulation, scenario_1, scenario_2
 
-    assert list(formulation.input_space.variables) == expected
+
+@pytest.mark.parametrize(
+    ("in_sub_scenario", "variable_names", "output_names"),
+    [
+        pytest.param(
+            False,
+            ["material", "z"],
+            [{"x_1", "y_1"}, {"x_2"}],
+            id="system",
+        ),
+        pytest.param(
+            True,
+            ["z"],
+            [{"density", "material", "x_1", "y_1", "young_modulus"}, {"x_2"}],
+            id="sub-scenario",
+        ),
+    ],
+)
+def test_catalog_variable_grammars(
+    in_sub_scenario, variable_names, output_names
+) -> None:
+    """Check the input space and the adapters of BiLevel with a catalog variable."""
+    formulation, _, _ = _create_bilevel_with_catalog_variable(in_sub_scenario, [[0.5]])
+
+    assert list(formulation.input_space.variables) == variable_names
+    adapters = formulation.scenario_adapters
+    assert [set(adapter.io.input_grammar) for adapter in adapters] == [
+        {"young_modulus", "z"},
+        {"density", "y_1"},
+    ]
+    assert [set(adapter.io.output_grammar) for adapter in adapters] == output_names
+
+
+@pytest.mark.parametrize(
+    ("in_sub_scenario", "samples", "outputs"),
+    [
+        pytest.param(False, [[0.5]], (100.5, 104.4), id="system"),
+        pytest.param(True, [[0.5, 0.0], [0.2, 1.0]], (14.5, 15.85), id="sub-scenario"),
+    ],
+)
+@pytest.mark.usefixtures("custom_doe_handling_catalog_variables")
+def test_catalog_variable_execution(in_sub_scenario, samples, outputs) -> None:
+    """Check the execution of BiLevel with a catalog variable feeding the disciplines.
+
+    The sub-scenarios and the MDA2 read the same properties.
+    """
+    formulation, scenario_1, scenario_2 = _create_bilevel_with_catalog_variable(
+        in_sub_scenario, samples
+    )
+
+    output_data = formulation.chain.execute()
+
+    assert (
+        scenario_1.optimization_result.f_opt,
+        scenario_2.optimization_result.f_opt,
+    ) == pytest.approx(outputs)
+    assert (output_data["y_1"][0], output_data["y_2"][0]) == pytest.approx(outputs)
+
+
+@pytest.mark.parametrize(
+    "in_sub_scenario",
+    [
+        pytest.param(False, id="system-and-sub-scenario"),
+        pytest.param(True, id="two-sub-scenarios"),
+    ],
+)
+def test_catalog_variables_feeding_the_same_property(in_sub_scenario, snapshot) -> None:
+    """Check the error when two catalog variables feed a property."""
+    design_space_1 = DesignSpace()
+    design_space_1.add_real_variable("x_1", value=0.5)
+    design_space_1.add_catalog_variable("skin", material_catalog, value=0)
+    scenario_1 = MDOScenario(
+        [AnalyticDiscipline({"y_1": "density*x_1+z"})],
+        design_space_1,
+        formulation_settings=DisciplinaryOpt_Settings(),
+    )
+    scenario_1.add_objective("y_1")
+    scenarios = [scenario_1]
+    design_space = DesignSpace()
+    design_space.add_real_variable("z", value=0.5)
+    if in_sub_scenario:
+        design_space_2 = DesignSpace()
+        design_space_2.add_real_variable("x_2", value=0.5)
+        design_space_2.add_catalog_variable("spar", material_catalog, value=0)
+        scenario_2 = MDOScenario(
+            [AnalyticDiscipline({"y_2": "y_1+density*x_2"})],
+            design_space_2,
+            formulation_settings=DisciplinaryOpt_Settings(),
+        )
+        scenario_2.add_objective("y_2")
+        scenarios.append(scenario_2)
+    else:
+        design_space.add_catalog_variable("spar", material_catalog, value=0)
+
+    with assert_exception(ValueError, snapshot):
+        BiLevel(OptimizationProblem(design_space), scenarios)
