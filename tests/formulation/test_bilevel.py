@@ -1263,7 +1263,6 @@ def test_catalog_variable_grammars(
         pytest.param(True, [[0.5, 0.0], [0.2, 1.0]], (14.5, 15.85), id="sub-scenario"),
     ],
 )
-@pytest.mark.usefixtures("custom_doe_handling_catalog_variables")
 def test_catalog_variable_execution(in_sub_scenario, samples, outputs) -> None:
     """Check the execution of BiLevel with a catalog variable feeding the disciplines.
 

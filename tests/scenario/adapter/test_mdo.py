@@ -1053,7 +1053,6 @@ class DtypeRecordingDiscipline(AnalyticDiscipline):
         pytest.param(["z", "material"], id="with-label"),
     ],
 )
-@pytest.mark.usefixtures("custom_doe_handling_catalog_variables")
 def test_compute_jacobian_with_catalog_variable(catalog, input_names) -> None:
     """Check the post-optimal Jacobian with a catalog variable feeding a discipline."""
     design_space = DesignSpace()

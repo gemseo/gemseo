@@ -16,7 +16,6 @@
 
 from __future__ import annotations
 
-import dataclasses
 import filecmp
 import operator
 from pathlib import Path
@@ -162,17 +161,3 @@ def sellar_with_2d_array() -> Generator[None, Any, None]:
         set_data_converters({}, {}, {})
     else:
         yield
-
-
-@pytest.fixture
-def custom_doe_handling_catalog_variables(monkeypatch) -> None:
-    """Make the CustomDOE handle the catalog variables, as no GEMSEO driver does yet."""
-    from gemseo.doe.custom_doe.custom_doe import CustomDOE
-
-    monkeypatch.setitem(
-        CustomDOE.ALGORITHM_INFOS,
-        "CustomDOE",
-        dataclasses.replace(
-            CustomDOE.ALGORITHM_INFOS["CustomDOE"], handle_catalog_variables=True
-        ),
-    )

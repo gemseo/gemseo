@@ -60,7 +60,6 @@ Markers: `doc_examples`, `integration`, `post`, `slow`, `skip_under_windows`. Th
 `tests/conftest.py` re-exports the shared fixtures from
 `gemseo.util.testing.pytest_conftest` and adds this repository's own:
 `sellar_disciplines` (a built Sellar problem), `two_virtual_disciplines`,
-`custom_doe_handling_catalog_variables` (lets `CustomDOE` sample catalog variables),
 `sellar_with_2d_array`.
 
 ## Architecture

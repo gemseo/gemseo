@@ -24,6 +24,7 @@ from numpy import array
 from numpy.testing import assert_allclose
 from numpy.testing import assert_equal
 
+from gemseo.doe import CustomDOE_Settings
 from gemseo.enum import ApproximationMode
 from gemseo.enum import ConstraintType
 from gemseo.formulation import DisciplinaryOpt_Settings
@@ -33,6 +34,7 @@ from gemseo.problem.optimization._welded_beam.data import catalog
 from gemseo.problem.optimization._welded_beam.data import get_properties
 from gemseo.problem.optimization._welded_beam.design_space import create_design_space
 from gemseo.problem.optimization._welded_beam.discipline import WeldedBeam
+from gemseo.scenario import EvaluationScenario
 from gemseo.scenario import MDOScenario
 from gemseo.util.derivative.check.discipline import DisciplineJacobianChecker
 from gemseo.util.testing.helper import assert_exception
@@ -190,6 +192,49 @@ def test_pickle(welding):
         dict(unpickled_discipline.io.output_data), dict(discipline.io.output_data)
     )
     assert_equal(unpickled_discipline.jac, discipline.jac)
+
+
+def test_doe_on_the_catalog_variable():
+    """Check that a DOE explores the materials of the full design space.
+
+    The discipline is fed with the properties of the material of each sample
+    and the database holds the labels of the materials.
+    """
+    labels = catalog.labels
+    dimensions = (
+        (0.5, 5.0, 10.0, 0.5),
+        (0.3125, 9.0, 3.0, 1.1875),
+        (0.25, 4.4, 8.25, 0.25),
+    )
+    samples = array([
+        [position, *dimensions[position % len(dimensions)]]
+        for position in range(len(labels))
+    ])
+    scenario = EvaluationScenario(
+        [WeldedBeam()],
+        create_design_space(),
+        formulation_settings=DisciplinaryOpt_Settings(),
+    )
+    output_names = ("cost", *constraint_names)
+    for name in output_names:
+        scenario.add_observable(name)
+
+    scenario.execute(CustomDOE_Settings(samples=samples))
+
+    dataset = scenario.to_dataset()
+    materials = dataset.get_view(variable_names="material").to_numpy().ravel()
+    assert materials.tolist() == list(labels)
+    discipline = WeldedBeam()
+    for position, label in enumerate(labels):
+        expected = discipline.execute(
+            create_input_data(*dimensions[position % len(dimensions)], label)
+        )
+        for name in output_names:
+            assert_allclose(
+                dataset.get_view(variable_names=name).to_numpy()[position],
+                expected[name],
+                rtol=1e-6,
+            )
 
 
 def create_scenario(discipline: WeldedBeam, design_space: DesignSpace) -> MDOScenario:

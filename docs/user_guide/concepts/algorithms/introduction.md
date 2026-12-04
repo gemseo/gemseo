@@ -86,7 +86,7 @@ which has no current value.
     - DOE algorithms
     ([DOEAlgorithmDescription][gemseo.doe.core.base_doe_library.DOEAlgorithmDescription]):
     minimum dimension of the input space;
-    integer, discrete and categorical variables are accepted by default;
+    integer, discrete, catalog and categorical variables are accepted by default;
     - linear solvers
     ([LinearSolverDescription][gemseo.linear.core.base_linear_solver_library.LinearSolverDescription]):
     whether the left-hand side matrix must be symmetric

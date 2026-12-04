@@ -5,20 +5,14 @@
   Use an algorithm handling them, e.g. a DOE algorithm.
   '''
 # ---
+# name: test_check_catalog_variables_unhandled_by_a_doe
+  '''
+  Algorithm MC is not adapted to the problem, it does not handle catalog variables.
+  Use an algorithm handling them.
+  '''
+# ---
 # name: test_check_variable_handling_before_a_problem_error
   'The algorithm SLSQP is not adapted to the problem because the variable space is empty.'
-# ---
-# name: test_compute_doe_with_catalog_variable[False]
-  '''
-  Algorithm PYDOE_LHS is not adapted to the problem, it does not handle catalog variables.
-  Use an algorithm handling them; no GEMSEO driver does yet.
-  '''
-# ---
-# name: test_compute_doe_with_catalog_variable[True]
-  '''
-  Algorithm PYDOE_LHS is not adapted to the problem, it does not handle catalog variables.
-  Use an algorithm handling them; no GEMSEO driver does yet.
-  '''
 # ---
 # name: test_empty_design_space[check]
   'The algorithm algo_name is not adapted to the problem because the variable space is empty.'
@@ -26,28 +20,16 @@
 # name: test_empty_design_space[execute]
   'The algorithm SLSQP is not adapted to the problem because the variable space is empty.'
 # ---
-# name: test_execute_with_catalog_variable[doe]
-  '''
-  Algorithm MC is not adapted to the problem, it does not handle catalog variables.
-  Use an algorithm handling them; no GEMSEO driver does yet.
-  '''
-# ---
 # name: test_execute_with_catalog_variable[optimizer]
   '''
   Algorithm SLSQP is not adapted to the problem, it does not handle catalog variables.
-  Use an algorithm handling them; no GEMSEO driver does yet.
-  '''
-# ---
-# name: test_execute_with_catalog_variable[relaxed_doe]
-  '''
-  Algorithm MC is not adapted to the problem, it does not handle catalog variables.
-  Use an algorithm handling them; no GEMSEO driver does yet.
+  Use an algorithm handling them, e.g. a DOE algorithm.
   '''
 # ---
 # name: test_execute_with_catalog_variable[relaxed_optimizer]
   '''
   Algorithm SLSQP is not adapted to the problem, it does not handle catalog variables.
-  Use an algorithm handling them; no GEMSEO driver does yet.
+  Use an algorithm handling them, e.g. a DOE algorithm.
   '''
 # ---
 # name: test_get_result_without_result_class

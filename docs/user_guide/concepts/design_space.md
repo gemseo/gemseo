@@ -250,8 +250,7 @@ so this call does not count it.
     and no option relaxes it,
     as its labels have no order.
     The DOE algorithms sample it
-    ([read more][concept-samplers-doe]),
-    but not a catalog variable.
+    ([read more][concept-samplers-doe]).
 
 !!! note
     When a design space is saved to a file,
@@ -298,8 +297,11 @@ but are not part of the catalog:
 
 A variable `material` built from this catalog
 takes the labels `"aluminium"`, `"steel"` and `"titanium"`.
-A discipline receives the label,
-while the current value, the design vector and the database
+A discipline with an input named `material` receives the label,
+and a discipline with an input named after a numerical property,
+e.g. `density`,
+receives the value of this property for the chosen alternative.
+The current value, the design vector and the database
 store the position of the alternative,
 from $0$ to the number of alternatives minus one.
 [add_catalog_variable()][gemseo.space.design.DesignSpace.add_catalog_variable],
@@ -398,14 +400,17 @@ Only the properties of integers and floats are weighted,
 except those holding non-finite values, e.g. missing values.
 
 !!! warning
-    A catalog variable is **not yet solvable**:
-    every optimizer and every DOE algorithm rejects a problem including such a variable,
+    A [DOE algorithm](https://gemseo.org/more_on/catalogs/doe/)
+    handles a catalog variable:
+    it samples the positions of the alternatives.
+    An optimizer does not yet:
+    it rejects a problem including such a variable,
     and unlike a discrete variable,
     no setting relaxes it to a float variable.
-    A driver handles catalog variables
-    only when it declares it (`handle_catalog_variables`),
-    which no GEMSEO driver does yet,
-    and which a plugin driver does not by default.
+    A driver declares that it handles catalog variables with `handle_catalog_variables`,
+    which is `True` by default for a DOE algorithm and `False` otherwise.
+    A formulation raises an error for an ambiguous setup,
+    e.g. a property that is also a variable of the design space.
 
 !!! note
     A design space holding a catalog variable

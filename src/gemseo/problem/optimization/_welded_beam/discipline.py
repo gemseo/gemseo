@@ -125,8 +125,10 @@ class WeldedBeam(Discipline):
     `gemseo.problem.optimization._welded_beam.data.catalog`.
     Its default inputs are the initial point of the design space,
     with the properties of the initial material
-    instead of the catalog variable `material`,
-    which needs a driver encoding the catalog variables.
+    instead of the catalog variable `material`.
+    A DOE algorithm exploring `material` replaces them
+    with the properties of the sampled material;
+    an optimization algorithm does not handle `material` yet.
 
     The Jacobian is analytic.
     With four-sided welding,

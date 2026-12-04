@@ -176,13 +176,8 @@ class DisciplineWithMaterial(Discipline):
         ),
     ],
 )
-@pytest.mark.usefixtures("custom_doe_handling_catalog_variables")
 def test_set_x0_and_bounds_with_a_categorical_variable(method, domain) -> None:
-    """Check that the adapter handles a categorical design variable.
-
-    A catalog variable is a categorical variable;
-    the DOE is made to handle it, as no GEMSEO driver does yet.
-    """
+    """Check that the adapter handles a categorical design variable."""
     design_space = DesignSpace()
     getattr(design_space, method)("material", domain)
     design_space.add_real_variable("x", lower_bound=0.0, upper_bound=1.0, value=0.5)
@@ -276,7 +271,6 @@ def test_catalog_variable_input_grammar() -> None:
         pytest.param((200, 70, 110), id="integer"),
     ],
 )
-@pytest.mark.usefixtures("custom_doe_handling_catalog_variables")
 def test_catalog_variable_execution(young_moduli) -> None:
     """Check a catalog variable feeding the disciplines through its properties."""
     adapter = _create_catalog_adapter(young_moduli)
