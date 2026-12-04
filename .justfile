@@ -46,10 +46,19 @@ coverage-diff compare-branch *args:
 test-min-deps *args:
     uv run --python {{ min-python }} --isolated --no-dev --group test --extra all --resolution lowest-direct --with "numpy>=1.24,<2" --with "scipy>=1.15,<1.16" pytest {{ args }}
 
-# Install the git hooks
+# By default, the git hooks launch prek from the path of the virtualenv
+# where they were installed;
+# the git worktrees share the hooks,
+# so this path breaks when its worktree is removed.
+# They launch it with a command instead:
+# it runs the prek of uv.lock in the current worktree,
+# --isolated uses a separate environment rather than syncing the project virtualenv,
+# which git would otherwise recreate with the Python of .python-version,
+# since it does not load the UV_PYTHON of .env.
+[doc('Install the git hooks')]
 [group('qa')]
 install-hooks:
-    uv run --only-group check prek install
+    uv run --only-group check prek install --hook-command "uv run --isolated --only-group check prek"
 
 # Run the code formatting and checking
 [group('qa')]

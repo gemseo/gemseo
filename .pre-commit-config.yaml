@@ -4,10 +4,17 @@ default_install_hook_types: [pre-commit, commit-msg]
 # Without this, a hook runs at every installed stage,
 # the file hooks would run again when checking the commit message.
 default_stages: [pre-commit]
-# For the builtin repository and this very key.
-minimum_prek_version: "0.5.1"
+# For the builtin repository, this very key and stage_fixed.
+minimum_prek_version: "0.6.0"
 
 exclude: ^tests/.*\.tikz$
+
+# The formatters set stage_fixed:
+# the git hook adds their fixes of the staged files to the commit,
+# instead of failing and asking to stage them and commit again;
+# a fix that conflicts with unstaged changes is reverted and the commit fails.
+# ruff-check does not set it:
+# its fixes can change the meaning of the code and shall be reviewed.
 
 repos:
   # The hooks bundled with prek: nothing to clone, no environment to create.
@@ -15,8 +22,10 @@ repos:
     hooks:
       - id: trailing-whitespace
         exclude: \.ambr$
+        stage_fixed: true
       - id: end-of-file-fixer
         exclude: LICENSES/headers
+        stage_fixed: true
       - id: check-yaml
         exclude: ^mkdocs(-fast)?\.yml$
       # The !!python/name tag of mkdocs cannot be loaded,
@@ -36,15 +45,11 @@ repos:
       - id: check-merge-conflict
       - id: detect-private-key
       - id: fix-byte-order-marker
-
-  # The builtin implementation of pretty-format-json renders the floats
-  # differently (1e-06 becomes 1e-6) and would rewrite the JSON test data.
-  - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v6.0.0
-    hooks:
+        stage_fixed: true
       - id: pretty-format-json
         args: [--autofix, --no-sort-keys]
         exclude: \.ipynb$
+        stage_fixed: true
 
   - repo: https://github.com/astral-sh/uv-pre-commit
     rev: "0.13.12"
@@ -62,6 +67,7 @@ repos:
         args: [--exit-non-zero-on-fix]
       - id: ruff-format
         types_or: [python, pyi, jupyter]
+        stage_fixed: true
 
   - repo: https://github.com/commitizen-tools/commitizen
     rev: v4.20.1
@@ -75,6 +81,7 @@ repos:
       - id: rumdl-fmt
         # The changelog template is Jinja, rendered into Markdown by towncrier.
         exclude: ^(\.gitlab|changelog/template\.md$)
+        stage_fixed: true
 
   - repo: https://github.com/Lucas-C/pre-commit-hooks
     rev: v1.5.6
@@ -86,12 +93,14 @@ repos:
         args:
           - --license-filepath
           - LICENSES/headers/LGPL-3.0.txt
+        stage_fixed: true
       - id: insert-license
         name: insert BSD license
         files: ^docs/(examples|tutorials).*\.py$
         args:
           - --license-filepath
           - LICENSES/headers/BSD-0-Clause.txt
+        stage_fixed: true
       - id: insert-license
         name: insert CC BY-SA license for md files
         files: \.md$
@@ -106,6 +115,7 @@ repos:
           # offsetting the license header shall be done manually.
           - --detect-license-in-X-top-lines
           - "20"
+        stage_fixed: true
 
   # No ruff rule enforces the lower snake case of the constants,
   # pep8-naming asks for the opposite.
