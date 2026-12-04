@@ -52,7 +52,7 @@ repos:
         stage_fixed: true
 
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: "0.13.12"
+    rev: "0.13.13"
     hooks:
       - id: uv-lock
 

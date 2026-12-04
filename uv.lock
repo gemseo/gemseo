@@ -1051,11 +1051,11 @@ wheels = [
 
 [[package]]
 name = "idna"
-version = "3.20"
+version = "3.21"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/f5/08/8eea9d4b8302028f3abb2c0813953f7aec26d33b7a8960ed760e65ff29fa/idna-3.20.tar.gz", hash = "sha256:a7db850025b95ded1eae8a46181a1a6c56c92c96f0e2b005d9ff8dc0210cab44", size = 216463, upload-time = "2026-09-17T14:11:04.752Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/7b/f2/49de8a3ad60ecb57466235a74f9446cf644604ae187b9d8bde736ba95a62/idna-3.21.tar.gz", hash = "sha256:13c8b14853c5c336eaab526f3390817e9c8fcd8fa175abdd1a7480a5c94f99cb", size = 225738, upload-time = "2026-12-04T01:41:56.416Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/58/a2/bb081bab032533a855d44de1d56f8e8426114ff1ba5d1f07a438a0a654f8/idna-3.20-py3-none-any.whl", hash = "sha256:ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c", size = 69583, upload-time = "2026-09-17T14:11:03.168Z" },
+    { url = "https://files.pythonhosted.org/packages/1a/b2/3b613e8a32f9de30d202ae40031f4946248eb716797a3ecb4fc9d9610ef5/idna-3.21-py3-none-any.whl", hash = "sha256:387ab0bbea1ee7a196ea5b24eb007bad0242cc3127fe96713939942bc9e720d7", size = 69750, upload-time = "2026-12-04T01:41:55.252Z" },
 ]
 
 [[package]]
@@ -2942,11 +2942,11 @@ wheels = [
 
 [[package]]
 name = "types-tqdm"
-version = "4.70.0.20261201"
+version = "4.70.0.20261204"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/2b/01/1b942d4f8e95c831ca1dea0e85399fa91724ba77a0466a860e6c061b65c4/types_tqdm-4.70.0.20261201.tar.gz", hash = "sha256:bba4b918f969aa67943876a9c9af9c0fb24c4b61ddf1da515f82d84bcdf6fe74", size = 19814, upload-time = "2026-12-01T18:12:28.008Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a4/4a/2fd88799155eddb2540353c7a33f681728dc509ef0a8b9d53330f97cda7a/types_tqdm-4.70.0.20261204.tar.gz", hash = "sha256:47a361193c5bfa04c1963e3432d3d0a61fe986f41945f79a509da0ce096b4b8e", size = 19836, upload-time = "2026-12-04T02:37:45.746Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e6/5e/c72c21a60a0fdbc8bdb1ef908d283b95bff3895878771140f57a6e5fe93a/types_tqdm-4.70.0.20261201-py3-none-any.whl", hash = "sha256:1dc7b174a6cf3ef672ce836c53adf5cf03e3de722c95ee7399d37f718ae9fe2f", size = 25504, upload-time = "2026-12-01T18:12:27.013Z" },
+    { url = "https://files.pythonhosted.org/packages/11/f4/83ff5da7d7cf32f98a0848d27b6c63dc85aa506106eabdb144cfcfe87419/types_tqdm-4.70.0.20261204-py3-none-any.whl", hash = "sha256:fff519ad3719e74259d63f41236b80505fa12c8dc28f2f0bcf70b5a30f55197e", size = 25503, upload-time = "2026-12-04T02:37:44.85Z" },
 ]
 
 [[package]]
