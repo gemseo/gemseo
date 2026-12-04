@@ -49,12 +49,12 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from typing import Self
 
+    import h5py
     from numpy import ndarray
     from prettytable import PrettyTable
 
     from gemseo.space.variable.base import BaseVariable
     from gemseo.util.typing import IntegerArray
-    from gemseo.util.typing import StrPath
 
 _VariablesT = TypeVar("_VariablesT", bound="Variables[Any]")
 """The type of the registry of the variables of the space."""
@@ -312,19 +312,15 @@ class BaseVariableSpace(
         so the base implementation does nothing.
         """
 
-    def _to_hdf(self, file_path: StrPath, append: bool, hdf_node_path: str) -> None:
-        """Export the space to an HDF file.
+    def _to_hdf_group(self, group: h5py.Group) -> None:
+        """Export the space to an open HDF group.
 
         Args:
-            file_path: The path to the file to export the space.
-            append: If `False`, existing node data is replaced by the current space.
-                If `True`, the space is exported alongside the rest of the file.
-            hdf_node_path: The path of the HDF node in which the space should be
-                exported. If empty, the root node is considered.
+            group: The open HDF group in which the space should be exported.
 
         Raises:
             NotImplementedError: As the base implementation cannot write the space
-                to an HDF file.
+                to an HDF group.
         """
         msg = f"A {self.__class__.__name__} cannot be written to an HDF file."
         raise NotImplementedError(msg)

@@ -366,6 +366,16 @@ def test_partial_execution_from_backup(
     assert len(other_doe_scenario.formulation.problem.database) == expected
 
 
+def test_backup_logs_once(tmp_wd, doe_scenario, caplog) -> None:
+    """Check that the backup is logged once rather than at each function call."""
+    caplog.set_level("INFO")
+    doe_scenario.set_backup_settings("backup.h5")
+    doe_scenario.execute(CustomDOE_Settings(samples=array([[0.1], [0.2], [0.3]])))
+    messages = [record.getMessage() for record in caplog.records]
+    assert messages.count("Backing up the evaluations to the file backup.h5.") == 1
+    assert not [m for m in messages if "Exporting the evaluation problem" in m]
+
+
 def test_scenario_without_initial_design_value() -> None:
     """Check that a MDOScenario can work without initial design value."""
     design_space = DesignSpace()

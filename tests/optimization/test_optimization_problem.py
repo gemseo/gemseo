@@ -2535,11 +2535,12 @@ def test_projected_optimum_does_not_overwrite_x_opt(tmp_wd) -> None:
 def test_to_from_hdf_log(pow2_problem, caplog, tmp_wd, hdf_node_path, expected):
     """Check log when using to_hdf and from_hdf."""
     file_path = "problem.hdf5"
+    caplog.set_level("DEBUG", logger="gemseo.core.problem.evaluation")
     pow2_problem.to_hdf(file_path, hdf_node_path=hdf_node_path)
     pow2_problem.from_hdf(file_path, hdf_node_path=hdf_node_path)
     assert caplog.record_tuples[0] == (
         "gemseo.core.problem.evaluation",
-        20,
+        10,
         "Exporting the evaluation problem to the file problem.hdf5" + expected,
     )
     assert caplog.record_tuples[1] == (

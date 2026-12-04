@@ -64,6 +64,7 @@ from gemseo.util._compatibility.numpy import numpy_greater_than_2
 from gemseo.util.constant import read_only_empty_dict
 from gemseo.util.ggobi_export import save_data_arrays_to_xml
 from gemseo.util.hashable_ndarray import HashableNdarray
+from gemseo.util.hdf5 import open_hdf5_node
 from gemseo.util.string import convert_strings_to_iterable
 from gemseo.util.string import pretty_repr
 from gemseo.util.string import repr_variable
@@ -71,6 +72,9 @@ from gemseo.util.string import repr_variable
 if TYPE_CHECKING:
     from collections.abc import Iterable
     from collections.abc import Iterator
+    from collections.abc import Sequence
+
+    import h5py
 
     from gemseo.dataset.optimization_metadata import OptimizationMetadata
     from gemseo.space.base import BaseVariableSpace
@@ -520,6 +524,43 @@ class Database(Mapping):
 
         raise KeyError(x_vect)
 
+    def _get_indices(self, input_values: Sequence[HashableNdarray]) -> list[int]:
+        """Return the indices of input values in the database.
+
+        The keys of the database are scanned once, from the last one,
+        and the scan stops as soon as all the input values are found,
+        so the cost is proportional to the number of entries
+        between the last one and the earliest input value,
+        e.g. the number of input values when they are the latest entries.
+
+        Args:
+            input_values: The input values.
+
+        Returns:
+            The indices of the input values in the database,
+            in the order of the input values.
+
+        Raises:
+            KeyError: If an input value is not in the database;
+                the message mentions the first missing one.
+        """
+        missing = set(input_values)
+        value_to_index = {}
+        last_index = len(self.__data) - 1
+        for offset, key in enumerate(reversed(self.__data)):
+            if key in missing:
+                value_to_index[key] = last_index - offset
+                missing.remove(key)
+                if not missing:
+                    break
+
+        if missing:
+            value = next(value for value in input_values if value in missing)
+            msg = f"The input value {value.wrapped_array} is not in the database."
+            raise KeyError(msg)
+
+        return [value_to_index[input_value] for input_value in input_values]
+
     def get_x_vect(self, iteration: int) -> ndarray:
         """Return the input value at a specified iteration.
 
@@ -917,9 +958,40 @@ class Database(Mapping):
                 the database should be exported.
                 If empty, the root node is considered.
         """
-        self.__hdf_database.to_file(
-            self, file_path, append, hdf_node_path=hdf_node_path
-        )
+        self._check_is_hdf_exportable(file_path, append, hdf_node_path)
+        with open_hdf5_node(file_path, append, hdf_node_path) as group:
+            self._to_hdf_group(group, append)
+
+    def _check_is_hdf_exportable(
+        self, file_path: StrPath, append: bool, hdf_node_path: str
+    ) -> None:
+        """Check that the database can be exported to an HDF file node.
+
+        The file is left untouched if the check fails,
+        provided that this method is called before opening the file.
+
+        Args:
+            file_path: The path of the HDF file.
+            append: Whether the data will be appended to the file.
+            hdf_node_path: The path of the HDF node
+                in which the database will be exported.
+                If empty, the root node is considered.
+
+        Raises:
+            ValueError: If a catalog of the input space cannot be exported
+                or differs from the stored one,
+                see `HDFDatabase.check_is_exportable()`.
+        """
+        self.__hdf_database.check_is_exportable(self, file_path, append, hdf_node_path)
+
+    def _to_hdf_group(self, group: h5py.Group, append: bool) -> None:
+        """Export the optimization database to an open HDF group.
+
+        Args:
+            group: The open HDF group in which the database should be exported.
+            append: Whether to append the data to the group.
+        """
+        self.__hdf_database.to_group(self, group, append)
 
     @classmethod
     def from_hdf(

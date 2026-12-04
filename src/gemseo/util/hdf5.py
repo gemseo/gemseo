@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from collections.abc import Mapping
+from contextlib import contextmanager
 from functools import reduce
 from typing import TYPE_CHECKING
 from typing import Any
@@ -31,9 +32,12 @@ from numpy import number
 from numpy import object_
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
+
     from h5py import Group
 
     from gemseo.util.typing import ComplexArray
+    from gemseo.util.typing import StrPath
 
 
 def store_h5data(
@@ -171,3 +175,27 @@ def get_hdf5_group(
             msg = f"In HDF5 file {h5py_data.file}: no such group {err.args[0]}."
             raise KeyError(msg) from None
     return h5py_data
+
+
+@contextmanager
+def open_hdf5_node(
+    file_path: StrPath, append: bool = False, hdf_node_path: str = ""
+) -> Generator[h5py.Group, None, None]:
+    """Open an HDF5 file and yield one of its nodes.
+
+    The file is closed when leaving the context.
+
+    Args:
+        file_path: The path to the HDF5 file.
+        append: If `False`, the file is truncated.
+            Otherwise, the file is opened in append mode
+            and is created if it does not exist.
+        hdf_node_path: The path of the node to yield.
+            The node is created if it does not exist.
+            If empty, the root node is yielded.
+
+    Yields:
+        The node.
+    """
+    with h5py.File(file_path, "a" if append else "w") as h5file:
+        yield h5file.require_group(hdf_node_path) if hdf_node_path else h5file

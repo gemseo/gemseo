@@ -708,50 +708,47 @@ class OptimizationProblem(EvaluationProblem[DesignSpace]):
 
         return mls
 
-    def to_hdf(  # noqa: D102
-        self,
-        file_path: StrPath,
-        append: bool = False,
-        hdf_node_path: str = "",
-    ) -> None:
-        super().to_hdf(file_path, append=append, hdf_node_path=hdf_node_path)
-        with h5py.File(file_path, mode="a") as h5file:
-            if hdf_node_path:
-                h5file = h5file.require_group(hdf_node_path)
+    def _to_hdf_group(self, group: h5py.Group, append: bool) -> None:
+        """Export the optimization problem to an open HDF group.
 
-            if not append or self._opt_descr_group not in h5file:
-                opt_group = h5file.require_group(self._opt_descr_group)
-                for attr_name in self._optim_description:
-                    if attr_name == "ineq_tolerance":
-                        attr = self.tolerances.inequality
-                    elif attr_name == "eq_tolerance":
-                        attr = self.tolerances.equality
-                    elif attr_name == "fd_step":
-                        attr = self.differentiation_step
-                    else:
-                        attr = getattr(self, attr_name)
+        Args:
+            group: The open HDF group in which the problem should be exported.
+            append: Whether to append the data to the group if not empty.
+                Otherwise,
+                overwrite data.
+        """
+        super()._to_hdf_group(group, append)
+        if append and self._opt_descr_group in group:
+            return
 
-                    store_h5data(opt_group, attr, attr_name)
+        opt_group = group.require_group(self._opt_descr_group)
+        for attr_name in self._optim_description:
+            if attr_name == "ineq_tolerance":
+                attr = self.tolerances.inequality
+            elif attr_name == "eq_tolerance":
+                attr = self.tolerances.equality
+            else:
+                attr = getattr(self, attr_name)
 
-                store_attr_h5data(
-                    self._objective, h5file.require_group(self._objective_group)
-                )
+            store_h5data(opt_group, attr, attr_name)
 
-                for functions, group in zip(
-                    [self.__constraints, self.observables],
-                    [self._constraints_group, self._observables_group],
-                    strict=False,
-                ):
-                    if functions:
-                        function_group = h5file.require_group(group)
-                        for function in functions:
-                            store_attr_h5data(
-                                function, function_group.require_group(function.name)
-                            )
+        store_attr_h5data(self._objective, group.require_group(self._objective_group))
 
-                if self.solution is not None:
-                    sol_group = h5file.require_group(self._solution_group)
-                    store_attr_h5data(self.solution, sol_group)
+        for functions, group_name in zip(
+            [self.__constraints, self.observables],
+            [self._constraints_group, self._observables_group],
+            strict=True,
+        ):
+            if functions:
+                function_group = group.require_group(group_name)
+                for function in functions:
+                    store_attr_h5data(
+                        function, function_group.require_group(function.name)
+                    )
+
+        if self.solution is not None:
+            sol_group = group.require_group(self._solution_group)
+            store_attr_h5data(self.solution, sol_group)
 
     @classmethod
     def from_hdf(

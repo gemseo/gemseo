@@ -26,6 +26,7 @@ import pickle
 from copy import deepcopy
 from pathlib import Path
 
+import h5py
 import pytest
 from numpy import array
 from numpy import inf
@@ -374,12 +375,15 @@ def test_add_default_variable_of_a_random_space() -> None:
     assert not space
 
 
-def test_to_hdf_of_a_random_space(snapshot) -> None:
-    """Check that a random space cannot be written to an HDF file."""
+def test_to_hdf_group_of_a_random_space(tmp_wd, snapshot) -> None:
+    """Check that a random space cannot be written to an HDF group."""
     space = RandomSpace()
 
-    with assert_exception(NotImplementedError, snapshot):
-        space._to_hdf("ds.h5", append=False, hdf_node_path="")
+    with (
+        h5py.File("ds.h5", "w") as h5file,
+        assert_exception(NotImplementedError, snapshot),
+    ):
+        space._to_hdf_group(h5file)
 
 
 def test_add_default_variable_of_a_design_space() -> None:
@@ -391,15 +395,16 @@ def test_add_default_variable_of_a_design_space() -> None:
     assert space.variables["x"].size == 2
 
 
-def test_to_hdf_of_a_design_space(tmp_wd) -> None:
-    """Check that a design space can be written to an HDF file."""
+def test_to_hdf_group_of_a_design_space(tmp_wd) -> None:
+    """Check that a design space can be written to an open HDF group."""
     space = DesignSpace()
     space.add_real_variable("x", size=2)
     file_path = Path("ds.h5")
 
-    space._to_hdf(file_path, append=False, hdf_node_path="")
+    with h5py.File(file_path, "w") as h5file:
+        space._to_hdf_group(h5file.require_group("node"))
 
-    read_space = DesignSpace.from_file(file_path)
+    read_space = DesignSpace.from_file(file_path, hdf_node_path="node")
     assert tuple(read_space.variables) == ("x",)
     assert read_space.variables["x"].size == 2
 
