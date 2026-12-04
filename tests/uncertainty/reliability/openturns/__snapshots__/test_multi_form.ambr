@@ -1,0 +1,16 @@
+# serializer version: 1
+# name: test_create_multi_form_result_no_design_point
+  "The probability of the event 'e' cannot be computed with OT_MultiFORM because no design point was found; use a sampling algorithm instead."
+# ---
+# name: test_execute_error[no_design_point]
+  "The probability of the event 'e' cannot be computed with OT_MultiFORM because no design point was found; use a sampling algorithm instead."
+# ---
+# name: test_execute_error[origin_in_event-OTCobyla]
+  "The probability of the event 'e' cannot be computed with OT_MultiFORM because the origin of the standard space lies in the event domain; use OT_MultiFORM on the complementary event and take one minus its probability, or a sampling algorithm."
+# ---
+# name: test_execute_error[origin_in_event-OTNLopt]
+  "The probability of the event 'e' cannot be computed with OT_MultiFORM because the origin of the standard space lies in the event domain; use OT_MultiFORM on the complementary event and take one minus its probability, or a sampling algorithm."
+# ---
+# name: test_execute_error[origin_in_event-default]
+  "The probability of the event 'e' cannot be computed with OT_MultiFORM because the origin of the standard space lies in the event domain; use OT_MultiFORM on the complementary event and take one minus its probability, or a sampling algorithm."
+# ---

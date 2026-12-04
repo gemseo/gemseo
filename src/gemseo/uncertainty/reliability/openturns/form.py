@@ -44,6 +44,7 @@ if TYPE_CHECKING:
 
     from openturns import Analytical
     from openturns import FORMResult as OTFORMResult
+    from openturns import MultiFORMResult as OTMultiFORMResult
 
     from gemseo.uncertainty.reliability.problem import ReliabilityProblem
 
@@ -94,20 +95,9 @@ class OT_FORM(BaseOTReliabilityAlgorithm):  # noqa: N801
 
         result = algo.getResult()
         if self._use_multiform_result:
-            return MultiFORMResult(
-                name=event_name,
-                probability=self._extract_probability(result, settings),
-                raw_result=result,
-                reliability_index=result.getGeneralisedReliabilityIndex(),
-                form_results=tuple(
-                    self.__create_form_result(
-                        event_name, problem, form_result, settings
-                    )
-                    for form_result in result.getFORMResultCollection()
-                ),
-            )
+            return self._create_multi_form_result(event_name, problem, result, settings)
 
-        return self.__create_form_result(event_name, problem, result, settings)
+        return self._create_form_result(event_name, problem, result, settings)
 
     def _run_ot_algo(self, algo: Analytical, event_name: str) -> None:
         """Run the OpenTURNS algorithm.
@@ -118,7 +108,36 @@ class OT_FORM(BaseOTReliabilityAlgorithm):  # noqa: N801
         """
         algo.run()
 
-    def __create_form_result(
+    def _create_multi_form_result(
+        self,
+        event_name: str,
+        problem: ReliabilityProblem,
+        result: OTMultiFORMResult,
+        settings: OT_FORM_Settings,
+    ) -> MultiFORMResult:
+        """Create a MultiFORMResult from an OpenTURNS MultiFORMResult.
+
+        Args:
+            event_name: The name of the event.
+            problem: The reliability problem.
+            result: The OpenTURNS MultiFORMResult.
+            settings: The settings of the reliability algorithm.
+
+        Returns:
+            The MultiFORMResult.
+        """
+        return MultiFORMResult(
+            name=event_name,
+            probability=self._extract_probability(result, settings),
+            raw_result=result,
+            reliability_index=result.getGeneralisedReliabilityIndex(),
+            form_results=tuple(
+                self._create_form_result(event_name, problem, form_result, settings)
+                for form_result in result.getFORMResultCollection()
+            ),
+        )
+
+    def _create_form_result(
         self,
         event_name: str,
         problem: ReliabilityProblem,
@@ -174,7 +193,9 @@ class OT_FORM(BaseOTReliabilityAlgorithm):  # noqa: N801
         """
 
     @staticmethod
-    def _extract_probability(result: OTFORMResult, settings: OT_FORM_Settings) -> float:
+    def _extract_probability(
+        result: OTFORMResult | OTMultiFORMResult, settings: OT_FORM_Settings
+    ) -> float:
         """Get the probability from an OpenTURNS result.
 
         Args:
