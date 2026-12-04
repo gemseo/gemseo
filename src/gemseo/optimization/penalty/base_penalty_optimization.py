@@ -26,11 +26,14 @@ from typing import ClassVar
 from typing import TypeVar
 
 from numpy import allclose
+from numpy import arange
 from numpy import array_equal
 from numpy import atleast_1d
 from numpy import atleast_2d
 from numpy import real
+from numpy import result_type
 from numpy import size
+from numpy import zeros
 from scipy.sparse import issparse
 
 from gemseo.core.algorithm.base_driver_library import BaseDriverLibrary
@@ -41,7 +44,9 @@ from gemseo.core.problem.database import Database
 from gemseo.core.problem.evaluation import EvaluationProblem
 from gemseo.core.problem.termination_criterion import DesvarIsNan
 from gemseo.core.problem.termination_criterion import FunctionIsNan
+from gemseo.core.problem.termination_criterion import MaxTimeReached
 from gemseo.core.problem.termination_criterion import TerminationCriterion
+from gemseo.enum._variable_type import VariableType
 from gemseo.optimization.core.base_optimization_library import BaseOptimizationLibrary
 from gemseo.optimization.penalty.settings.base_penalty_optimization import (
     BasePenaltyOptimizationSettings,
@@ -55,6 +60,7 @@ from gemseo.util.derivative.approximation_mode import ApproximationMode
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from collections.abc import Container
     from collections.abc import Mapping
     from collections.abc import Sequence
 
@@ -67,7 +73,9 @@ if TYPE_CHECKING:
     from gemseo.space.design import DesignSpace
     from gemseo.space.encoding.base import BaseSpaceEncoding
     from gemseo.space.transformation.base import BaseSpaceTransformation
+    from gemseo.util.typing import IntegerArray
     from gemseo.util.typing import NumberArray
+    from gemseo.util.typing import RealArray
 
 logger = logging.getLogger(__name__)
 
@@ -144,6 +152,58 @@ class _DecodedFunction(ArrayFunction):
         )
 
 
+class _Insertion:
+    """The map inserting the values of some components into a point.
+
+    It is defined at the module level,
+    so that the functions composed with it can be sent to other processes.
+    """
+
+    __indices: IntegerArray
+    """The indices of the components in the point."""
+
+    __jacobian: RealArray
+    """The Jacobian of the map, constant."""
+
+    __point: NumberArray
+    """The point."""
+
+    def __init__(self, point: NumberArray, indices: IntegerArray) -> None:
+        """
+        Args:
+            point: The point.
+            indices: The indices of the components in the point.
+        """  # noqa: D205, D212
+        self.__indices = indices
+        self.__point = point
+        self.__jacobian = zeros((point.size, indices.size))
+        self.__jacobian[indices, arange(indices.size)] = 1.0
+
+    def compute_output(self, value: NumberArray) -> NumberArray:
+        """Insert the values of the components into the point.
+
+        Args:
+            value: The values of the components.
+
+        Returns:
+            The point with these values, complex when they are.
+        """
+        point = self.__point.astype(result_type(self.__point, value))
+        point[self.__indices] = value
+        return point
+
+    def compute_jacobian(self, value: NumberArray) -> RealArray:
+        """Compute the Jacobian of the map.
+
+        Args:
+            value: The values of the components.
+
+        Returns:
+            The Jacobian.
+        """
+        return self.__jacobian
+
+
 class BasePenaltyOptimization(BaseOptimizationLibrary[T]):
     r"""The base class of the penalty optimization drivers.
 
@@ -163,8 +223,10 @@ class BasePenaltyOptimization(BaseOptimizationLibrary[T]):
     The derived class creates the penalties and their strategies
     in `_create_penalties()`,
     so that the user declares no penalty,
-    and may make the driver iterate on an encoded space
-    in `_create_encoding()`.
+    may make the driver iterate on an encoded space
+    in `_create_encoding()`,
+    and may change the projection onto the domain the user declared
+    in `_project_onto_declared_domain()`.
     With an encoding,
     the database of the problem holds no Jacobian,
     and `xtol_abs`, `xtol_rel` and the perturbations of an approximated Jacobian
@@ -186,13 +248,16 @@ class BasePenaltyOptimization(BaseOptimizationLibrary[T]):
         N -- no --> D[Record the outer iterate projected onto the declared domain]
         D --> E{"Converged, unchanged, max_iter or max_time?"}
         E -- no --> F[Update the coefficients] --> C
-        E -- yes --> H[Return the best feasible point of the database]
+        E -- yes --> R{"reoptimize_continuous_variables?"}
+        R -- yes --> G[Re-optimize the real variables, the others fixed] --> H
+        R -- no --> H[Return the best feasible point of the database]
     ```
 
     The outer iterate is unchanged
     when each of its components changes within `xtol_abs` and `xtol_rel`,
     from the second sub-problem on,
-    and `max_time` is checked between two sub-problems.
+    and `max_time` is checked between two sub-problems
+    and before the re-optimization of the real variables.
 
     The functions are evaluated through a database of the driver,
     shared by all the sub-problems,
@@ -219,8 +284,25 @@ class BasePenaltyOptimization(BaseOptimizationLibrary[T]):
     so that the disciplines hold the data of these points,
     e.g. for a BiLevel formulation or a scenario adapter.
     A warning is logged when a penalty is greater than the tolerance of its strategy
-    at the last outer iterate;
+    at the last outer iterate of the continuation;
     a strategy without tolerance is not expected to converge.
+    When the run stops because the outer iterate no longer changes,
+    the warning suggests that the coefficients may be too small
+    or increase too slowly.
+
+    A penalty may leave the real variables optimal
+    for relaxed values of the other variables,
+    so that the projection of the last outer iterate breaks a constraint.
+    With `reoptimize_continuous_variables`,
+    the sub-driver then solves a last sub-problem, without penalty,
+    with respect to the real variables only,
+    the other ones being fixed at this projection,
+    and its solution is recorded as an outer iterate,
+    unless `max_time` is reached,
+    in which case a warning says that this sub-problem is skipped.
+    With an approximated Jacobian,
+    the functions of this sub-problem are differentiated
+    with respect to the real variables only.
     """
 
     _iterates_on_working_problem: ClassVar[bool] = True
@@ -346,8 +428,26 @@ class BasePenaltyOptimization(BaseOptimizationLibrary[T]):
             and both the decoding and `decode` must give `x` back at `encode(x)`.
             The penalties must then not be functions of the problem,
             since they take a value of the encoded space.
+            When `reoptimize_continuous_variables` is `True`,
+            only the real variables that the encoded space holds under their names
+            are re-optimized.
         """
         return None
+
+    def _project_onto_declared_domain(self, x: NumberArray) -> NumberArray:
+        """Project a relaxed value onto the domain the user declared.
+
+        By default,
+        an integer variable is rounded
+        and a discrete variable is set at its nearest choice.
+
+        Args:
+            x: The relaxed value, in the coordinates the user declared.
+
+        Returns:
+            The projection.
+        """
+        return self._transformation.project(x)
 
     def _pre_run(self, problem: OptimizationProblem) -> None:
         # The database of the problem receives points of the declared domain only,
@@ -356,7 +456,7 @@ class BasePenaltyOptimization(BaseOptimizationLibrary[T]):
         input_space = problem.input_space
         input_space.initialize_missing_current_values()
         input_space.set_current_value(
-            self._transformation.project(input_space.get_current_value())
+            self._project_onto_declared_domain(input_space.get_current_value())
         )
         super()._pre_run(problem)
 
@@ -632,10 +732,12 @@ class BasePenaltyOptimization(BaseOptimizationLibrary[T]):
             and in the coordinates of the space the driver iterates on.
         """
         if self.__encoding is None:
-            x_projected = self._transformation.project(x)
+            x_projected = self._project_onto_declared_domain(x)
             return x_projected, x_projected
 
-        x_projected = self._transformation.project(real(self.__encoding.decode(x)))
+        x_projected = self._project_onto_declared_domain(
+            real(self.__encoding.decode(x))
+        )
         return x_projected, self.__encode(x_projected)
 
     def _run(self, problem: OptimizationProblem) -> tuple[str, Any]:
@@ -680,6 +782,14 @@ class BasePenaltyOptimization(BaseOptimizationLibrary[T]):
         # and the last projected outer iterate, the starting point at first.
         last_recorded_point = last_projected_point = x_0
         misses_a_tolerance = False
+        # Whether the continuation stopped because the outer iterate no longer changes.
+        is_outer_iterate_unchanged = False
+        # The last outer iterate and its projection
+        # in the coordinates of the space the driver iterates on,
+        # from which the real variables can be re-optimized,
+        # `None` when the run stops on a NaN, without solution
+        # or on a termination criterion.
+        reoptimization_start = None
         for iteration in range(1, settings.max_iter + 1):
             sub_problem = self.__create_sub_problem(
                 problem, driver_problem, functions, coefficients, x
@@ -705,7 +815,7 @@ class BasePenaltyOptimization(BaseOptimizationLibrary[T]):
                     sub_result.message, sub_problem.database, driver_problem.database
                 )
                 self._problem.evaluation_counter.enabled = False
-                last_recorded_point = None
+                last_recorded_point = reoptimization_start = None
                 break
 
             if sub_result.x_opt is None:
@@ -713,7 +823,7 @@ class BasePenaltyOptimization(BaseOptimizationLibrary[T]):
                     f"The sub-driver found no solution of the sub-problem {iteration}."
                 )
                 self._problem.evaluation_counter.enabled = False
-                last_recorded_point = None
+                last_recorded_point = reoptimization_start = None
                 break
 
             # With the complex step, the design space is complex.
@@ -736,7 +846,10 @@ class BasePenaltyOptimization(BaseOptimizationLibrary[T]):
                 # as at a point of a sub-problem.
                 message = nan_message
                 self._problem.evaluation_counter.enabled = False
+                reoptimization_start = None
                 break
+
+            reoptimization_start = (x_new, x_projected_driver)
 
             penalty_values = {name: values[name] for name in penalty_names}
             convergences = [
@@ -761,6 +874,7 @@ class BasePenaltyOptimization(BaseOptimizationLibrary[T]):
                 x_new, x, rtol=settings.xtol_rel, atol=settings.xtol_abs
             ):
                 message = "The outer iterate no longer changes."
+                is_outer_iterate_unchanged = True
                 break
 
             if iteration < settings.max_iter:
@@ -785,6 +899,7 @@ class BasePenaltyOptimization(BaseOptimizationLibrary[T]):
                     # so the counter is disabled,
                     # as when a criterion stops another driver.
                     self._problem.evaluation_counter.enabled = False
+                    reoptimization_start = None
                     break
                 new_coefficients = {}
                 for strategy in strategies:
@@ -801,6 +916,44 @@ class BasePenaltyOptimization(BaseOptimizationLibrary[T]):
                 coefficients = new_coefficients
 
             x = x_new
+
+        real_names = self.__get_real_variable_names(driver_problem)
+        if (
+            settings.reoptimize_continuous_variables
+            and reoptimization_start is not None
+            and real_names
+            and not array_equal(*reoptimization_start)
+        ):
+            if self.__is_max_time_reached():
+                # The time ran out during the last sub-problem of the continuation,
+                # so the run stops without the re-optimization,
+                # with the message of the continuation,
+                # which no criterion stopped.
+                logger.warning(
+                    "%s does not re-optimize the real variables "
+                    "since the maximum time of %s seconds is reached.",
+                    self._algo_name,
+                    settings.max_time,
+                )
+            else:
+                x_projected, nan_message = self.__reoptimize_continuous_variables(
+                    problem,
+                    driver_problem,
+                    functions,
+                    reoptimization_start[1],
+                    real_names,
+                )
+                if x_projected is None:
+                    # The disciplines hold the data of the last point
+                    # the sub-driver tried.
+                    last_recorded_point = None
+                else:
+                    last_recorded_point = last_projected_point = x_projected
+
+                if nan_message:
+                    message = nan_message
+                    self._problem.evaluation_counter.enabled = False
+                    last_recorded_point = None
 
         # The solution is the best feasible point of the database of the problem,
         # as for the other drivers,
@@ -824,16 +977,264 @@ class BasePenaltyOptimization(BaseOptimizationLibrary[T]):
         # A strategy without tolerance is not expected to converge,
         # e.g. a run solving `max_iter` sub-problems on purpose.
         if misses_a_tolerance:
-            logger.warning(
-                "The penalty strategies have not converged: "
-                "a penalty is greater than the tolerance of its strategy "
-                "at the last outer iterate."
-            )
+            # The last outer iterate of the continuation is not the re-optimized one,
+            # whose penalties are zero.
+            if is_outer_iterate_unchanged:
+                # The coefficients may be too small or increase too slowly
+                # for a sub-problem to move the outer iterate.
+                logger.warning(
+                    "The penalty strategies have not converged: "
+                    "a penalty is greater than the tolerance of its strategy "
+                    "at the last outer iterate of the continuation, "
+                    "which no longer changes; "
+                    "the coefficients of the penalties may be too small "
+                    "or increase too slowly."
+                )
+            else:
+                logger.warning(
+                    "The penalty strategies have not converged: "
+                    "a penalty is greater than the tolerance of its strategy "
+                    "at the last outer iterate of the continuation."
+                )
 
         return message, None
 
+    def __get_real_variable_names(self, driver_problem: EvaluationProblem) -> list[str]:
+        """Return the names of the real variables to be re-optimized.
+
+        Args:
+            driver_problem: The problem of the driver.
+
+        Returns:
+            The names of the variables
+            whose type is real in the space the user declared
+            and that the space the driver iterates on holds,
+            which an encoding may not carry over.
+        """
+        input_space = driver_problem.input_space
+        return [
+            name
+            for name, variable in self._original_problem.design_space.variables.items()
+            if variable.type == VariableType.REAL and name in input_space
+        ]
+
+    def __is_max_time_reached(self) -> bool:
+        """Check whether the criterion on `max_time` holds.
+
+        It is checked after the continuation,
+        whose last outer iterate is not counted yet,
+        so that the criterion on `max_iter`,
+        checked after each counted outer iterate,
+        does not hold.
+
+        Returns:
+            Whether the time ran out.
+        """
+        try:
+            self._check_stopping_criteria()
+        except MaxTimeReached:
+            return True
+
+        return False
+
+    def __reoptimize_continuous_variables(
+        self,
+        problem: OptimizationProblem,
+        driver_problem: EvaluationProblem,
+        functions: Mapping[str, ArrayFunction],
+        x: NumberArray,
+        names: Sequence[str],
+    ) -> tuple[NumberArray | None, str]:
+        """Re-optimize the real variables with the other variables fixed.
+
+        The sub-driver solves the problem without penalty
+        with respect to the variables
+        whose type is real in the space the user declared,
+        the other components being fixed at their values at the starting point.
+        The functions are composed with the affine map
+        inserting the real variables into this point.
+        The solution is recorded as an outer iterate.
+
+        Args:
+            problem: The problem to be solved.
+            driver_problem: The problem of the driver.
+            functions: The functions bound to the database of the driver.
+            x: The starting point,
+                a projected outer iterate
+                in the coordinates of the space the driver iterates on.
+            names: The names of the real variables to be re-optimized,
+                at least one.
+
+        Returns:
+            The projection of the solution onto the domain the user declared,
+            `None` when the sub-driver found no solution
+            or when a NaN stopped it,
+            and the message of the NaN criterion
+            when a NaN stopped the sub-driver or holds at the solution,
+            otherwise an empty string.
+        """
+        input_space = driver_problem.input_space
+        indices = input_space.get_variables_indexes(names)
+        design_space = input_space.filter(names, copy=True)
+        design_space.set_current_value(x[indices])
+        insertion_map = _Insertion(x, indices)
+        insertion = ArrayFunction(
+            insertion_map.compute_output,
+            name="insertion",
+            jac=insertion_map.compute_jacobian,
+        )
+        sub_problem = OptimizationProblem(design_space)
+        sub_problem.stop_if_nan = problem.stop_if_nan
+        sub_problem.objective = self.__create_reoptimization_function(
+            driver_problem,
+            functions[problem.objective.name],
+            insertion,
+            design_space,
+        )
+        for constraint in problem.constraints.get_originals():
+            function = functions[constraint.name]
+            function.f_type = constraint.f_type
+            sub_problem.add_constraint(
+                self.__create_reoptimization_function(
+                    driver_problem, function, insertion, design_space
+                )
+            )
+
+        from gemseo.optimization.factory import optimization_library_factory
+
+        sub_result = optimization_library_factory.execute(
+            sub_problem, self.__sub_algorithm_settings
+        )
+        self.__n_obj_calls += sub_problem.objective.n_calls
+        if isinstance(sub_result.message, str) and sub_result.message.startswith(
+            self._nan_message_prefixes
+        ):
+            # The run stops on this NaN, as during the continuation,
+            # whose last outer iterate is an iteration.
+            self.__finalize_last_outer_iterate()
+            return None, self.__name_nan(
+                sub_result.message,
+                sub_problem.database,
+                driver_problem.database,
+                insertion=insertion,
+            )
+
+        if sub_result.x_opt is None:
+            logger.warning(
+                "The sub-driver found no solution "
+                "of the re-optimization of the real variables."
+            )
+            return None, ""
+
+        x_projected, x_projected_driver = self.__project(
+            insertion.evaluate(real(sub_result.x_opt))
+        )
+        counter = self._problem.evaluation_counter
+        # The last outer iterate of the continuation is not counted yet,
+        # but finalized before the re-optimized one is recorded.
+        if counter.enabled and counter.current + 1 >= counter.maximum:
+            # The continuation used all the iterations,
+            # so the re-optimized outer iterate is counted as an iteration
+            # in addition to the `max_iter` ones of the continuation.
+            counter.maximum += 1
+            if self._progress_bar is not None:
+                # The progress bar has no public way to change its total.
+                self._progress_bar._tqdm_progress_bar.total += 1
+
+        # The last outer iterate of the continuation is an iteration,
+        # finalized before this new outer iterate is recorded.
+        self.__finalize_last_outer_iterate()
+        return x_projected, self.__record_outer_iterate(
+            problem, driver_problem, x_projected, x_projected_driver
+        )
+
+    def __finalize_last_outer_iterate(self) -> None:
+        """Finalize the last outer iterate of the continuation as an iteration.
+
+        Without database or when the evaluation counter is disabled,
+        no iteration is counted.
+        """
+        if self._settings.use_database and self._problem.evaluation_counter.enabled:
+            self._finalize_previous_iteration()
+
+    def __create_reoptimization_function(
+        self,
+        driver_problem: EvaluationProblem,
+        function: ArrayFunction,
+        insertion: ArrayFunction,
+        design_space: DesignSpace,
+    ) -> ArrayFunction:
+        """Create a function of the re-optimization of the real variables.
+
+        It is a function of the problem of the driver
+        composed with the map inserting the real variables
+        into a point of the space the driver iterates on,
+        so that its evaluations are recorded in the database of the driver.
+        When the Jacobians of the problem of the driver are approximated,
+        the Jacobian of the composition is approximated
+        with respect to the real variables only,
+        with the same method and step,
+        rather than as the product of a Jacobian approximated over the whole space
+        and the Jacobian of the insertion,
+        which would perturb the fixed variables too.
+        As for the problem of the driver,
+        its perturbations are not recorded,
+        and they are taken in the normalized space
+        when the sub-driver normalizes the design space.
+
+        Args:
+            driver_problem: The problem of the driver.
+            function: The function of the problem of the driver,
+                bound to its database.
+            insertion: The map inserting the real variables
+                into a point of the space the driver iterates on.
+            design_space: The space of the real variables.
+
+        Returns:
+            The function of the re-optimization.
+        """
+        composition = _DecodedFunction(function, insertion)
+        differentiation_method = driver_problem.differentiation_method
+        if differentiation_method not in set(ApproximationMode):
+            return composition
+
+        approximation = EvaluationFunction(
+            _DecodedFunction(function._wrapped_function, insertion),
+            store_jacobian=False,
+            design_space=design_space,
+            stop_if_nan=False,
+            owner=driver_problem,
+            differentiation_method=differentiation_method,
+            differentiation_method_options={
+                "step": driver_problem.differentiation_step,
+                "normalize": False,
+                "parallel": driver_problem.parallel_differentiation,
+                **driver_problem.parallel_differentiation_options,
+            },
+        )
+        if self._settings.sub_algorithm_settings.normalize_design_space:
+            approximation.set_perturbation_transformation(
+                SpaceNormalization(design_space)
+            )
+
+        return ArrayFunction(
+            composition.func,
+            name=composition.name,
+            f_type=composition.f_type,
+            jac=approximation.jac,
+            expr=composition.expr,
+            input_names=composition.input_names,
+            dim=composition.dim,
+            output_names=composition.output_names,
+            force_real=composition.force_real,
+        )
+
     def __name_nan(
-        self, message: str, sub_database: Database, driver_database: Database
+        self,
+        message: str,
+        sub_database: Database,
+        driver_database: Database,
+        insertion: ArrayFunction | None = None,
     ) -> str:
         """Name the function of the problem in the message of a NaN criterion.
 
@@ -851,6 +1252,11 @@ class BasePenaltyOptimization(BaseOptimizationLibrary[T]):
             message: The message of the sub-driver.
             sub_database: The database of the sub-problem.
             driver_database: The database of the driver.
+            insertion: The map from a point of the database of the sub-problem
+                to a point of the database of the driver,
+                e.g. inserting the real variables of a re-optimization
+                into a point of the space the driver iterates on,
+                if any.
 
         Returns:
             The message of the NaN criterion.
@@ -858,6 +1264,9 @@ class BasePenaltyOptimization(BaseOptimizationLibrary[T]):
         decoding = self.__decoding
         for input_value in sub_database:
             x = input_value.unwrap()
+            if insertion is not None:
+                x = insertion.evaluate(x)
+
             x_problem = x if decoding is None else atleast_1d(decoding.func(x))
             nan_message = self.__get_nan_message(
                 driver_database.get(x) or {}, x_problem
@@ -906,7 +1315,9 @@ class BasePenaltyOptimization(BaseOptimizationLibrary[T]):
 
     @staticmethod
     def __evaluate_original_functions(
-        problem: OptimizationProblem, x: NumberArray
+        problem: OptimizationProblem,
+        x: NumberArray,
+        names: Container[str] | None = None,
     ) -> None:
         """Evaluate the original objective and constraints of the problem at a point.
 
@@ -915,12 +1326,15 @@ class BasePenaltyOptimization(BaseOptimizationLibrary[T]):
         Args:
             problem: The problem to be solved.
             x: The point.
+            names: The names of the functions to be evaluated.
+                If `None`, evaluate all of them.
         """
         for function in (
             problem.objective.original,
             *problem.constraints.get_originals(),
         ):
-            function.evaluate(x)
+            if names is None or function.name in names:
+                function.evaluate(x)
 
     def __create_driver_problem(
         self, problem: OptimizationProblem
@@ -1263,15 +1677,21 @@ class BasePenaltyOptimization(BaseOptimizationLibrary[T]):
             self.__evaluate_original_functions(problem, x)
             return ""
 
-        names = driver_problem.observables.get_names()
         values = driver_problem.database.get(x_driver)
-        if values is not None and all(name in values for name in names):
-            # The disciplines hold the data of another point.
-            self.__evaluate_original_functions(problem, x)
-            values = dict(values)
-        else:
-            # Evaluating the functions sets the data of the disciplines.
-            values = self.__evaluate(driver_problem, x_driver, names)
+        if values is not None:
+            # The database holds values at this point, even partial ones,
+            # e.g. the objective and the constraints without the penalties
+            # after a re-optimization,
+            # which the functions bound to it return without calling the disciplines:
+            # they hold the data of another point.
+            # The functions whose values it misses are evaluated just below,
+            # so only the original functions whose values it holds are evaluated here,
+            # which calls each of them once at this point.
+            self.__evaluate_original_functions(problem, x, values)
+
+        values = self.__evaluate(
+            driver_problem, x_driver, driver_problem.observables.get_names()
+        )
 
         problem.database.store(
             x,

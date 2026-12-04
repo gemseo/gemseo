@@ -1,0 +1,7 @@
+# serializer version: 1
+# name: test_variable_strategy_settings_unknown_names[sine-with_penalties]
+  'The variable strategy settings name variables that are neither integer variables nor discrete variables with several choices: c, x, z.'
+# ---
+# name: test_variable_strategy_settings_unknown_names[sine-without_penalty]
+  'The variable strategy settings name variables that are neither integer variables nor discrete variables with several choices: c, x, z.'
+# ---

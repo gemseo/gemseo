@@ -34,21 +34,20 @@ from scipy.sparse import csr_array
 from gemseo.core.function.array_function import ArrayFunction
 from gemseo.core.function.linear_function import LinearFunction
 from gemseo.enum import VariableType
+from gemseo.optimization import JoinesHouckAdditivePenalty_Settings
 from gemseo.optimization import L_BFGS_B_Settings
 from gemseo.optimization import OptimizationProblem
 from gemseo.optimization import SLSQP_Settings
 from gemseo.optimization.core.base_optimization_library import (
     OptimizationAlgorithmDescription,
 )
+from gemseo.optimization.factory import optimization_library_factory
 from gemseo.optimization.penalty.base_penalty_optimization import (
     BasePenaltyOptimization,
 )
 from gemseo.optimization.penalty.base_penalty_optimization import _DecodedFunction
 from gemseo.optimization.penalty.settings.base_penalty_optimization import (
     BasePenaltyOptimizationSettings,
-)
-from gemseo.optimization.penalty.strategy.settings.joines_houck_additive import (
-    JoinesHouckAdditivePenalty_Settings,
 )
 from gemseo.optimization.scipy_local.scipy_local import ScipyOpt
 from gemseo.space import DesignSpace
@@ -412,6 +411,107 @@ def test_encoding_nan() -> None:
     nan_point = array(result.message.split("[")[-1].split("]")[0].split(), dtype=float)
     assert nan_point.shape == (2,)
     assert nan_point[1] > 0.5
+
+
+class SquaredPenaltyOptimizationForTest(EncodedPenaltyOptimizationForTest):
+    """A penalty driver iterating on an encoding with a squared penalty.
+
+    The gradient of the penalty vanishes at binary increments,
+    so that the increments of the outer iterates are not binary.
+    """
+
+    def _create_penalties(self, problem):
+        return [
+            (
+                JoinesHouckAdditivePenalty_Settings(tolerance=1e-6),
+                [
+                    ArrayFunction(
+                        lambda value: compute_increment_penalty(value) ** 2,
+                        "increment_penalty",
+                        jac=lambda value: (
+                            2
+                            * compute_increment_penalty(value)
+                            * compute_increment_penalty_jacobian(value)
+                        ),
+                    )
+                ],
+            )
+        ]
+
+
+def test_encoding_and_nan_in_reoptimization(monkeypatch) -> None:
+    """Check that a NaN met by the re-optimization is reported at the relaxed point.
+
+    The re-optimization of the real variable `y`
+    starts from the projection of the last outer iterate,
+    whose increments are not binary.
+    The objective and its Jacobian are NaN from the re-optimization on,
+    so that its sub-driver meets a NaN
+    at a point of `y` only,
+    inserted into the encoded point and decoded to the relaxed point.
+    """
+    problem = create_encoded_problem()
+    is_nan = False
+
+    def compute_objective(x: NumberArray) -> NumberArray:
+        return nan if is_nan else compute_encoded_objective(x)
+
+    def compute_objective_jacobian(x: NumberArray) -> NumberArray:
+        return x * nan if is_nan else compute_encoded_objective_jacobian(x)
+
+    problem.objective = ArrayFunction(
+        compute_objective, "f", jac=compute_objective_jacobian
+    )
+    execute = optimization_library_factory.execute
+
+    def execute_reoptimization_with_nan(problem, settings):
+        nonlocal is_nan
+        is_nan = problem.design_space.variables.keys() == {"y"}
+        return execute(problem, settings)
+
+    monkeypatch.setattr(
+        optimization_library_factory, "execute", execute_reoptimization_with_nan
+    )
+    result = SquaredPenaltyOptimizationForTest().execute(
+        problem,
+        settings=EncodedPenaltyOptimizationForTest_Settings(
+            max_iter=3, reoptimize_continuous_variables=True
+        ),
+    )
+    assert result.message == (
+        "Found a NaN in the output data of the function f "
+        "evaluated at the input array [2. 1.].GEMSEO stopped the driver."
+    )
+
+
+class RenamingEncodingForTest(EncodingForTest):
+    """An encoding renaming the real variable `y`."""
+
+    def _create_encoded_space(self) -> DesignSpace:
+        space = super()._create_encoded_space()
+        space.rename_variable("y", "y_encoded")
+        return space
+
+
+class RenamingPenaltyOptimizationForTest(EncodedPenaltyOptimizationForTest):
+    """A penalty driver iterating on an encoding not carrying `y` over."""
+
+    def _create_encoding(self, problem):
+        _, decoding = super()._create_encoding(problem)
+        return RenamingEncodingForTest(problem.design_space), decoding
+
+
+def test_encoding_without_the_real_variable_and_reoptimization(recorder) -> None:
+    """Check that the re-optimization skips a real variable the encoding renames."""
+    problem = create_encoded_problem()
+    result = RenamingPenaltyOptimizationForTest().execute(
+        problem,
+        settings=EncodedPenaltyOptimizationForTest_Settings(
+            max_iter=2, reoptimize_continuous_variables=True
+        ),
+    )
+    assert result.x_opt is not None
+    assert len(recorder.sub_problems) == 2
 
 
 def test_encoding_and_sub_driver_without_inequality_constraints(snapshot) -> None:

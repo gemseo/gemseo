@@ -23,16 +23,10 @@ from numpy import array
 from numpy.testing import assert_allclose
 
 from gemseo.core.function.array_function import ArrayFunction
+from gemseo.optimization import JoinesHouckAdditivePenalty_Settings
 from gemseo.optimization import NELDER_MEAD_Settings
 from gemseo.optimization import OptimizationProblem
-from gemseo.optimization.penalty.strategy.settings.joines_houck_additive import (
-    JoinesHouckAdditivePenalty_Settings,
-)
-from gemseo.optimization.penalty.strategy.settings.static_additive import (
-    StaticAdditivePenalty_Settings,
-)
-from gemseo.optimization.result import OptimizationResult
-from gemseo.optimization.scipy_local.scipy_local import ScipyOpt
+from gemseo.optimization import StaticAdditivePenalty_Settings
 from gemseo.space import DesignSpace
 
 from .helper import PenaltyOptimizationForTest
@@ -47,8 +41,10 @@ from .helper import create_settings
 from .helper import get_last_outer_iterate
 from .helper import max_iter
 from .helper import not_converged_message
+from .helper import not_converged_unchanged_message
 
 if TYPE_CHECKING:
+    from gemseo.optimization.result import OptimizationResult
     from gemseo.util.typing import NumberArray
 
 
@@ -286,16 +282,10 @@ def test_evaluation_counter_without_progress_bar(recorder) -> None:
     assert problem.evaluation_counter.current == len(recorder.sub_problems)
 
 
-def test_sub_driver_without_solution(monkeypatch) -> None:
+@pytest.mark.usefixtures("sub_driver_without_solution")
+def test_sub_driver_without_solution() -> None:
     """Check that a sub-driver returning no point stops the run."""
     problem = create_problem()
-    execute = ScipyOpt.execute
-
-    def execute_without_solution(self, problem, **settings):
-        execute(self, problem, **settings)
-        return OptimizationResult()
-
-    monkeypatch.setattr(ScipyOpt, "execute", execute_without_solution)
     result = PenaltyOptimizationForTest().execute(problem, settings=create_settings())
     assert result.message == "The sub-driver found no solution of the sub-problem 1."
     assert problem.evaluation_counter.current == 0
@@ -321,12 +311,16 @@ def test_solution_without_integer_variable(caplog) -> None:
 
 
 @pytest.mark.parametrize(
-    ("tolerance", "last_outer_iterate", "warned"),
-    [(1e-12, 1 / 17, True), (0.05, 0.2, False)],
-    ids=["not_converged", "converged"],
+    ("penalty", "tolerance", "last_outer_iterate", "warnings"),
+    [
+        ("P", 1e-12, 1 / 17, {not_converged_message}),
+        ("P", 0.05, 0.2, set()),
+        ("C", 1e-3, 1.0, {not_converged_unchanged_message}),
+    ],
+    ids=["not_converged", "converged", "unchanged"],
 )
 def test_warning_of_strategies_not_converged(
-    tolerance, last_outer_iterate, warned, caplog
+    penalty, tolerance, last_outer_iterate, warnings, caplog
 ) -> None:
     r"""Check the warning when a penalty misses the tolerance of its strategy.
 
@@ -334,13 +328,23 @@ def test_warning_of_strategies_not_converged(
     with $\mu_k = (k-1)^2$,
     misses the tolerance $10^{-12}$ after the last outer iteration $k=5$
     and meets the tolerance $0.05$ from the outer iteration $k=3$.
+    The constant penalty $C = 1$ does not move the solution $x = 1$
+    of the sub-problems,
+    so that the run stops at the second outer iterate,
+    which no longer changes,
+    while $C$ misses the tolerance of its strategy,
+    which the warning then says.
     """
     problem = create_problem()
+    add_penalty(problem, "C", lambda x: 0 * x + 1, lambda x: 0 * x)
     PenaltyOptimizationForTest().execute(
         problem,
         settings=create_settings([
-            (JoinesHouckAdditivePenalty_Settings(tolerance=tolerance), ("P",))
+            (JoinesHouckAdditivePenalty_Settings(tolerance=tolerance), (penalty,))
         ]),
     )
     assert_allclose(get_last_outer_iterate(problem), last_outer_iterate, atol=1e-6)
-    assert (not_converged_message in caplog.messages) is warned
+    assert {
+        not_converged_message,
+        not_converged_unchanged_message,
+    }.intersection(caplog.messages) == warnings

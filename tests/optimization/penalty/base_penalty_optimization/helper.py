@@ -26,6 +26,7 @@ from numpy import pi
 from numpy import sin
 
 from gemseo.core.function.array_function import ArrayFunction
+from gemseo.optimization import JoinesHouckAdditivePenalty_Settings
 from gemseo.optimization import OptimizationProblem
 from gemseo.optimization import SLSQP_Settings
 from gemseo.optimization.core.base_optimization_library import (
@@ -39,9 +40,6 @@ from gemseo.optimization.penalty.settings.base_penalty_optimization import (
 )
 from gemseo.optimization.penalty.strategy.settings.base_additive import (
     BaseAdditivePenaltySettings,
-)
-from gemseo.optimization.penalty.strategy.settings.joines_houck_additive import (
-    JoinesHouckAdditivePenalty_Settings,
 )
 from gemseo.space import DesignSpace
 from gemseo.util.testing.helper import assert_exception
@@ -61,9 +59,19 @@ max_iter: Final[int] = 5
 not_converged_message: Final[str] = (
     "The penalty strategies have not converged: "
     "a penalty is greater than the tolerance of its strategy "
-    "at the last outer iterate."
+    "at the last outer iterate of the continuation."
 )
 """The warning when a penalty is greater than the tolerance of its strategy."""
+
+not_converged_unchanged_message: Final[str] = (
+    "The penalty strategies have not converged: "
+    "a penalty is greater than the tolerance of its strategy "
+    "at the last outer iterate of the continuation, "
+    "which no longer changes; "
+    "the coefficients of the penalties may be too small "
+    "or increase too slowly."
+)
+"""The warning when a penalty misses its tolerance at an unchanged outer iterate."""
 
 
 class PenaltyOptimizationForTest_Settings(BasePenaltyOptimizationSettings):  # noqa: N801

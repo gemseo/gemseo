@@ -24,6 +24,8 @@ from gemseo.optimization.penalty.strategy.joines_houck_additive import (
     JoinesHouckAdditivePenalty,
 )
 from gemseo.optimization.penalty.strategy.static_additive import StaticAdditivePenalty
+from gemseo.optimization.result import OptimizationResult
+from gemseo.optimization.scipy_local.scipy_local import ScipyOpt
 
 from .helper import Recorder
 
@@ -81,3 +83,15 @@ def recorder(monkeypatch) -> Recorder:
     spy_compute_coefficients(JoinesHouckAdditivePenalty)
     spy_compute_coefficients(StaticAdditivePenalty)
     return recorder
+
+
+@pytest.fixture
+def sub_driver_without_solution(monkeypatch) -> None:
+    """Make the SciPy sub-driver solve the sub-problem and return no solution."""
+    execute = ScipyOpt.execute
+
+    def execute_without_solution(self, problem, **settings):
+        execute(self, problem, **settings)
+        return OptimizationResult()
+
+    monkeypatch.setattr(ScipyOpt, "execute", execute_without_solution)
