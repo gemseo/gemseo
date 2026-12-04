@@ -23,9 +23,13 @@ import pytest
 from numpy import array
 from numpy import linspace
 from numpy.testing import assert_allclose
+from pandas.testing import assert_frame_equal
 
 from gemseo import create_discipline
 from gemseo.core.discipline import Discipline
+from gemseo.core.parallel_execution.callable_parallel_execution import (
+    CallableParallelExecution,
+)
 from gemseo.dataset import OptimizationDataset
 from gemseo.dataset.dataset import Dataset
 from gemseo.discipline.analytic import AnalyticDiscipline
@@ -44,6 +48,7 @@ from gemseo.scenario.scenario_result.bilevel_scenario_result import (
     BiLevelScenarioResult,
 )
 from gemseo.space.design import DesignSpace
+from gemseo.util.name_generator import NameGenerator
 from gemseo.util.testing.helper import assert_exception
 
 if TYPE_CHECKING:
@@ -788,11 +793,11 @@ def test_get_sub_optimization_result_negative_index(scenario, snapshot) -> None:
 def test_get_sub_scenario_history_dataset_separate_processes(
     tmp_wd, settings, snapshot
 ) -> None:
-    """Check the error raised when the histories were filled in separate processes.
+    """Check the error raised when the executions were not recorded.
 
-    The sub-processes fill their own copies of the lists of the adapter,
-    which then stay empty in the main process;
-    this is emulated by clearing them.
+    This happens when the executions are not recorded in the main process,
+    e.g. when they are submitted to a job scheduler;
+    this is emulated by clearing the lists of the adapter.
     """
     scenario = create_scenario_with_one_sub_scenario(BiLevel_Settings(**settings))
     scenario.execute()
@@ -807,6 +812,177 @@ def test_get_sub_scenario_history_dataset_separate_processes(
     assert scenario_result.get_sub_optimization_result(0) is None
     with assert_exception(ValueError, snapshot):
         scenario_result.get_sub_scenario_history_dataset(0)
+
+
+_system_samples = array([[0.0], [0.3], [0.6], [1.0], [0.1], [0.9]])
+"""The samples of the system-level DOE of the multiprocess tests."""
+
+
+def get_sub_scenario_history_dataset(
+    formulation_settings: BiLevel_Settings, *doe_settings: CustomDOE_Settings
+) -> Dataset:
+    """Execute a bi-level scenario and return the history of its sub-scenario.
+
+    Args:
+        formulation_settings: The settings of the bi-level formulation.
+        *doe_settings: The settings of the system-level DOE of each execution.
+
+    Returns:
+        The combined optimization history of the sub-scenario.
+    """
+    scenario = create_scenario_with_one_sub_scenario(formulation_settings)
+    for settings in doe_settings:
+        scenario.execute(settings)
+
+    return BiLevelScenarioResult(scenario).get_sub_scenario_history_dataset(0)
+
+
+@pytest.mark.skip_under_windows
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {},
+        {
+            "keep_opt_history": False,
+            "save_opt_history": True,
+            "naming": NameGenerator.Naming.UUID,
+        },
+    ],
+    ids=["keep", "save"],
+)
+def test_get_sub_scenario_history_dataset_parallel_system_doe(tmp_wd, settings) -> None:
+    """Check the history of the sub-scenario when the system-level DOE is parallel.
+
+    The history must be the one of the serial system-level DOE, in the same order.
+    """
+    serial = get_sub_scenario_history_dataset(
+        BiLevel_Settings(**settings),
+        CustomDOE_Settings(samples=_system_samples, n_processes=1),
+    )
+    scenario = create_scenario_with_one_sub_scenario(BiLevel_Settings(**settings))
+    scenario.execute(CustomDOE_Settings(samples=_system_samples, n_processes=2))
+    parallel = BiLevelScenarioResult(scenario).get_sub_scenario_history_dataset(0)
+
+    adapter = scenario.formulation.scenario_adapters[0]
+    assert len(adapter.input_data_history) == len(_system_samples)
+    # The executions were made in the worker processes.
+    assert adapter.n_local_executions == 0
+    assert adapter.last_local_execution_index is None
+    assert_frame_equal(parallel, serial)
+    assert parallel.group_names == serial.group_names
+    assert_allclose(
+        parallel.get_view(
+            group_names=BiLevelScenarioResult.upper_level_designs_group
+        ).to_numpy()[::2, 0],
+        _system_samples.ravel(),
+    )
+
+
+def create_scenario_with_two_sub_scenarios(
+    formulation_settings: BiLevel_Settings,
+) -> MDOScenario:
+    """Create a bi-level MDO scenario with two independent sub-scenarios.
+
+    The sub-scenario `i` minimizes `z_i` over `y_i` with a `CustomDOE`
+    and the system-level scenario minimizes `z_1` over `x`.
+    The scenario is not executed.
+
+    Args:
+        formulation_settings: The settings of the bi-level formulation.
+
+    Returns:
+        The bi-level MDO scenario.
+    """
+    design_space = DesignSpace()
+    for name in ("x", "y_1", "y_2"):
+        design_space.add_real_variable(
+            name, lower_bound=0.0, upper_bound=1.0, value=0.5
+        )
+
+    sub_scenarios = []
+    for i, expression in ((1, "x+y_1"), (2, "x-y_2")):
+        sub_scenario = MDOScenario(
+            [AnalyticDiscipline({f"z_{i}": expression})],
+            design_space.filter([f"y_{i}"], copy=True),
+            name=f"Sub{i}",
+        )
+        sub_scenario.add_objective(f"z_{i}")
+        sub_scenario.set_algorithm(CustomDOE_Settings(samples=array([[0.0], [1.0]])))
+        sub_scenarios.append(sub_scenario)
+
+    scenario = MDOScenario(
+        sub_scenarios,
+        design_space.filter(["x"], copy=True),
+        formulation_settings=formulation_settings,
+    )
+    scenario.add_objective("z_1")
+    return scenario
+
+
+@pytest.mark.parametrize(
+    "start_method",
+    [
+        CallableParallelExecution.MultiProcessingStartMethod.SPAWN,
+        pytest.param(
+            CallableParallelExecution.MultiProcessingStartMethod.FORK,
+            marks=pytest.mark.skip_under_windows,
+        ),
+    ],
+    ids=["spawn", "fork"],
+)
+def test_get_sub_scenario_history_dataset_parallel_scenarios(
+    tmp_wd, monkeypatch, start_method
+) -> None:
+    """Check the history when the sub-scenarios run in worker processes.
+
+    A pool is created at each iteration of the system-level DOE.
+    """
+    monkeypatch.setattr(
+        CallableParallelExecution, "multi_processing_start_method", start_method
+    )
+    doe_settings = CustomDOE_Settings(samples=_system_samples)
+    scenario = create_scenario_with_two_sub_scenarios(
+        BiLevel_Settings(parallel_scenarios=True, multithread_scenarios=False)
+    )
+    scenario.execute(doe_settings)
+    serial_scenario = create_scenario_with_two_sub_scenarios(BiLevel_Settings())
+    serial_scenario.execute(doe_settings)
+
+    result = BiLevelScenarioResult(scenario)
+    serial_result = BiLevelScenarioResult(serial_scenario)
+    for index, adapter in enumerate(scenario.formulation.scenario_adapters):
+        # The sub-scenarios were executed in the worker processes.
+        assert adapter.n_local_executions == 0
+        assert len(adapter.input_data_history) == len(_system_samples)
+        assert_frame_equal(
+            result.get_sub_scenario_history_dataset(index),
+            serial_result.get_sub_scenario_history_dataset(index),
+        )
+
+    # The executions of the worker processes are not paired.
+    assert result.get_sub_optimization_result(0) is None
+
+
+@pytest.mark.skip_under_windows
+def test_get_sub_scenario_history_dataset_serial_then_parallel(tmp_wd) -> None:
+    """Check the history accumulates a serial run then a parallel one."""
+    samples_1 = _system_samples[:2]
+    samples_2 = _system_samples[2:]
+    scenario = create_scenario_with_one_sub_scenario(BiLevel_Settings())
+    scenario.execute(CustomDOE_Settings(samples=samples_1))
+    scenario.execute(CustomDOE_Settings(samples=samples_2, n_processes=2))
+
+    dataset = BiLevelScenarioResult(scenario).get_sub_scenario_history_dataset(0)
+
+    adapter = scenario.formulation.scenario_adapters[0]
+    assert len(adapter.input_data_history) == len(_system_samples)
+    # Only the executions of the serial run were made in the main process.
+    assert adapter.n_local_executions == len(samples_1)
+    assert adapter.last_local_execution_index == len(samples_1) - 1
+    serial = get_sub_scenario_history_dataset(
+        BiLevel_Settings(), CustomDOE_Settings(samples=_system_samples)
+    )
+    assert_frame_equal(dataset, serial)
 
 
 def test_get_sub_scenario_history_dataset_sorted_upper_level_designs() -> None:

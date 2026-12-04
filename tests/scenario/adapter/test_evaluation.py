@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import pickle
 from typing import TYPE_CHECKING
 
 import pytest
@@ -27,12 +28,19 @@ from numpy.testing import assert_array_equal
 from pandas import DataFrame
 
 from gemseo.core.discipline import Discipline
+from gemseo.core.parallel_execution.base_worker_state_owner import BaseWorkerStateOwner
+from gemseo.core.parallel_execution.base_worker_state_owner import _worker_state_owners
+from gemseo.core.parallel_execution.base_worker_state_owner import (
+    enable_pickling_for_workers,
+)
 from gemseo.discipline import AnalyticDiscipline
 from gemseo.doe import CustomDOE_Settings
 from gemseo.scenario import EvaluationScenario
+from gemseo.scenario.adapter._execution_recorder import _ExecutionMark
 from gemseo.scenario.adapter.evaluation import EvaluationScenarioAdapter
 from gemseo.space import Catalog
 from gemseo.space import DesignSpace
+from gemseo.util.name_generator import NameGenerator
 from gemseo.util.testing.helper import assert_exception
 from tests.space.catalog._material_catalog import material_catalog
 
@@ -306,3 +314,209 @@ def test_property_of_several_catalog_variables_as_output(snapshot) -> None:
 
     with assert_exception(ValueError, snapshot):
         EvaluationScenarioAdapter(scenario, (), ["y", "density"])
+
+
+def create_adapter(evaluation_scenario, **kwargs) -> EvaluationScenarioAdapter:
+    """Create an adapter of an evaluation scenario.
+
+    Args:
+        evaluation_scenario: The evaluation scenario.
+        **kwargs: The options of the adapter.
+
+    Returns:
+        The adapter.
+    """
+    return EvaluationScenarioAdapter(
+        evaluation_scenario, input_names=["z"], output_names=["y"], **kwargs
+    )
+
+
+def execute_adapter(adapter, *z_values) -> None:
+    """Execute an adapter for different values of `z`.
+
+    Args:
+        adapter: The adapter.
+        *z_values: The values of `z`.
+    """
+    for z_value in z_values:
+        adapter.execute({"z": array([z_value])})
+
+
+def test_adapter_has_a_worker_state_owner(evaluation_scenario) -> None:
+    """Check that the adapter has a registered owner of a worker state."""
+    adapter = create_adapter(evaluation_scenario)
+    recorder = adapter._EvaluationScenarioAdapter__execution_recorder
+    assert isinstance(recorder, BaseWorkerStateOwner)
+    assert _worker_state_owners[recorder.worker_state_id] is recorder
+
+
+def test_local_executions_without_records(evaluation_scenario) -> None:
+    """Check that executions are not recorded when no database is kept nor saved."""
+    adapter = create_adapter(evaluation_scenario)
+    execute_adapter(adapter, 1.0, 2.0)
+    assert adapter.n_local_executions == 0
+    assert adapter.last_local_execution_index is None
+    mark = adapter._EvaluationScenarioAdapter__execution_recorder.mark_worker_state()
+    assert mark.n_input_data == 0
+    assert (
+        adapter._EvaluationScenarioAdapter__execution_recorder.export_worker_state(mark)
+        is None
+    )
+
+
+def test_local_executions(evaluation_scenario) -> None:
+    """Check the counter and the index of the executions made in this process."""
+    adapter = create_adapter(evaluation_scenario, keep_databases=True)
+    assert adapter.n_local_executions == 0
+    assert adapter.last_local_execution_index is None
+    execute_adapter(adapter, 1.0, 2.0, 3.0)
+    assert adapter.n_local_executions == 3
+    assert adapter.last_local_execution_index == 2
+    assert (
+        adapter._EvaluationScenarioAdapter__execution_recorder.mark_worker_state().n_input_data
+        == 3
+    )
+
+
+_databases_options = pytest.mark.parametrize(
+    ("keep_databases", "save_databases"),
+    [(True, False), (False, True), (True, True)],
+    ids=["keep-only", "save-only", "keep-and-save"],
+)
+
+
+def _create_adapter_with_imported_records(
+    evaluation_scenario, keep_databases, save_databases
+):
+    """Create an adapter that imported the records of two worker executions.
+
+    The adapter has executed once before the import, with the input value 1.0;
+    the worker executed the input values 2.0 and 3.0.
+
+    Args:
+        evaluation_scenario: The scenario to evaluate.
+        keep_databases: Whether the adapter keeps its databases.
+        save_databases: Whether the adapter saves its databases.
+
+    Returns:
+        The adapter.
+    """
+    adapter = create_adapter(
+        evaluation_scenario,
+        keep_databases=keep_databases,
+        save_databases=save_databases,
+        naming=NameGenerator.Naming.UUID,
+    )
+    execute_adapter(adapter, 1.0)
+    # The worker is a copy of the adapter, as when it is sent to a process.
+    worker = pickle.loads(pickle.dumps(adapter))
+    mark = worker._EvaluationScenarioAdapter__execution_recorder.mark_worker_state()
+    assert (
+        mark
+        == adapter._EvaluationScenarioAdapter__execution_recorder.mark_worker_state()
+    )
+    assert mark.n_input_data == 1
+    execute_adapter(worker, 2.0, 3.0)
+    adapter._EvaluationScenarioAdapter__execution_recorder.import_worker_state(
+        worker._EvaluationScenarioAdapter__execution_recorder.export_worker_state(mark)
+    )
+    return adapter
+
+
+@_databases_options
+def test_import_worker_state(
+    tmp_wd, evaluation_scenario, keep_databases, save_databases
+) -> None:
+    """Check the import of the executions made by a worker process."""
+    adapter = _create_adapter_with_imported_records(
+        evaluation_scenario, keep_databases, save_databases
+    )
+    assert [data["z"][0] for data in adapter.input_data_history] == [1.0, 2.0, 3.0]
+    assert len(adapter.databases) == (3 if keep_databases else 0)
+    assert len(adapter.database_file_paths) == (3 if save_databases else 0)
+    assert len(adapter.database_file_mtimes) == (3 if save_databases else 0)
+    assert all(path.exists() for path in adapter.database_file_paths)
+
+    # The imported records are not executions of this process.
+    assert adapter.n_local_executions == 1
+    assert adapter.last_local_execution_index == 0
+
+
+def test_deserialized_adapter_is_registered(evaluation_scenario) -> None:
+    """Check that a deserialized adapter is registered as an owner of a state."""
+    adapter = create_adapter(evaluation_scenario, keep_databases=True)
+    copy = pickle.loads(pickle.dumps(adapter))
+    assert _worker_state_owners[
+        adapter._EvaluationScenarioAdapter__execution_recorder.worker_state_id
+    ] is (adapter._EvaluationScenarioAdapter__execution_recorder)
+    # The copy of the same process has its own identifier.
+    assert _worker_state_owners[
+        copy._EvaluationScenarioAdapter__execution_recorder.worker_state_id
+    ] is (copy._EvaluationScenarioAdapter__execution_recorder)
+
+
+def test_attributes_of_an_old_pickle(evaluation_scenario) -> None:
+    """Check the records of an adapter pickled before the execution recorder."""
+    adapter = create_adapter(evaluation_scenario, keep_databases=True)
+    execute_adapter(adapter, 1.0)
+    state = adapter.__getstate__()
+    recorder = state.pop("_EvaluationScenarioAdapter__execution_recorder")
+    state["databases"] = recorder.databases
+    state["input_data_history"] = recorder.input_data_history
+    old = EvaluationScenarioAdapter.__new__(EvaluationScenarioAdapter)
+    old.__setstate__(state)
+    assert len(old.databases) == 1
+    assert len(old.input_data_history) == 1
+    assert old.database_file_paths == []
+    assert old.n_local_executions == 0
+    assert old.last_local_execution_index is None
+    recorder = old._EvaluationScenarioAdapter__execution_recorder
+    assert _worker_state_owners[recorder.worker_state_id] is recorder
+
+
+def test_pickle_for_workers_strips_the_records(tmp_wd, evaluation_scenario) -> None:
+    """Check that the records are not sent to the workers."""
+    adapter = create_adapter(
+        evaluation_scenario,
+        keep_databases=True,
+        save_databases=True,
+        naming=NameGenerator.Naming.UUID,
+    )
+    execute_adapter(adapter, 1.0, 2.0)
+
+    with enable_pickling_for_workers():
+        copy = pickle.loads(pickle.dumps(adapter))
+
+    assert copy.input_data_history == []
+    assert copy.databases == []
+    assert copy.database_file_paths == []
+    assert copy.database_file_mtimes == []
+    assert copy.n_local_executions == 0
+    assert copy.last_local_execution_index is None
+    assert (
+        copy._EvaluationScenarioAdapter__execution_recorder.mark_worker_state()
+        == _ExecutionMark(0, 0, 0, 0, 0, None)
+    )
+    # The adapter is untouched.
+    assert len(adapter.input_data_history) == 2
+    assert adapter.n_local_executions == 2
+
+
+def test_pickle_keeps_the_records(tmp_wd, evaluation_scenario) -> None:
+    """Check that a normal pickle keeps the records."""
+    adapter = create_adapter(
+        evaluation_scenario,
+        keep_databases=True,
+        save_databases=True,
+        naming=NameGenerator.Naming.UUID,
+    )
+    execute_adapter(adapter, 1.0, 2.0)
+
+    copy = pickle.loads(pickle.dumps(adapter))
+
+    assert len(copy.input_data_history) == 2
+    assert len(copy.databases) == 2
+    assert copy.database_file_paths == adapter.database_file_paths
+    assert copy.database_file_mtimes == adapter.database_file_mtimes
+    assert copy.n_local_executions == 2
+    assert copy.last_local_execution_index == 1

@@ -1,0 +1,7 @@
+# serializer version: 1
+# name: test_import_worker_state_duplicate_files[already-recorded]
+  "Several executions of the adapter wrote the same HDF5 files, named 'database_1.h5'. This happens with the NUMBERED naming when the adapter is executed in worker processes, as each of them numbers its files from 1; use naming=NameGenerator.Naming.UUID instead."
+# ---
+# name: test_import_worker_state_duplicate_files[within-delta]
+  "Several executions of the adapter wrote the same HDF5 files, named 'database_1.h5'. This happens with the NUMBERED naming when the adapter is executed in worker processes, as each of them numbers its files from 1; use naming=NameGenerator.Naming.UUID instead."
+# ---

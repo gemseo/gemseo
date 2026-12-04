@@ -8,8 +8,17 @@
 # name: test_disc_parallel_threading_proc
   'When using multithreading, all workers shall be different objects.'
 # ---
+# name: test_import_worker_states_continues_after_failure
+  'Import failure.'
+# ---
 # name: test_re_raise_exceptions[exceptions1-True]
   'Undefined'
+# ---
+# name: test_run_task_export_error_rolls_back
+  'Export failure.'
+# ---
+# name: test_run_task_rollback_error_does_not_mask_task_error
+  'Negative value.'
 # ---
 # name: test_serial_execution_exception_re_raised
   'Undefined'
@@ -22,4 +31,13 @@
 # ---
 # name: test_worker_count_mismatch_raises
   'list index out of range'
+# ---
+# name: test_worker_state_failed_task_re_raised
+  'Negative value.'
+# ---
+# name: test_worker_state_id_not_registered
+  'The worker state owner Recorder is not registered; call register_worker_state_owner at its creation and after unpickling.'
+# ---
+# name: test_worker_state_import_error_does_not_mask_task_error
+  'Negative value.'
 # ---

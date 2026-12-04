@@ -34,6 +34,7 @@ from numpy import clip
 from gemseo.core._process_flow.base_process_flow import BaseProcessFlow
 from gemseo.core.discipline import Discipline
 from gemseo.core.discipline.process_discipline import ProcessDiscipline
+from gemseo.scenario.adapter._execution_recorder import ExecutionRecorder
 from gemseo.space._catalog_input import cast_property_values
 from gemseo.space._catalog_input import get_catalog_input_values
 from gemseo.space._catalog_input import get_catalog_variables
@@ -55,6 +56,7 @@ if TYPE_CHECKING:
     from gemseo.core.discipline.base_discipline import BaseDiscipline
     from gemseo.core.problem.database import Database
     from gemseo.scenario.evaluation import EvaluationScenario
+    from gemseo.util.typing import StrKeyMapping
 
 
 class _ProcessFlow(BaseProcessFlow):
@@ -99,43 +101,6 @@ class EvaluationScenarioAdapter(ProcessDiscipline):
     and get its optimum, its Lagrange multipliers and its post-optimal Jacobian.
     """
 
-    databases: list[Database]
-    """The copies of the scenario databases after execution.
-
-    When the adapter is executed in parallel by separate processes,
-    the sub-processes do not fill this list in the main process.
-    """
-
-    database_file_paths: list[Path]
-    """The paths of the HDF5 files exported after each execution, in execution order.
-
-    When the adapter is executed in parallel by separate processes,
-    the sub-processes do not fill this list in the main process.
-    """
-
-    database_file_mtimes: list[int]
-    """The modification times (ns) of the HDF5 files right after their export.
-
-    Aligned with `database_file_paths`.
-    They make it possible to detect that a file was overwritten afterwards,
-    e.g. by another adapter exporting to the same path.
-    This detection relies on the timestamp resolution of the filesystem
-    and can miss an overwrite made within this resolution,
-    e.g. 2 s on FAT, 1 s on HFS+ and ext3, or coarser on some network mounts.
-    When the adapter is executed in parallel by separate processes,
-    the sub-processes do not fill this list in the main process.
-    """
-
-    input_data_history: list[dict[str, Any]]
-    """The input values of each execution, in execution order.
-
-    This is appended to whenever a database is kept or saved,
-    so it is aligned by construction with `databases` and with `database_file_paths`.
-    When the adapter is executed in parallel by separate processes,
-    the sub-processes do not fill this list in the main process,
-    exactly as for `databases`.
-    """
-
     keep_databases: bool
     """Whether to keep copies of the database of the scenario after each execution."""
 
@@ -173,6 +138,9 @@ class EvaluationScenarioAdapter(ProcessDiscipline):
     nor outputs of the top-level disciplines.
     Their values are those of the current alternatives.
     """
+
+    __execution_recorder: ExecutionRecorder
+    """The recorder of the executions, which synchronizes them from the workers."""
 
     _reset_x0_before_exec: bool
     """Whether to reset the current value of the design space before execution.
@@ -247,12 +215,15 @@ class EvaluationScenarioAdapter(ProcessDiscipline):
                 of the database of the scenario after each execution.
                 Depending on the size of the databases
                 and the number of consecutive executions,
-                this can be very memory consuming. If the adapter will be executed in
-                parallel, the databases will not be saved to the main process by the
-                sub-processes, so this argument should be set to `False` to avoid
-                unnecessary memory use in the sub-processes.
+                this can be very memory consuming.
+                When the adapter is executed in worker processes,
+                the kept databases are sent back to the main process;
+                for large runs, set this argument to `False`
+                and use `save_databases` with `naming=UUID` instead.
             save_databases: Whether to save the database of the scenario
                 to an HDF5 file after each execution.
+                When the adapter is executed in worker processes,
+                `naming` must be `UUID`.
             database_file_prefix: The base name for the databases to be exported.
                 The full names of the databases are built from
                 the provided base name suffixed by `"_identifier.h5"`
@@ -266,6 +237,11 @@ class EvaluationScenarioAdapter(ProcessDiscipline):
             naming: The way of naming the database files.
                 When the adapter will be executed in parallel, this method shall be set
                 to `UUID` because this method is multiprocess-safe.
+                With `NUMBERED` and the spawn or forkserver start method,
+                the worker processes number their files from 1
+                and write the same files,
+                which is detected when their records are sent back
+                to the main process.
 
         Raises:
             ValueError: If both `reset_x0_before_exec` and `set_x0_before_exec`
@@ -286,10 +262,7 @@ class EvaluationScenarioAdapter(ProcessDiscipline):
         self.__naming = naming
         self.keep_databases = keep_databases
         self.save_databases = save_databases
-        self.databases = []
-        self.database_file_paths = []
-        self.database_file_mtimes = []
-        self.input_data_history = []
+        self.__execution_recorder = ExecutionRecorder()
         self.__database_file_prefix = (
             database_file_prefix or self.default_database_file_prefix
         )
@@ -473,6 +446,104 @@ class EvaluationScenarioAdapter(ProcessDiscipline):
     def _init_shared_memory_attrs_after(self) -> None:
         self.__name_generator = NameGenerator(naming=self.__naming)
 
+    @property
+    def databases(self) -> list[Database]:
+        """The copies of the scenario databases after execution.
+
+        When the adapter is executed in worker processes,
+        e.g. by a DOE with several processes,
+        the copies made by the workers are sent back to the main process
+        and appended after the parallel execution, in the order of the tasks.
+        A task that fails in a worker process adds no record:
+        the executions that it made before failing are discarded,
+        unlike in a serial run.
+        """
+        return self.__execution_recorder.databases
+
+    @property
+    def database_file_paths(self) -> list[Path]:
+        """The paths of the HDF5 files exported after each execution, in order.
+
+        When the adapter is executed in worker processes,
+        e.g. by a DOE with several processes,
+        the paths of the files exported by the workers
+        are appended after the parallel execution, in the order of the tasks.
+        """
+        return self.__execution_recorder.database_file_paths
+
+    @property
+    def database_file_mtimes(self) -> list[int]:
+        """The modification times (ns) of the HDF5 files right after their export.
+
+        Aligned with `database_file_paths`.
+        They make it possible to detect that a file was overwritten afterwards,
+        e.g. by another adapter exporting to the same path.
+        This detection relies on the timestamp resolution of the filesystem
+        and can miss an overwrite made within this resolution,
+        e.g. 2 s on FAT, 1 s on HFS+ and ext3, or coarser on some network mounts.
+        When the adapter is executed in worker processes,
+        the modification times recorded by the workers
+        are appended after the parallel execution, in the order of the tasks.
+        """
+        return self.__execution_recorder.database_file_mtimes
+
+    @property
+    def input_data_history(self) -> list[dict[str, Any]]:
+        """The input values of each execution, in execution order.
+
+        This is appended to whenever a database is kept or saved,
+        so it is aligned by construction
+        with `databases` and with `database_file_paths`.
+        When the adapter is executed in worker processes,
+        e.g. by a DOE with several processes,
+        the records made by the workers are appended after the parallel execution,
+        in the order of the tasks.
+        A task that fails in a worker process adds no record:
+        the executions that it made before failing are discarded,
+        unlike in a serial run.
+        """
+        return self.__execution_recorder.input_data_history
+
+    @property
+    def n_local_executions(self) -> int:
+        """The number of executions recorded by this adapter in the current process.
+
+        It counts the records of `input_data_history`
+        made by the executions of this process;
+        the records received from worker processes are not counted.
+        """
+        return self.__execution_recorder.n_local_executions
+
+    @property
+    def last_local_execution_index(self) -> int | None:
+        """The index in `input_data_history` of the last execution of this process.
+
+        It is `None` as long as no execution was recorded in this process.
+        The records received from worker processes do not change it.
+        """
+        return self.__execution_recorder.last_local_execution_index
+
+    def __setstate__(self, state: StrKeyMapping) -> None:
+        # Name mangling uses the class defining the attribute,
+        # not the class of the instance, so derived classes share this key.
+        recorder_key = f"_{EvaluationScenarioAdapter.__name__}__execution_recorder"
+        if recorder_key not in state:
+            # The adapters pickled before the extraction of the recorder
+            # store the records as plain attributes.
+            state = dict(state)
+            recorder = ExecutionRecorder()
+            recorder.databases = state.pop("databases", [])
+            recorder.database_file_paths = state.pop("database_file_paths", [])
+            recorder.database_file_mtimes = state.pop("database_file_mtimes", [])
+            recorder.input_data_history = state.pop("input_data_history", [])
+            recorder.n_local_executions = state.pop("n_local_executions", 0)
+            recorder.last_local_execution_index = state.pop(
+                "last_local_execution_index", None
+            )
+            state[recorder_key] = recorder
+
+        super().__setstate__(state)
+
     def _execute(self) -> None:
         self._pre_run()
         with LoggingContext(level=self.__scenario_log_level):
@@ -546,23 +617,23 @@ class EvaluationScenarioAdapter(ProcessDiscipline):
             # Record the input values of this execution
             # so that the kept and saved databases can be labelled afterwards.
             data = self.io.get_merged_data()
-            self.input_data_history.append({
+            input_data = {
                 input_name: deepcopy(data[input_name])
                 for input_name in self._input_names
-            })
+            }
+            database_copy = deepcopy(database) if self.keep_databases else None
+            file_path = None
+            if self.save_databases:
+                # The directory manager changes the current directory during
+                # execution, hence the path is resolved before being used and stored.
+                file_path = Path(
+                    f"{self.__database_file_prefix}_{self.__name_generator.generate_name()}.h5"
+                ).resolve()
+                database.to_hdf(file_path)
 
-        if self.keep_databases:
-            self.databases.append(deepcopy(database))
-
-        if self.save_databases:
-            # The directory manager changes the current directory during execution,
-            # hence the path is resolved before being used and stored.
-            path = Path(
-                f"{self.__database_file_prefix}_{self.__name_generator.generate_name()}.h5"
-            ).resolve()
-            database.to_hdf(path)
-            self.database_file_paths.append(path)
-            self.database_file_mtimes.append(path.stat().st_mtime_ns)
+            self.__execution_recorder.record_execution(
+                input_data, database_copy, file_path
+            )
 
         self._evaluate_design_point_of_interest()
         self._retrieve_top_level_outputs()

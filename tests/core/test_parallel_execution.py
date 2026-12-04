@@ -19,10 +19,13 @@
 #    OTHER AUTHORS   - MACROSCOPIC CHANGES
 from __future__ import annotations
 
+import logging
+import pickle
 from copy import copy
 from copy import deepcopy
 from os import getpid
 from threading import get_native_id
+from time import sleep
 from timeit import default_timer as timer
 from typing import Any
 
@@ -35,6 +38,23 @@ from scipy.optimize import rosen
 from gemseo import create_design_space
 from gemseo import create_scenario
 from gemseo.core.function.discipline_adapter_generator import DisciplineAdapterGenerator
+from gemseo.core.parallel_execution.base_worker_state_owner import BaseWorkerStateOwner
+from gemseo.core.parallel_execution.base_worker_state_owner import _worker_state_owners
+from gemseo.core.parallel_execution.base_worker_state_owner import (
+    enable_pickling_for_workers,
+)
+from gemseo.core.parallel_execution.base_worker_state_owner import export_worker_states
+from gemseo.core.parallel_execution.base_worker_state_owner import import_worker_states
+from gemseo.core.parallel_execution.base_worker_state_owner import (
+    is_pickling_for_workers,
+)
+from gemseo.core.parallel_execution.base_worker_state_owner import mark_worker_states
+from gemseo.core.parallel_execution.base_worker_state_owner import (
+    register_worker_state_owner,
+)
+from gemseo.core.parallel_execution.base_worker_state_owner import (
+    rollback_worker_states,
+)
 from gemseo.core.parallel_execution.callable_parallel_execution import (
     CallableParallelExecution,
 )
@@ -56,6 +76,9 @@ from gemseo.problem.mdo.sellar.variable import y_1
 from gemseo.util.multiprocessing import start_method
 from gemseo.util.platform import platform_is_windows
 from gemseo.util.testing.helper import assert_exception
+
+_execution_logger = "gemseo.core.parallel_execution.callable_parallel_execution"
+_owner_logger = "gemseo.core.parallel_execution.base_worker_state_owner"
 
 
 class CallableWorker:
@@ -482,7 +505,7 @@ def test_init_worker_stashes_callables(monkeypatch) -> None:
     task_callables = _TaskCallables([_double], ())
     _init_worker(task_callables)
     assert module._worker_task_callables is task_callables
-    assert _run_task(0, 5) == 10
+    assert _run_task(0, 5) == (10, pickle.dumps([]))
 
 
 def test_worker_count_mismatch_raises(snapshot) -> None:
@@ -694,3 +717,482 @@ def test_serial_disc_parallel_linearization_one_discipline(
 
     assert discipline.execution_statistics.n_executions == 3
     assert discipline.execution_statistics.n_linearizations == 3
+
+
+class Recorder(BaseWorkerStateOwner):
+    """A callable recording its inputs, whose records are synchronized."""
+
+    def __init__(self) -> None:
+        self.records: list[int] = []
+        self.n_exports = 0
+        register_worker_state_owner(self)
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        self.__dict__.update(state)
+        register_worker_state_owner(self)
+
+    def __call__(self, task: tuple[int, float]) -> int:
+        """Wait, record the value and return the process id.
+
+        A negative value is recorded then raises an exception.
+        """
+        value, delay = task
+        sleep(delay)
+        self.records.append(value)
+        if value < 0:
+            msg = "Negative value."
+            raise ValueError(msg)
+        return getpid()
+
+    def mark_worker_state(self) -> int:
+        return len(self.records)
+
+    def export_worker_state(self, mark: int) -> list[int] | None:
+        delta = self.records[mark:]
+        del self.records[mark:]
+        self.n_exports += 1
+        return delta or None
+
+    def import_worker_state(self, state: list[int]) -> None:
+        self.records.extend(state)
+
+
+@pytest.fixture(
+    params=[
+        CallableParallelExecution.MultiProcessingStartMethod.SPAWN,
+        *(
+            ()
+            if platform_is_windows
+            else (CallableParallelExecution.MultiProcessingStartMethod.FORK,)
+        ),
+    ]
+)
+def start_method_fixture(request, monkeypatch):
+    """Set the multiprocessing start method of the parallel execution."""
+    monkeypatch.setattr(
+        CallableParallelExecution, "multi_processing_start_method", request.param
+    )
+    return request.param
+
+
+def test_worker_state_in_task_order(start_method_fixture) -> None:
+    """The records of all the tasks are imported in task order, not finish order."""
+    recorder = Recorder()
+    parallel_execution = CallableParallelExecution([recorder], n_processes=2)
+    delays = [0.4, 0.3, 0.2, 0.0]
+    pids = parallel_execution.execute(list(enumerate(delays)))
+    assert recorder.records == [0, 1, 2, 3]
+    assert getpid() not in pids
+
+
+def test_worker_state_not_accumulated(start_method_fixture) -> None:
+    """A worker handling several tasks does not send the same records again."""
+    recorder = Recorder()
+    parallel_execution = CallableParallelExecution([recorder], n_processes=2)
+    n_tasks = 8
+    pids = parallel_execution.execute([(i, 0.01) for i in range(n_tasks)])
+    assert len(set(pids)) <= 2 < n_tasks
+    assert recorder.records == list(range(n_tasks))
+
+
+def test_worker_state_before_pool_not_duplicated(start_method_fixture) -> None:
+    """The records created before the pool starts are not duplicated."""
+    recorder = Recorder()
+    recorder.records.append(-10)
+    parallel_execution = CallableParallelExecution([recorder], n_processes=2)
+    parallel_execution.execute([(i, 0.0) for i in range(4)])
+    assert recorder.records == [-10, 0, 1, 2, 3]
+
+
+def test_worker_state_failed_task(start_method_fixture, caplog) -> None:
+    """The state of a failed task is discarded and the other ones are imported."""
+    recorder = Recorder()
+    parallel_execution = CallableParallelExecution([recorder], n_processes=2)
+    pids = parallel_execution.execute([(1, 0.0), (-1, 0.0), (2, 0.0)])
+    assert pids[1] is None
+    assert recorder.records == [1, 2]
+    assert (
+        _execution_logger,
+        logging.ERROR,
+        "Failed to execute task indexed 1",
+    ) in caplog.record_tuples
+
+
+def test_worker_state_failed_task_re_raised(snapshot) -> None:
+    """The states received before an exception to re-raise are still imported."""
+    recorder = Recorder()
+    parallel_execution = CallableParallelExecution(
+        [recorder], n_processes=2, exceptions_to_re_raise=(ValueError,)
+    )
+    with assert_exception(ValueError, snapshot):
+        parallel_execution.execute([(1, 0.0), (-1, 1.0)])
+    assert recorder.records == [1]
+
+
+def _fail_to_unpickle() -> None:
+    msg = "Cannot be unpickled."
+    raise RuntimeError(msg)
+
+
+class _Unloadable:
+    """An object that can be pickled but not unpickled."""
+
+    def __reduce__(self) -> tuple[Any, tuple[()]]:
+        return _fail_to_unpickle, ()
+
+
+class UnloadableRecorder(Recorder):
+    """A recorder exporting a state that cannot be unpickled in the main process."""
+
+    def export_worker_state(self, mark: int) -> list[Any] | None:
+        super().export_worker_state(mark)
+        return [_Unloadable()]
+
+
+def test_worker_state_unpickling_error(start_method_fixture, caplog) -> None:
+    """A state that cannot be unpickled is dropped and all the outputs are kept."""
+    recorder = UnloadableRecorder()
+    called = []
+    parallel_execution = CallableParallelExecution([recorder], n_processes=2)
+    pids = parallel_execution.execute(
+        [(1, 0.0), (2, 0.0), (3, 0.0)],
+        exec_callbacks=[lambda index, output: called.append(index)],
+    )
+    assert all(pid is not None for pid in pids)
+    assert sorted(called) == [0, 1, 2]
+    assert recorder.records == []
+    assert (
+        _execution_logger,
+        logging.ERROR,
+        "Failed to deserialize the worker states of task indexed 0; they are dropped.",
+    ) in caplog.record_tuples
+
+
+def test_worker_state_import_error_does_not_mask_task_error(
+    monkeypatch, caplog, snapshot
+) -> None:
+    """A failing import does not replace the exception to re-raise."""
+
+    def fail(states):
+        list(states)
+        msg = "Import failure."
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(
+        "gemseo.core.parallel_execution.callable_parallel_execution"
+        ".import_worker_states",
+        fail,
+    )
+    recorder = Recorder()
+    parallel_execution = CallableParallelExecution(
+        [recorder], n_processes=2, exceptions_to_re_raise=(ValueError,)
+    )
+    with assert_exception(ValueError, snapshot):
+        parallel_execution.execute([(1, 0.0), (-1, 1.0)])
+    assert (
+        _execution_logger,
+        logging.ERROR,
+        "Failed to import the worker states.",
+    ) in caplog.record_tuples
+
+
+def test_worker_state_import_error_without_task_error(monkeypatch, caplog) -> None:
+    """A failing import is logged and the outputs are returned."""
+
+    def fail(states):
+        msg = "Import failure."
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(
+        "gemseo.core.parallel_execution.callable_parallel_execution"
+        ".import_worker_states",
+        fail,
+    )
+    parallel_execution = CallableParallelExecution([Recorder()], n_processes=2)
+    outputs = parallel_execution.execute([(1, 0.0), (2, 0.0)])
+    assert all(output is not None for output in outputs)
+    assert (
+        _execution_logger,
+        logging.ERROR,
+        "Failed to import the worker states.",
+    ) in caplog.record_tuples
+
+
+def test_rollback_worker_states() -> None:
+    """The state is rolled back without being exported by an overriding owner."""
+    recorder = Recorder()
+    recorder.records.append(0)
+    marks = mark_worker_states()
+    marks["unknown"] = 0
+    recorder.records.append(1)
+    rollback_worker_states(marks)
+    assert recorder.records == [0]
+    assert recorder.n_exports == 1  # The default rollback exports and drops.
+
+
+def test_export_worker_states_unknown_owner() -> None:
+    """The marks of unregistered owners and the unchanged owners are left out."""
+    recorder = Recorder()
+    unchanged_recorder = Recorder()
+    marks = mark_worker_states()
+    marks["unknown"] = 0
+    recorder.records.append(1)
+    exported = dict(export_worker_states(marks))
+    assert exported[recorder.worker_state_id] == [1]
+    assert "unknown" not in exported
+    assert unchanged_recorder.worker_state_id not in exported
+    assert recorder.records == []
+
+
+def test_worker_state_not_synchronized_with_threads() -> None:
+    """With threads the memory is shared and the synchronization is not used."""
+    recorders = [Recorder(), Recorder()]
+    parallel_execution = CallableParallelExecution(
+        recorders, n_processes=2, use_threading=True
+    )
+    parallel_execution.execute([(1, 0.0), (2, 0.0)])
+    assert [recorder.records for recorder in recorders] == [[1], [2]]
+    assert [recorder.n_exports for recorder in recorders] == [0, 0]
+
+
+def test_worker_state_not_synchronized_in_calling_process() -> None:
+    """With one process the tasks run in the calling process, without sync."""
+    recorder = Recorder()
+    parallel_execution = CallableParallelExecution([recorder], n_processes=1)
+    parallel_execution.execute([(1, 0.0), (2, 0.0)])
+    assert recorder.records == [1, 2]
+    assert recorder.n_exports == 0
+
+
+def test_register_worker_state_owner_again() -> None:
+    """Registering an owner again keeps its identifier."""
+    recorder = Recorder()
+    worker_state_id = recorder.worker_state_id
+    assert _worker_state_owners[worker_state_id] is recorder
+
+    register_worker_state_owner(recorder)
+    assert recorder.worker_state_id == worker_state_id
+
+
+def test_register_worker_state_owner_collision() -> None:
+    """The identifier is regenerated when it is used by a different live object."""
+    recorder = Recorder()
+    worker_state_id = recorder.worker_state_id
+
+    # A copy has the same identifier, which is used by a live object.
+    other = deepcopy(recorder)
+    assert other.worker_state_id != worker_state_id
+    assert _worker_state_owners[other.worker_state_id] is other
+    assert _worker_state_owners[worker_state_id] is recorder
+
+
+def test_register_worker_state_owner_free_identifier() -> None:
+    """The identifier is kept when it is free."""
+    free = Recorder.__new__(Recorder)
+    free._worker_state_id = "free-id"
+    register_worker_state_owner(free)
+    assert free.worker_state_id == "free-id"
+    assert _worker_state_owners["free-id"] is free
+
+
+def test_enable_pickling_for_workers() -> None:
+    """The flag is set in the context only."""
+    assert not is_pickling_for_workers()
+    with enable_pickling_for_workers():
+        assert is_pickling_for_workers()
+    assert not is_pickling_for_workers()
+
+
+def test_enable_pickling_for_workers_exception() -> None:
+    """The flag is reset when the context exits through an exception."""
+
+    def fail() -> None:
+        with enable_pickling_for_workers():
+            msg = "Error"
+            raise ValueError(msg)
+
+    with pytest.raises(ValueError):
+        fail()
+
+    assert not is_pickling_for_workers()
+
+
+class LeanRecorder(Recorder):
+    """A recorder that does not send its records to the workers."""
+
+    def __getstate__(self) -> dict[str, Any]:
+        state = self.__dict__.copy()
+        if is_pickling_for_workers():
+            state["records"] = []
+        return state
+
+    def __call__(self, task: tuple[int, float]) -> int:
+        """Return the number of records known by the process before the task."""
+        n_records = len(self.records)
+        super().__call__(task)
+        return n_records
+
+
+def test_worker_state_not_sent_to_spawned_workers(monkeypatch) -> None:
+    """The records of the calling process are not pickled to start the workers."""
+    monkeypatch.setattr(
+        CallableParallelExecution,
+        "multi_processing_start_method",
+        CallableParallelExecution.MultiProcessingStartMethod.SPAWN,
+    )
+    recorder = LeanRecorder()
+    recorder.records.append(-10)
+    parallel_execution = CallableParallelExecution([recorder], n_processes=2)
+    # Each pool starts workers from the owner that has the records of the previous ones.
+    for first_value in (0, 2):
+        n_known_records = parallel_execution.execute([
+            (first_value, 0.0),
+            (first_value + 1, 0.0),
+        ])
+        assert n_known_records == [0, 0]
+    assert recorder.records == [-10, 0, 1, 2, 3]
+
+
+def test_lean_recorder_keeps_records_in_plain_pickling() -> None:
+    """A normal pickling keeps the records."""
+    recorder = LeanRecorder()
+    recorder.records.append(-10)
+    assert pickle.loads(pickle.dumps(recorder)).records == [-10]  # noqa: S301
+
+
+def test_import_worker_states() -> None:
+    """The states are imported in order and the unknown identifiers are ignored."""
+    recorder = Recorder()
+    import_worker_states([
+        (recorder.worker_state_id, [1]),
+        ("unknown", [100]),
+        (recorder.worker_state_id, [2]),
+    ])
+    assert recorder.records == [1, 2]
+
+
+def test_worker_state_id_not_registered(snapshot) -> None:
+    """The identifier of an owner that is not registered cannot be read."""
+    owner = Recorder.__new__(Recorder)
+    with assert_exception(RuntimeError, snapshot):
+        owner.worker_state_id  # noqa: B018
+
+
+def test_worker_state_owner_abstract_methods() -> None:
+    """The methods of the base class must be implemented."""
+
+    class Incomplete(BaseWorkerStateOwner):
+        pass
+
+    with pytest.raises(TypeError):
+        Incomplete()
+
+
+@pytest.fixture(autouse=True)
+def _restore_worker_state_owners():
+    """Unregister the owners created by a test, which may fail on export."""
+    owners = dict(_worker_state_owners)
+    yield
+    _worker_state_owners.clear()
+    _worker_state_owners.update(owners)
+
+
+class FailingRecorder(Recorder):
+    """A recorder whose rollback, export or import can fail."""
+
+    fail_export = False
+
+    def rollback_worker_state(self, mark: int) -> None:
+        msg = "Rollback failure."
+        raise RuntimeError(msg)
+
+    def export_worker_state(self, mark: int) -> list[int] | None:
+        if self.fail_export:
+            msg = "Export failure."
+            raise RuntimeError(msg)
+        return super().export_worker_state(mark)
+
+    def import_worker_state(self, state: list[int]) -> None:
+        msg = "Import failure."
+        raise RuntimeError(msg)
+
+
+def test_run_task_rollback_error_does_not_mask_task_error(
+    monkeypatch, caplog, snapshot
+) -> None:
+    """A failing rollback does not replace the exception of the failed task."""
+    recorder = FailingRecorder()
+    monkeypatch.setattr(
+        "gemseo.core.parallel_execution.callable_parallel_execution"
+        "._worker_task_callables",
+        lambda task_index, input_: recorder(input_),
+    )
+    with assert_exception(ValueError, snapshot):
+        _run_task(0, (-1, 0.0))
+    assert (
+        _execution_logger,
+        logging.ERROR,
+        "Failed to roll back the worker states.",
+    ) in caplog.record_tuples
+
+
+def test_run_task_export_error_rolls_back(monkeypatch, caplog, snapshot) -> None:
+    """A failing export is raised after an attempt to roll the owners back."""
+    recorder = Recorder()
+    recorder.fail_export = False
+    failing = FailingRecorder()
+    failing.fail_export = True
+    monkeypatch.setattr(
+        "gemseo.core.parallel_execution.callable_parallel_execution"
+        "._worker_task_callables",
+        lambda task_index, input_: (recorder(input_), failing(input_)),
+    )
+    with assert_exception(RuntimeError, snapshot):
+        _run_task(0, (1, 0.0))
+    assert (
+        _execution_logger,
+        logging.ERROR,
+        "Failed to roll back the worker states.",
+    ) in caplog.record_tuples
+    # The owner that could be rolled back was not left with the state of the task.
+    assert recorder.records == []
+
+
+def test_run_task_unpicklable_state_keeps_output(monkeypatch, caplog) -> None:
+    """A state that cannot be pickled is dropped and the task output is kept."""
+    recorder = Recorder()
+    monkeypatch.setattr(
+        "gemseo.core.parallel_execution.callable_parallel_execution"
+        "._worker_task_callables",
+        lambda task_index, input_: recorder(input_),
+    )
+    monkeypatch.setattr(
+        recorder, "export_worker_state", lambda mark: [lambda: None], raising=False
+    )
+    output, states = _run_task(0, (1, 0.0))
+    assert output == getpid()
+    assert pickle.loads(states) == []  # noqa: S301
+    assert (
+        _execution_logger,
+        logging.ERROR,
+        "Failed to serialize the worker states of task indexed 0; they are dropped.",
+    ) in caplog.record_tuples
+
+
+def test_import_worker_states_continues_after_failure(caplog, snapshot) -> None:
+    """A failing owner does not prevent the import of the other deltas."""
+    failing = FailingRecorder()
+    other = Recorder()
+    with assert_exception(RuntimeError, snapshot):
+        import_worker_states([
+            (failing.worker_state_id, [1]),
+            (other.worker_state_id, [2]),
+            (failing.worker_state_id, [3]),
+            (other.worker_state_id, [4]),
+        ])
+    assert other.records == [2, 4]
+    assert (
+        _owner_logger,
+        logging.ERROR,
+        "Failed to import a worker state.",
+    ) in caplog.record_tuples
