@@ -142,8 +142,12 @@ system_design_space.add_real_variable(
 #     When running sub-scenarios in parallel
 #     (`n_processes > 1`),
 #     set `naming="UUID"` for multiprocessing-safe file names.
-#     In parallel mode, `keep_opt_history` does not work
-#     because databases cannot be copied across processes.
+#     In parallel mode, the worker processes send the kept databases
+#     back to the main process,
+#     which costs memory and inter-process communication:
+#     for a large parallel DOE,
+#     use `keep_opt_history=False` with `save_opt_history=True`
+#     so that only the input data and the file paths are sent back.
 system_scenario = MDOScenario(
     [sub_scenario],
     system_design_space,

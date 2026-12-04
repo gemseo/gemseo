@@ -737,6 +737,22 @@ def test_parallel_adapter(tmp_wd, scenario):
     mdo_scenario.add_objective("y_4", minimize=False)
     mdo_scenario.execute(LHS_Settings(n_samples=10, n_processes=2))
     assert len(list(tmp_wd.rglob("test_*.h5"))) == 10
+    # The records made by the worker processes are sent back to the main process.
+    assert len(adapter.input_data_history) == 10
+    assert len(adapter.databases) == 10
+    assert len(adapter.database_file_paths) == 10
+    assert len(adapter.database_file_mtimes) == 10
+    assert {path.name for path in adapter.database_file_paths} == {
+        path.name for path in tmp_wd.rglob("test_*.h5")
+    }
+    assert all(set(data) == {"x_shared"} for data in adapter.input_data_history)
+    # The databases received from the workers have no listener.
+    assert all(
+        database.clear_listeners() == (set(), set()) for database in adapter.databases
+    )
+    # None of the executions was made in the main process.
+    assert adapter.n_local_executions == 0
+    assert adapter.last_local_execution_index is None
 
 
 class SampleWiseDiscipline(Discipline):

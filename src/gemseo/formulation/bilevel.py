@@ -132,7 +132,10 @@ class BiLevel(BaseMDOFormulation[BiLevel_Settings, _SpaceT]):
     made during the run that stores the iteration,
     when the adapter keeps or saves
     the optimization histories of its sub-scenario
-    and is executed in the main process.
+    and has executed the sub-scenario in the main process.
+    The executions reported by worker processes
+    are appended to the history of the adapter after the parallel execution,
+    but they are never paired with an iteration.
     It is also skipped when the cache of the adapter can hold several entries,
     i.e. when it is neither `None` nor a `SimpleCache`,
     as an execution may then be replaced by a cached one
@@ -140,7 +143,10 @@ class BiLevel(BaseMDOFormulation[BiLevel_Settings, _SpaceT]):
     """
 
     __n_executions_at_start: list[int]
-    """The lengths of the input data histories of the adapters at the start of a run."""
+    """The numbers of executions recorded by the adapters in the main process.
+
+    They are the values of `n_local_executions` of the adapters at the start of a run.
+    """
 
     _mda1: BaseMDA | None
     """The first MDA that solves the couplings before sub-scenarios.
@@ -712,13 +718,14 @@ class BiLevel(BaseMDOFormulation[BiLevel_Settings, _SpaceT]):
 
     def pre_execute(self) -> None:  # noqa: D102
         # The executions made by the adapters before this run must not be paired
-        # with its new iterations,
-        # e.g. when the adapters are executed in separate processes
-        # and so do not extend their history in the main process.
+        # with its new iterations.
+        # Only the executions made in the main process are counted:
+        # those reported by worker processes are appended to the history
+        # after the parallel execution and are never paired.
         # The pairings of the previous runs remain valid
         # as they index real executions.
         self.__n_executions_at_start = [
-            len(adapter.input_data_history) for adapter in self._scenario_adapters
+            adapter.n_local_executions for adapter in self._scenario_adapters
         ]
 
     def _record_sub_scenario_executions(self, x_vect: DatabaseKeyType) -> None:
@@ -734,16 +741,17 @@ class BiLevel(BaseMDOFormulation[BiLevel_Settings, _SpaceT]):
             self.__n_executions_at_start,
             strict=True,
         ):
-            # The history did not grow since the start of the run
-            # when it is not kept nor saved,
-            # or when the adapter is executed in separate processes.
+            # No execution was recorded in the main process since the start of the run
+            # when the history is not kept nor saved,
+            # or when the adapter is executed in worker processes,
+            # whose records are never paired.
             # A cache hit after an execution of the run keeps the pairing.
             # The pairing is also unreliable when the cache can hold several entries.
             # It is checked here because the cache can be changed after creation.
-            if len(adapter.input_data_history) > n_executions_at_start and (
+            if adapter.n_local_executions > n_executions_at_start and (
                 adapter.cache is None or isinstance(adapter.cache, SimpleCache)
             ):
-                execution_indices[hashable_x_vect] = len(adapter.input_data_history) - 1
+                execution_indices[hashable_x_vect] = adapter.last_local_execution_index
 
     def _store_optimal_local_design_values(self, x_vect: DatabaseKeyType) -> None:
         """Store the optimal values of the local design variables in the database.

@@ -81,10 +81,12 @@ If `None`, do not change the level of the root logger.""",
         description="""Whether to keep database copies of the sub-scenario adapters
 after each execution.
 Depending on the size of the databases and the number of consecutive
-executions, this can be very memory consuming. If the adapter will be executed in
-parallel, the databases will not be saved to the main process by the
-sub-processes, so this setting should be set to `False` to avoid
-unnecessary memory use in the sub-processes.""",
+executions, this can be very memory consuming.
+If the adapter will be executed in parallel,
+the worker processes send the kept databases back to the main process,
+which costs memory and inter-process communication,
+so this setting should be set to `False` for large parallel runs
+and `save_opt_history` should be used instead.""",
     )
 
     save_opt_history: bool = Field(

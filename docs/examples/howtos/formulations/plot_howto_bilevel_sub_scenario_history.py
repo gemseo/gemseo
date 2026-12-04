@@ -45,11 +45,31 @@ it is a plain [Dataset][gemseo.dataset.dataset.Dataset]
 carrying no optimization metadata;
 it is therefore not meant to be passed to [execute_post][gemseo.execute_post].
 
-!!! warning
-    The sub-scenario histories are not collected
+!!! note
+    The sub-scenario histories are also collected
     when the sub-scenarios are executed in separate processes,
     for example with `BiLevel_Settings(parallel_scenarios=True, multithread_scenarios=False)`,
-    or with a system-level DOE that uses several processes.
+    or with a system-level DOE that uses several processes:
+    the worker processes send them back to the main process
+    at the end of the parallel execution.
+    With `keep_opt_history=True`, the databases of every task are sent back,
+    which can be costly for a large parallel DOE;
+    in this case,
+    use `keep_opt_history=False` with `save_opt_history=True` and `naming="UUID"`
+    so that only the input data and the file paths are sent back.
+    After a parallel run,
+    `get_sub_optimization_result` returns `None`
+    and the executions submitted to a job scheduler are still not recorded in the main process.
+    A sub-scenario execution that fails in a worker process adds no history,
+    unlike in a serial run.
+    With the `NUMBERED` naming and the spawn or forkserver start method,
+    the worker processes write the same files:
+    this is detected when the records are sent back,
+    which are then not imported,
+    so use `naming="UUID"` in parallel.
+    The combined history cannot be rebuilt from the HDF5 files alone,
+    e.g. in a later Python process,
+    as `get_sub_scenario_history_dataset` needs the scenario (result) of the run.
 
 ## Step-by-step guide
 """

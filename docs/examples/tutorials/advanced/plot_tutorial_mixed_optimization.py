@@ -299,9 +299,11 @@ outer_scenario.execute(PYDOE_FULLFACT_Settings(n_samples=9))
 #     [MDOScenarioAdapter][gemseo.scenario.adapter.mdo.MDOScenarioAdapter]
 #     with the argument `naming="UUID"`,
 #     which is multiprocessing-safe.
-#     Running in parallel also means that the option `keep_databases` will not work
-#     because GEMSEO is unable to copy the databases
-#     from the sub-processes to the main process.
+#     When running in parallel,
+#     the sub-processes send the kept databases back to the main process,
+#     which costs memory and inter-process communication:
+#     for a large DOE,
+#     prefer `save_databases=True` to `keep_databases=True`.
 
 # %%
 # ## Step 8 -  Plot the objective and constraint history for the scenario

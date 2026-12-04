@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import logging
+import pickle
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -36,6 +37,15 @@ from typing import TypeVar
 
 from docstring_inheritance import GoogleDocstringInheritanceMeta
 
+from gemseo.core.parallel_execution.base_worker_state_owner import (
+    enable_pickling_for_workers,
+)
+from gemseo.core.parallel_execution.base_worker_state_owner import export_worker_states
+from gemseo.core.parallel_execution.base_worker_state_owner import import_worker_states
+from gemseo.core.parallel_execution.base_worker_state_owner import mark_worker_states
+from gemseo.core.parallel_execution.base_worker_state_owner import (
+    rollback_worker_states,
+)
 from gemseo.util._worker_context import tag_process_worker
 from gemseo.util._worker_context import tag_thread_worker
 from gemseo.util.constant import _enable_parallel_execution
@@ -180,9 +190,47 @@ def _init_thread_worker(parent_id: int, parent_path: Path) -> None:
     tag_thread_worker(parent_id, parent_path)
 
 
-def _run_task(task_index: int, input_: Any) -> Any:
-    """Run a task from the worker module global."""
-    return _worker_task_callables(task_index, input_)
+def _run_task(task_index: int, input_: Any) -> tuple[Any, bytes]:
+    """Run a task from the worker module global and export the state changes.
+
+    The state of the
+    [BaseWorkerStateOwner][gemseo.core.parallel_execution.base_worker_state_owner.BaseWorkerStateOwner]
+    objects changed by the task is exported beside the output,
+    and rolled back so that the worker does not accumulate it across tasks.
+
+    Args:
+        task_index: The index of the task.
+        input_: The input of the task.
+
+    Returns:
+        The output of the task and the pickled list of pairs
+        (owner identifier, state delta).
+        If the states cannot be pickled,
+        they are dropped with an error log
+        so that the output of the successful task is not lost.
+    """
+    marks = mark_worker_states()
+    try:
+        output = _worker_task_callables(task_index, input_)
+        states = export_worker_states(marks)
+    except BaseException:
+        # Roll the state back and discard it, as the task or the export failed,
+        # so that the worker does not accumulate state across the next tasks.
+        # A failure of the rollback must not replace the original error.
+        try:
+            rollback_worker_states(marks)
+        except Exception:
+            logger.exception("Failed to roll back the worker states.")
+        raise
+    try:
+        return output, pickle.dumps(states)
+    except Exception:
+        logger.exception(
+            "Failed to serialize the worker states of task indexed %s; "
+            "they are dropped.",
+            task_index,
+        )
+        return output, pickle.dumps([])
 
 
 class CallableParallelExecution(
@@ -192,6 +240,16 @@ class CallableParallelExecution(
     """Perform a parallel execution of callables.
 
     The inputs must be independent objects.
+
+    When the tasks run in worker processes,
+    the state of the
+    [BaseWorkerStateOwner][gemseo.core.parallel_execution.base_worker_state_owner.BaseWorkerStateOwner]
+    objects that they changed is reported to the calling process
+    once all the tasks are done, in the order of the tasks.
+    A task that fails reports no state:
+    what it changed before failing is discarded,
+    unlike in a serial run where the changes are kept.
+    This is not needed with threads, as the memory is shared.
     """
 
     MultiProcessingStartMethod = MultiProcessingStartMethod
@@ -330,6 +388,17 @@ class CallableParallelExecution(
         Returns:
             The computed outputs.
 
+        Note:
+            With worker processes,
+            the state of the
+            [BaseWorkerStateOwner][gemseo.core.parallel_execution.base_worker_state_owner.BaseWorkerStateOwner]
+            objects changed by the tasks is imported in the calling process
+            after all the tasks, in the order of the task indices,
+            even when a task raised an exception to be re-raised.
+            A failure of the import is logged, and the outputs are still returned.
+            This is neither done with threads, where the memory is shared,
+            nor with a single process, where the tasks run in the calling process.
+
         Warning:
             This class relies on multiprocessing features, it is therefore
             necessary to protect its execution with an `if __name__ == '__main__':`
@@ -347,40 +416,74 @@ class CallableParallelExecution(
 
         ordered_outputs: list[ReturnT | None] = [None] * n_tasks
         re_raise: Exception | None = None
+        states_by_task: dict[int, list[tuple[str, Any]]] = {}
 
-        with self._build_executor(task_callables, n_tasks) as executor:
-            futures: dict[Future[ReturnT], int] = {}
-            # For threading, dispatch through ``task_callables`` directly so that
-            # concurrently-running parallel pools in the same process do not
-            # clobber each other through the worker module global.
-            fn = task_callables if self.use_threading else _run_task
-            for task_index, input_ in enumerate(inputs):
-                # Delay the next processes execution after the first one.
-                if self.wait_time_between_fork > 0 and task_index > 0:
-                    time.sleep(self.wait_time_between_fork)
-                future = executor.submit(fn, task_index, input_)
-                futures[future] = task_index
+        try:
+            with self._build_executor(task_callables, n_tasks) as executor:
+                futures: dict[Future[Any], int] = {}
+                # For threading, dispatch through ``task_callables`` directly so that
+                # concurrently-running parallel pools in the same process do not
+                # clobber each other through the worker module global.
+                fn: Callable[[int, Any], Any] = (
+                    task_callables if self.use_threading else _run_task
+                )
+                for task_index, input_ in enumerate(inputs):
+                    # Delay the next processes execution after the first one.
+                    if self.wait_time_between_fork > 0 and task_index > 0:
+                        time.sleep(self.wait_time_between_fork)
+                    # Under spawn and forkserver, the workers are started
+                    # by the first submission, which pickles the task callables.
+                    with enable_pickling_for_workers():
+                        future = executor.submit(fn, task_index, input_)
+                    futures[future] = task_index
 
-            if task_submitted_callback is not None:
-                task_submitted_callback()
+                if task_submitted_callback is not None:
+                    task_submitted_callback()
 
-            for future in as_completed(futures):
-                index = futures[future]
-                try:
-                    output = future.result()
-                except Exception as err:
-                    logger.exception("Failed to execute task indexed %s", index)
-                    # Stop the execution only for required exceptions.
-                    # Otherwise, keep retrieving the remaining outputs.
-                    if isinstance(err, self.__exceptions_to_re_raise):
-                        re_raise = err
-                        for pending in futures:
-                            pending.cancel()
-                        break
-                else:
-                    ordered_outputs[index] = output
-                    for callback in exec_callbacks:
-                        callback(index, output)
+                for future in as_completed(futures):
+                    index = futures[future]
+                    try:
+                        result = future.result()
+                    except Exception as err:
+                        logger.exception("Failed to execute task indexed %s", index)
+                        # Stop the execution only for required exceptions.
+                        # Otherwise, keep retrieving the remaining outputs.
+                        if isinstance(err, self.__exceptions_to_re_raise):
+                            re_raise = err
+                            for pending in futures:
+                                pending.cancel()
+                            break
+                    else:
+                        if self.use_threading:
+                            output = result
+                        else:
+                            output, serialized_states = result
+                            try:
+                                states_by_task[index] = pickle.loads(  # noqa: S301
+                                    serialized_states
+                                )
+                            except Exception:
+                                # Drop the states but keep the output of the task.
+                                logger.exception(
+                                    "Failed to deserialize the worker states "
+                                    "of task indexed %s; they are dropped.",
+                                    index,
+                                )
+                        ordered_outputs[index] = output
+                        for callback in exec_callbacks:
+                            callback(index, output)
+        finally:
+            # Report the states received so far, even when an exception is raised.
+            # A failure of the import is logged and neither replaces the exception
+            # in flight nor discards the outputs.
+            try:
+                import_worker_states(
+                    state
+                    for _, states in sorted(states_by_task.items())
+                    for state in states
+                )
+            except Exception:
+                logger.exception("Failed to import the worker states.")
 
         if re_raise is not None:
             raise re_raise

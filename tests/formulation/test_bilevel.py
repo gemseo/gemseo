@@ -19,9 +19,11 @@
 from __future__ import annotations
 
 import logging
+import pickle
 from copy import deepcopy
 from pathlib import Path
 from typing import TYPE_CHECKING
+from typing import Any
 
 import pytest
 from numpy import array
@@ -1317,3 +1319,79 @@ def test_catalog_variables_feeding_the_same_property(in_sub_scenario, snapshot) 
 
     with assert_exception(ValueError, snapshot):
         BiLevel(OptimizationProblem(design_space), scenarios)
+
+
+@pytest.fixture
+def scenario_with_imported_executions() -> tuple[Any, ...]:
+    """A scenario whose adapter has imported the executions of a worker process.
+
+    Returns:
+        The formulation, the adapter, the sub-scenario execution indices,
+        the worker, which is a copy of the adapter,
+        and the mark of the worker states before its executions.
+    """
+    design_space = DesignSpace()
+    design_space.add_real_variable("x", lower_bound=0.0, upper_bound=1.0, value=0.5)
+    design_space.add_real_variable("y", lower_bound=0.0, upper_bound=1.0, value=0.5)
+    sub_scenario = MDOScenario(
+        [AnalyticDiscipline({"z": "x+y"})],
+        design_space.filter(["y"], copy=True),
+        name="Sub",
+    )
+    sub_scenario.add_objective("z")
+    sub_scenario.set_algorithm(CustomDOE_Settings(samples=array([[0.0], [1.0]])))
+    scenario = MDOScenario(
+        [sub_scenario],
+        design_space.filter(["x"], copy=True),
+        formulation_settings=BiLevel_Settings(keep_opt_history=True),
+    )
+    scenario.add_objective("z")
+    formulation = scenario.formulation
+    adapter = formulation.scenario_adapters[0]
+    indices = formulation.sub_scenario_execution_indices[0]
+
+    formulation.pre_execute()
+    adapter.execute({"x": array([0.3])})
+    # A worker process, i.e. a copy of the adapter, executes the adapter twice.
+    worker = pickle.loads(pickle.dumps(adapter))
+    mark = worker._EvaluationScenarioAdapter__execution_recorder.mark_worker_state()
+    worker.execute({"x": array([0.6])})
+    worker.execute({"x": array([0.9])})
+    adapter._EvaluationScenarioAdapter__execution_recorder.import_worker_state(
+        worker._EvaluationScenarioAdapter__execution_recorder.export_worker_state(mark)
+    )
+    return formulation, adapter, indices, worker, mark
+
+
+def test_pairing_ignores_executions_imported_from_worker_processes(
+    scenario_with_imported_executions,
+) -> None:
+    """Check the pairing is made with the last execution of the main process.
+
+    An iteration of the system-level database is paired with the last execution
+    of the adapter made in the main process,
+    and not with the records imported from the worker processes,
+    even though they are the last ones of the history of the adapter.
+    """
+    formulation, adapter, indices, _, _ = scenario_with_imported_executions
+    assert len(adapter.input_data_history) == 3
+
+    # A cache hit of the adapter: the new iteration has the last local execution.
+    formulation._record_sub_scenario_executions(array([0.3]))
+    assert list(indices.values()) == [0]
+    assert adapter.last_local_execution_index == 0
+
+
+def test_pairing_ignores_run_that_only_imports_executions(
+    scenario_with_imported_executions,
+) -> None:
+    """Check that a run that only imports records pairs nothing."""
+    formulation, adapter, indices, worker, mark = scenario_with_imported_executions
+    indices.clear()
+    formulation.pre_execute()
+    worker.execute({"x": array([0.1])})
+    adapter._EvaluationScenarioAdapter__execution_recorder.import_worker_state(
+        worker._EvaluationScenarioAdapter__execution_recorder.export_worker_state(mark)
+    )
+    formulation._record_sub_scenario_executions(array([0.1]))
+    assert not indices

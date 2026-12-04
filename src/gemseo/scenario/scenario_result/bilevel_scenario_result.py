@@ -296,6 +296,10 @@ class BiLevelScenarioResult(ScenarioResult):
         and so is not meant to be passed to
         [execute_post][gemseo.execute_post].
 
+        When the sub-scenarios run in worker processes,
+        e.g. with a system-level DOE using several processes,
+        the executions are listed in the order of the tasks.
+
         Args:
             index: The index of the sub-optimization problem,
                 between 0 and N-1 where N is the number of sub-optimization problems.
@@ -335,8 +339,9 @@ class BiLevelScenarioResult(ScenarioResult):
             if scenario_adapter.keep_databases or scenario_adapter.save_databases:
                 msg = (
                     "No sub-scenario history is available; "
-                    "the sub-scenario histories are not collected "
-                    "when the sub-scenarios are executed in separate processes."
+                    "the sub-scenario was not executed "
+                    "or its executions were not recorded in the main process, "
+                    "e.g. when they are submitted to a job scheduler."
                 )
                 raise ValueError(msg)
 
