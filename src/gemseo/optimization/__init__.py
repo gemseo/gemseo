@@ -57,6 +57,15 @@ if TYPE_CHECKING:
     from gemseo.optimization.nlopt.settings.nlopt_slsqp_settings import (  # noqa: F401
         NLOPT_SLSQP_Settings,
     )
+    from gemseo.optimization.penalty.settings.sine_penalty_optimization import (  # noqa: F401
+        SinePenaltyOptimization_Settings,
+    )
+    from gemseo.optimization.penalty.strategy.settings.joines_houck_additive import (  # noqa: F401
+        JoinesHouckAdditivePenalty_Settings,
+    )
+    from gemseo.optimization.penalty.strategy.settings.static_additive import (  # noqa: F401
+        StaticAdditivePenalty_Settings,
+    )
     from gemseo.optimization.problem import OptimizationProblem  # noqa: F401
     from gemseo.optimization.scipy_global.settings.basinhopping import (  # noqa: F401
         BASINHOPPING_Settings,
@@ -114,6 +123,10 @@ _name_to_location: Final[Mapping[str, str]] = MappingProxyType({
     "INTERIOR_POINT_Settings": (
         "scipy_linprog.settings.highs_interior_point:INTERIOR_POINT_Settings"
     ),
+    "JoinesHouckAdditivePenalty_Settings": (
+        "penalty.strategy.settings.joines_houck_additive:"
+        "JoinesHouckAdditivePenalty_Settings"
+    ),
     "L_BFGS_B_Settings": "scipy_local.settings.lbfgsb:L_BFGS_B_Settings",
     "MILP_Settings": "scipy_milp.settings.scipy_milp_settings:MILP_Settings",
     "MNBI_Settings": "mnbi.settings.mnbi_settings:MNBI_Settings",
@@ -138,6 +151,12 @@ _name_to_location: Final[Mapping[str, str]] = MappingProxyType({
     "OptimizationProblem": "problem:OptimizationProblem",
     "SHGO_Settings": "scipy_global.settings.shgo:SHGO_Settings",
     "SLSQP_Settings": "scipy_local.settings.slsqp:SLSQP_Settings",
+    "SinePenaltyOptimization_Settings": (
+        "penalty.settings.sine_penalty_optimization:SinePenaltyOptimization_Settings"
+    ),
+    "StaticAdditivePenalty_Settings": (
+        "penalty.strategy.settings.static_additive:StaticAdditivePenalty_Settings"
+    ),
     "TNC_Settings": "scipy_local.settings.tnc:TNC_Settings",
 })
 

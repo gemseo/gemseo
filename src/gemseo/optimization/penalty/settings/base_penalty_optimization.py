@@ -93,3 +93,15 @@ when they are set explicitly,
 since the constraints of the sub-problems are the ones of the problem;
 otherwise, the sub-driver keeps its own.""",
     )
+
+    reoptimize_continuous_variables: bool = Field(
+        default=False,
+        description="""Whether to re-optimize the real variables at the end of the run.
+
+The integer and discrete variables are fixed
+at the projection of the last outer iterate onto their admissible values,
+which the driver defines,
+and the real ones are re-optimized without penalty,
+so that the constraints hold despite this projection.
+This last sub-problem does not count towards `max_iter`.""",
+    )
