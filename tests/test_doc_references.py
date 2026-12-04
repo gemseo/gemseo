@@ -139,3 +139,11 @@ def test_citations_are_defined(page_path: Path) -> None:
     """
     keys = get_citation_keys(page_path.read_text(encoding="utf-8"))
     assert not keys.difference(get_bib_keys())
+
+
+def test_example_sources_are_not_built() -> None:
+    """Check that the sources of the examples are excluded from the docs build."""
+    config = (doc_path.parent / "mkdocs-fast.yml").read_text(encoding="utf-8")
+    assert re.search(
+        r"^exclude_docs: \|\n(?:  .*\n)*  /examples/$", config, re.MULTILINE
+    )
