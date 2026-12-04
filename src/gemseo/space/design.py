@@ -69,6 +69,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
     from collections.abc import Sequence
 
+    import h5py
     from numpy import float64
     from numpy import int64
     from prettytable import PrettyTable
@@ -1326,8 +1327,8 @@ class DesignSpace(
             self, file_path, append=append, hdf_node_path=hdf_node_path
         )
 
-    def _to_hdf(self, file_path: StrPath, append: bool, hdf_node_path: str) -> None:  # noqa: D102
-        self.to_hdf(file_path, append=append, hdf_node_path=hdf_node_path)
+    def _to_hdf_group(self, group: h5py.Group) -> None:  # noqa: D102
+        _design_space_io.to_hdf_group(self, group)
 
     @classmethod
     def from_hdf(cls, file_path: StrPath, hdf_node_path: str = "") -> DesignSpace:

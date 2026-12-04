@@ -149,7 +149,7 @@ class HDFDatabase:
     """A buffer of input values.
 
     To temporary save the last input values that have been stored before calling
-    `to_file()`.
+    `to_group()`.
     It is used to append the exported HDF file.
     The keys are the arrays hashes, they are used to check whether an array is already
     stored. This is way much faster than using a list of arrays when checking
@@ -161,7 +161,7 @@ class HDFDatabase:
 
     This is used to emit this warning only once, as the HDF file never gets a
     design space group for a non-design space input space, which would otherwise
-    make the warning fire on every call to [to_file][.HDFDatabase.to_file].
+    make the warning fire on every call to `to_group()`.
     """
 
     def __init__(self) -> None:  # noqa:D107
@@ -512,21 +512,25 @@ class HDFDatabase:
             index_dataset, keys_group, values_group, output_values
         )
 
-    def to_file(
-        self,
+    @staticmethod
+    def check_is_exportable(
         database: Database,
-        file_path: StrPath = "optimization_history.h5",
-        append: bool = False,
+        file_path: StrPath,
+        append: bool,
         hdf_node_path: str = "",
     ) -> None:
-        """Export the optimization database to an HDF file.
+        """Check that the database can be exported to an HDF file node.
+
+        This check is to be run before opening the file,
+        so that the file is left untouched
+        instead of holding a database without its design space.
 
         Args:
             database: The database to export.
             file_path: The path of the HDF file.
-            append: Whether to append the data to the file.
-            hdf_node_path: The path of the HDF node in which
-                the database should be exported.
+            append: Whether the data will be appended to the file.
+            hdf_node_path: The path of the HDF node
+                in which the database will be exported.
                 If empty, the root node is considered.
 
         Raises:
@@ -538,59 +542,60 @@ class HDFDatabase:
                 `gemseo.space._design.io.check_catalogs_are_unchanged`.
         """
         input_space = database.input_space
-        if input_space:
-            # Checked before the file is opened,
-            # so that the file is left untouched
-            # instead of holding a database without its design space.
-            check_catalogs_are_hdf_writable(input_space)
-            if append:
-                # The design space stored in the file is never rewritten
-                # when appending, so input values appended with another catalog
-                # would be positions in a catalog the file does not hold.
-                check_stored_catalogs_are_unchanged(
-                    input_space, file_path, hdf_node_path
-                )
+        if not input_space:
+            return
 
-        with h5py.File(file_path, "a" if append else "w") as h5file:
-            if hdf_node_path:
-                h5file = h5file.require_group(hdf_node_path)
-            design_vars_grp = h5file.require_group("x")
-            keys_group = h5file.require_group("k")
-            values_group = h5file.require_group("v")
-            index_dataset = 0
+        check_catalogs_are_hdf_writable(input_space)
+        if append:
+            # The design space stored in the file is never rewritten
+            # when appending, so input values appended with another catalog
+            # would be positions in a catalog the file does not hold.
+            check_stored_catalogs_are_unchanged(input_space, file_path, hdf_node_path)
 
-            # The append mode loops over the last stored entries in order to
-            # check whether some new outputs have been added.
-            # However, if the hdf file has been re-written by a previous function
-            # (such as OptimizationProblem.to_file),
-            # there is no existing database inside the hdf file.
-            # In such case, we have to check whether the design
-            # variables group exists because otherwise the function tries to
-            # append something empty.
-            if append and len(design_vars_grp) != 0:
-                input_values_to_idx = {
-                    value: key for key, value in enumerate(database.keys())
-                }
+    def to_group(self, database: Database, group: h5py.Group, append: bool) -> None:
+        """Export the optimization database to an open HDF group.
 
-                for input_values in self.__pending_arrays.values():
-                    output_values = database[input_values]
-                    index_dataset = input_values_to_idx[input_values]
+        The design space is written into the group
+        if the input space of the database is a design space.
 
-                    if str(index_dataset) in design_vars_grp:
-                        self.__append_hdf_output(
-                            index_dataset, keys_group, values_group, output_values
-                        )
-                    else:
-                        self.__create_hdf_input_output(
-                            index_dataset,
-                            design_vars_grp,
-                            keys_group,
-                            values_group,
-                            input_values,
-                            output_values,
-                        )
-            else:
-                for input_values, output_values in database.items():
+        Args:
+            database: The database to export.
+            group: The open HDF group in which the database should be exported.
+            append: Whether to append the data to the group.
+
+        Raises:
+            ValueError: If the group already stores a design space
+                with a different structure or different catalogs
+                than the input space of the database,
+                see `gemseo.space._design.io.to_hdf_group`.
+        """
+        design_vars_grp = group.require_group("x")
+        keys_group = group.require_group("k")
+        values_group = group.require_group("v")
+
+        # The append mode loops over the last stored entries in order to
+        # check whether some new outputs have been added.
+        # However, if the hdf file has been re-written by a previous function
+        # (such as OptimizationProblem.to_file),
+        # there is no existing database inside the hdf file.
+        # In such case, we have to check whether the design
+        # variables group exists because otherwise the function tries to
+        # append something empty.
+        if append and len(design_vars_grp) != 0:
+            pending_arrays = tuple(self.__pending_arrays.values())
+            # The pending arrays are the latest entries of the database,
+            # except after loading a file, where they are all the entries,
+            # so find all the indices in a single pass over the entries.
+            for input_values, index_dataset in zip(
+                pending_arrays, database._get_indices(pending_arrays), strict=True
+            ):
+                output_values = database[input_values]
+
+                if str(index_dataset) in design_vars_grp:
+                    self.__append_hdf_output(
+                        index_dataset, keys_group, values_group, output_values
+                    )
+                else:
                     self.__create_hdf_input_output(
                         index_dataset,
                         design_vars_grp,
@@ -599,41 +604,51 @@ class HDFDatabase:
                         input_values,
                         output_values,
                     )
-                    index_dataset += 1
+        else:
+            for index_dataset, (input_values, output_values) in enumerate(
+                database.items()
+            ):
+                self.__create_hdf_input_output(
+                    index_dataset,
+                    design_vars_grp,
+                    keys_group,
+                    values_group,
+                    input_values,
+                    output_values,
+                )
 
-            if input_space and (not append or design_space_group not in h5file):
-                try:
-                    input_space._to_hdf(
-                        file_path, append=True, hdf_node_path=hdf_node_path
+        input_space = database.input_space
+        if input_space and (not append or design_space_group not in group):
+            try:
+                input_space._to_hdf_group(group)
+            except NotImplementedError:
+                if not self.__non_design_space_warned:
+                    # The design space group is never created in this case,
+                    # so this warning is emitted once and not on every append.
+                    logger.warning(
+                        "The %s cannot be written to the HDF file %s "
+                        "because it is not a design space; "
+                        "the database is written without it.",
+                        type(input_space).__name__,
+                        group.file.filename,
                     )
-                except NotImplementedError:
-                    if not self.__non_design_space_warned:
-                        # The design space group is never created in this case,
-                        # so this warning is emitted once and not on every append.
-                        logger.warning(
-                            "The %s cannot be written to the HDF file %s "
-                            "because it is not a design space; "
-                            "the database is written without it.",
-                            type(input_space).__name__,
-                            file_path,
-                        )
-                        self.__non_design_space_warned = True
+                    self.__non_design_space_warned = True
 
-            # Merged with whatever the file already holds,
-            # rather than overwritten, when appending,
-            # so that appending twice does not drop the names a first export
-            # wrote and this database does not carry in memory.
-            relaxed_variable_names = set(database.relaxed_variable_names)
-            if append:
-                relaxed_variable_names.update(
-                    name.decode() if isinstance(name, bytes) else name
-                    for name in h5file.attrs.get(_relaxed_variable_names_attr, ())
-                )
+        # Merged with whatever the file already holds,
+        # rather than overwritten, when appending,
+        # so that appending twice does not drop the names a first export
+        # wrote and this database does not carry in memory.
+        relaxed_variable_names = set(database.relaxed_variable_names)
+        if append:
+            relaxed_variable_names.update(
+                name.decode() if isinstance(name, bytes) else name
+                for name in group.attrs.get(_relaxed_variable_names_attr, ())
+            )
 
-            if relaxed_variable_names:
-                h5file.attrs[_relaxed_variable_names_attr] = array(
-                    sorted(relaxed_variable_names), dtype=bytes_
-                )
+        if relaxed_variable_names:
+            group.attrs[_relaxed_variable_names_attr] = array(
+                sorted(relaxed_variable_names), dtype=bytes_
+            )
 
         self.__pending_arrays.clear()
 
@@ -770,7 +785,7 @@ class HDFDatabase:
             data.wrapped_array, existing_array.wrapped_array
         ):
             # A pending array may outlive the store() call that created it
-            # (until the next to_file()), so it must not alias a caller-owned,
+            # (until the next to_group()), so it must not alias a caller-owned,
             # potentially mutable array.
             data.copy_wrapped_array()
             self.__pending_arrays[data_hash] = data

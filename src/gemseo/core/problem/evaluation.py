@@ -48,6 +48,7 @@ from gemseo.dataset.io_dataset import IODataset
 from gemseo.util.constant import _check_desvars_bounds
 from gemseo.util.constant import _enable_working_database
 from gemseo.util.derivative.approximation_mode import ApproximationMode
+from gemseo.util.hdf5 import open_hdf5_node
 from gemseo.util.string import MultiLineString
 from gemseo.util.string import pretty_str
 from gemseo.util.typing import RealArray
@@ -58,6 +59,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from collections.abc import Mapping
 
+    import h5py
     from numpy import ndarray
 
     from gemseo.core.function.array_function import ArrayFunction
@@ -1263,8 +1265,22 @@ class EvaluationProblem(BaseProblem, Generic[_SpaceT]):
         """
         msg = "Exporting the evaluation problem to the file %s"
         if hdf_node_path:
-            logger.info(msg + " at node %s", file_path, hdf_node_path)  # noqa: G003
+            logger.debug(msg + " at node %s", file_path, hdf_node_path)  # noqa: G003
         else:
-            logger.info(msg, file_path)
+            logger.debug(msg, file_path)
 
-        self.database.to_hdf(file_path, append=append, hdf_node_path=hdf_node_path)
+        self.database._check_is_hdf_exportable(file_path, append, hdf_node_path)
+        with open_hdf5_node(file_path, append, hdf_node_path) as group:
+            self._to_hdf_group(group, append)
+
+    def _to_hdf_group(self, group: h5py.Group, append: bool) -> None:
+        """Export the evaluation history and results to an open HDF group.
+
+        Args:
+            group: The open HDF group in which the evaluation problem
+                should be exported.
+            append: Whether to append the data to the group if not empty.
+                Otherwise,
+                overwrite data.
+        """
+        self.database._to_hdf_group(group, append)

@@ -287,6 +287,87 @@ def test_append_export(tmp_wd, each_iter, node) -> None:
             assert value == pytest.approx(new_database[x][key])
 
 
+def test_append_export_after_reload(tmp_wd) -> None:
+    """Check that appending to a reloaded database writes each entry at its index."""
+    n_entries = 50
+    database = Database()
+    for i in range(n_entries):
+        database.store(full(2, i), {"y": float(i)})
+
+    file_path = "db.hdf5"
+    database.to_hdf(file_path)
+    reloaded_database = Database.from_hdf(file_path)
+    reloaded_database.store(full(2, n_entries), {"y": float(n_entries)})
+    reloaded_database.to_hdf(file_path, append=True)
+
+    new_database = Database.from_hdf(file_path)
+    assert len(new_database) == n_entries + 1
+    for i in range(n_entries + 1):
+        assert new_database[full(2, i)]["y"] == i
+
+
+@pytest.fixture
+def database_with_ten_entries() -> Database:
+    """A database with ten entries, whose input values are 0., ..., 9. in order."""
+    database = Database()
+    for i in range(10):
+        database.store(full(1, i), {})
+    return database
+
+
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        ((9,), [9]),
+        ((8, 9), [8, 9]),
+        ((9, 8), [9, 8]),
+        ((2, 7, 2), [2, 7, 2]),
+        (range(10), list(range(10))),
+        ((), []),
+    ],
+    ids=["last", "last two", "last two reversed", "duplicate", "all", "none"],
+)
+def test_get_indices(database_with_ten_entries, values, expected) -> None:
+    """Check that the indices of input values are returned in their order."""
+    input_values = [HashableNdarray(full(1, i)) for i in values]
+    assert database_with_ten_entries._get_indices(input_values) == expected
+
+
+def test_get_indices_stops_at_earliest_input_value(monkeypatch) -> None:
+    """Check that the scan of the keys stops at the earliest input value."""
+    database = Database()
+    for i in range(1000):
+        database.store(full(1, i), {})
+
+    input_values = [HashableNdarray(full(1, i)) for i in (998, 999)]
+    n_hashes = 0
+    hash_ = HashableNdarray.__hash__
+
+    def count_hashes(self):
+        nonlocal n_hashes
+        n_hashes += 1
+        return hash_(self)
+
+    monkeypatch.setattr(HashableNdarray, "__hash__", count_hashes)
+    assert database._get_indices(input_values) == [998, 999]
+    assert n_hashes < 100
+
+
+def test_get_indices_missing_input_value(database_with_ten_entries, snapshot) -> None:
+    """Check that a missing input value raises a KeyError."""
+    with assert_exception(KeyError, snapshot):
+        database_with_ten_entries._get_indices([HashableNdarray(full(1, 10))])
+
+
+def test_get_indices_first_missing_input_value(
+    database_with_ten_entries, snapshot
+) -> None:
+    """Check that the error mentions the first missing input value."""
+    input_values = [HashableNdarray(full(1, i)) for i in (3, 12, 11)]
+    with assert_exception(KeyError, snapshot):
+        database_with_ten_entries._get_indices(input_values)
+
+
 def test_get_x_at_iteration_except(problem) -> None:
     """Tests exception in get_x_vect."""
     with pytest.raises(ValueError):

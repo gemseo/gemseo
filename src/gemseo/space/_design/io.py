@@ -55,6 +55,7 @@ from gemseo.space.variable.factory import deterministic_variable_factory
 from gemseo.space.variable.numeric import BaseNumericVariable
 from gemseo.util._numpy import int64_dtype
 from gemseo.util.hdf5 import get_hdf5_group
+from gemseo.util.hdf5 import open_hdf5_node
 from gemseo.util.string import convert_strings_to_iterable
 from gemseo.util.string import pretty_str
 
@@ -382,8 +383,6 @@ def to_hdf(
             HDF, see
             [Catalog.check_hdf_writable][gemseo.space.catalog.catalog.Catalog.check_hdf_writable].
     """
-    mode = "a" if append else "w"
-
     # Every catalog is checked before the file is opened, so a design space
     # holding a catalog that cannot be written (e.g. an object property, a
     # datetime property, or a bad property name) leaves the file on disk
@@ -391,88 +390,108 @@ def to_hdf(
     # half-written, unreadable design space (append=True).
     check_catalogs_are_hdf_writable(design_space)
 
-    with h5py.File(file_path, mode) as h5file:
-        if hdf_node_path:
-            h5file = h5file.require_group(hdf_node_path)
+    with open_hdf5_node(file_path, append, hdf_node_path) as group:
+        to_hdf_group(design_space, group)
 
-        space_group = h5file.get(design_space_group)
-        if space_group is None:
-            space_group = h5file.create_group(design_space_group)
-            space_group.create_dataset(
-                names_group, data=array(tuple(design_space.variables), dtype=bytes_)
-            )
-        else:
-            # Both checks run before anything is written,
-            # so a failing one leaves the file untouched.
-            _check_structure_is_unchanged(design_space, space_group, file_path)
-            check_catalogs_are_unchanged(design_space, space_group, file_path)
 
-        for name, variable in design_space.variables.items():
-            variable_group = space_group.require_group(name)
+def to_hdf_group(design_space: DesignSpace, group: h5py.Group) -> None:
+    """Export the design space to an open HDF group.
 
-            if isinstance(variable, DiscreteVariable):
-                # A variable cannot lose its choices from one export to the next:
-                # _check_structure_is_unchanged() rejects a change of type.
-                _write_dataset(
-                    variable_group,
-                    choices_group,
-                    array(variable.choices, copy=False),
-                )
+    The design space group is created if the group does not contain one,
+    and its structure and catalogs are checked otherwise.
+    The caller must check before opening the file
+    that the catalogs can be written to HDF,
+    see `gemseo.space._design.io.check_catalogs_are_hdf_writable`,
+    so that a failure leaves the file untouched.
 
-            if (
-                isinstance(variable, CatalogVariable)
-                and catalog_group not in variable_group
-            ):
-                # A stored catalog is equal to this one,
-                # as check_catalogs_are_unchanged() passed,
-                # so it is only written when missing.
-                # The catalog was already checked writable above,
-                # before the file was opened.
-                variable.catalog.write_hdf(variable_group.create_group(catalog_group))
+    Args:
+        design_space: The design space.
+        group: The open HDF group in which the design space is exported.
+            The rest of the group is left untouched.
 
-            # The labels of a catalog variable are those of its catalog,
-            # which is stored above.
-            if variable.type == VariableType.CATEGORICAL:
-                # The labels may be non-ASCII, hence variable-length UTF-8 strings.
-                _write_dataset(
-                    variable_group,
-                    labels_group,
-                    array(variable.labels, dtype=h5py.string_dtype()),
-                )
+    Raises:
+        ValueError: If the group already stores a design space with a different
+            structure or different catalogs.
+    """
+    file_path = group.file.filename
+    space_group = group.get(design_space_group)
+    if space_group is None:
+        space_group = group.create_group(design_space_group)
+        space_group.create_dataset(
+            names_group, data=array(tuple(design_space.variables), dtype=bytes_)
+        )
+    else:
+        # Both checks run before anything is written,
+        # so a failing one leaves the group untouched.
+        _check_structure_is_unchanged(design_space, space_group, file_path)
+        check_catalogs_are_unchanged(design_space, space_group, file_path)
 
-            _write_dataset(
-                variable_group, size_group, array(variable.size, dtype=int64_dtype)
-            )
-            if isinstance(variable, BaseNumericVariable):
-                _write_dataset(
-                    variable_group, lb_group, array(variable.lower_bound, copy=False)
-                )
-                _write_dataset(
-                    variable_group, ub_group, array(variable.upper_bound, copy=False)
-                )
+    for name, variable in design_space.variables.items():
+        variable_group = space_group.require_group(name)
 
+        if isinstance(variable, DiscreteVariable):
+            # A variable cannot lose its choices from one export to the next:
+            # _check_structure_is_unchanged() rejects a change of type.
             _write_dataset(
                 variable_group,
-                var_type_group,
-                array([variable.type] * variable.size, dtype="bytes"),
+                choices_group,
+                array(variable.choices, copy=False),
             )
 
-            value = design_space._current_value.get(name)
-            if value is None:
-                if value_group in variable_group:
-                    del variable_group[value_group]
-            elif isinstance(variable, BaseCategoricalVariable):
-                # The file stores the label, not its position among the labels.
-                _write_dataset(
-                    variable_group,
-                    value_group,
-                    array(
-                        [str(label) for label in variable.decode(value)],
-                        dtype=h5py.string_dtype(),
-                    ),
-                )
-            else:
-                _write_dataset(variable_group, value_group, _to_real(value))
+        if (
+            isinstance(variable, CatalogVariable)
+            and catalog_group not in variable_group
+        ):
+            # A stored catalog is equal to this one,
+            # as check_catalogs_are_unchanged() passed,
+            # so it is only written when missing.
+            # The catalog was already checked writable above,
+            # before the file was opened.
+            variable.catalog.write_hdf(variable_group.create_group(catalog_group))
+
+        # The labels of a catalog variable are those of its catalog,
+        # which is stored above.
+        if variable.type == VariableType.CATEGORICAL:
+            # The labels may be non-ASCII, hence variable-length UTF-8 strings.
+            _write_dataset(
+                variable_group,
+                labels_group,
+                array(variable.labels, dtype=h5py.string_dtype()),
+            )
+
+        _write_dataset(
+            variable_group, size_group, array(variable.size, dtype=int64_dtype)
+        )
+        if isinstance(variable, BaseNumericVariable):
+            _write_dataset(
+                variable_group, lb_group, array(variable.lower_bound, copy=False)
+            )
+            _write_dataset(
+                variable_group, ub_group, array(variable.upper_bound, copy=False)
+            )
+
+        _write_dataset(
+            variable_group,
+            var_type_group,
+            array([variable.type] * variable.size, dtype="bytes"),
+        )
+
+        value = design_space._current_value.get(name)
+        if value is None:
+            if value_group in variable_group:
+                del variable_group[value_group]
+        elif isinstance(variable, BaseCategoricalVariable):
+            # The file stores the label, not its position among the labels.
+            _write_dataset(
+                variable_group,
+                value_group,
+                array(
+                    [str(label) for label in variable.decode(value)],
+                    dtype=h5py.string_dtype(),
+                ),
+            )
+        else:
+            _write_dataset(variable_group, value_group, _to_real(value))
 
 
 def _check_domain_payload(

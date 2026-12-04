@@ -528,6 +528,9 @@ class EvaluationScenario(BaseMonitoredProcess, Generic[_SpaceT]):
                 if max_iteration != 0:
                     problem.evaluation_counter.current = max_iteration
 
+        logger.info(
+            "Backing up the evaluations to the file %s.", self._backup_file_path
+        )
         problem.add_listener(
             self._write_backup_file,
             at_each_iteration=at_each_iteration,
