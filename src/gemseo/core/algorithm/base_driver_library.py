@@ -159,6 +159,14 @@ class BaseDriverLibrary(
     _support_sparse_jacobian: ClassVar[bool] = False
     """Whether the library support sparse Jacobians."""
 
+    _categorical_kinds_hint: ClassVar[str] = (
+        ".\nUse an algorithm handling them, e.g. a DOE algorithm."
+    )
+    """The end of the message of an algorithm not handling some categorical variables.
+
+    These variables are either catalog variables or other categorical variables.
+    """
+
     enable_progress_bar: bool = _enable_progress_bar
     """Whether to enable the progress bar in the evaluation log.
 
@@ -552,7 +560,7 @@ class BaseDriverLibrary(
             # A categorical variable has no relaxation.
             msg = self.__create_unhandled_kind_message(
                 VariableType.CATEGORICAL,
-                ".\nUse an algorithm handling them, e.g. a DOE algorithm.",
+                self._categorical_kinds_hint,
             )
             raise ValueError(msg)
 
@@ -575,7 +583,7 @@ class BaseDriverLibrary(
             # A catalog variable has no relaxation.
             msg = self.__create_unhandled_kind_message(
                 VariableType.CATALOG,
-                ".\nUse an algorithm handling them; no GEMSEO driver does yet.",
+                self._categorical_kinds_hint,
             )
             raise ValueError(msg)
 

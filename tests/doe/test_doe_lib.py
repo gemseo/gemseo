@@ -19,7 +19,6 @@
 #    OTHER AUTHORS   - MACROSCOPIC CHANGES
 from __future__ import annotations
 
-import dataclasses
 import logging
 import pickle
 from pathlib import Path
@@ -871,22 +870,8 @@ def material_design_space(request) -> DesignSpace:
 @pytest.mark.parametrize(
     "material_design_space", ["categorical", "catalog"], indirect=True
 )
-def test_full_factorial_on_a_categorical_variable(
-    material_design_space, monkeypatch
-) -> None:
-    """Check that a full-factorial DOE samples a categorical variable.
-
-    A catalog variable is a categorical variable;
-    the DOE is made to handle it, as no GEMSEO driver does yet.
-    """
-    monkeypatch.setitem(
-        PyDOELibrary.ALGORITHM_INFOS,
-        "PYDOE_FULLFACT",
-        dataclasses.replace(
-            PyDOELibrary.ALGORITHM_INFOS["PYDOE_FULLFACT"],
-            handle_catalog_variables=True,
-        ),
-    )
+def test_full_factorial_on_a_categorical_variable(material_design_space) -> None:
+    """Check that a full-factorial DOE samples a categorical variable."""
     discipline = MaterialDiscipline()
     discipline.cache = None
     scenario = MDOScenario([discipline], material_design_space)

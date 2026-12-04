@@ -15,7 +15,7 @@
 r"""The welded beam problem with a catalog of materials.
 
 !!! warning "Experimental"
-    This package is protected until the catalog variables can be encoded:
+    This package is protected until optimization algorithms handle catalog variables:
     it is outside the public API and its modules are imported directly.
 
 Deb and Goyal (1996) proposed a welded beam design problem

@@ -38,11 +38,13 @@ def create_design_space() -> DesignSpace:
     see `initial_material` and `initial_dimensions` of the module
     `gemseo.problem.optimization._welded_beam.data`.
 
-    The catalog variable `material` needs a driver encoding the catalog variables,
-    whereas the discipline takes the properties of the material instead;
+    The catalog variable `material` is explored by a DOE algorithm,
+    which feeds the discipline with the properties of the sampled material.
+    An optimization algorithm does not handle it yet;
     meanwhile,
     use [filter()][gemseo.space.design.DesignSpace.filter]
-    to remove `material` from the design space.
+    to remove `material` from the design space,
+    the discipline then takes the properties of the initial material.
 
     Returns:
         A new design space at each call.

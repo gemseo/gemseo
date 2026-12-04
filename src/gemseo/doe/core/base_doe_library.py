@@ -71,6 +71,9 @@ T = TypeVar("T", bound=BaseDOESettings)
 class DOEAlgorithmDescription(DriverDescription):
     """The description of a DOE algorithm."""
 
+    handle_catalog_variables: bool = True
+    """Whether the DOE algorithm handles catalog variables."""
+
     handle_categorical_variables: bool = True
     """Whether the DOE algorithm handles categorical variables."""
 
@@ -120,6 +123,12 @@ class BaseDOELibrary(BaseDriverLibrary[T, BaseVariableSpace], Serializable):
 
     _result_class: ClassVar[type[OptimizationResult]] = OptimizationResult
     """The class used to present the result when solving an optimization problem."""
+
+    _categorical_kinds_hint: ClassVar[str] = ".\nUse an algorithm handling them."
+    """The end of the message of an algorithm not handling some categorical variables.
+
+    It suggests no DOE algorithm, as this algorithm is one.
+    """
 
     __output_functions: list[ArrayFunction] | None
     """The functions to compute the outputs, if any."""

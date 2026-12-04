@@ -725,11 +725,10 @@ def catalog_problem() -> OptimizationProblem:
 
 
 @pytest.mark.parametrize(
-    ("library_class", "algo_name"), [(ScipyOpt, "SLSQP"), (SciPyDOE, "MC")]
+    "handles_the_other_kinds", [False, True], ids=("floats_only", "all_kinds")
 )
-@pytest.mark.parametrize("handles_the_other_kinds", [False, True])
 def test_catalog_variable_unsuitability(
-    catalog_problem, library_class, algo_name, handles_the_other_kinds
+    catalog_problem, handles_the_other_kinds
 ) -> None:
     """Check that a driver not handling catalog variables is unsuited to them.
 
@@ -737,43 +736,57 @@ def test_catalog_variable_unsuitability(
     and categorical variables, although a catalog variable is categorical.
     """
     description = dataclasses.replace(
-        library_class.ALGORITHM_INFOS[algo_name],
+        ScipyOpt.ALGORITHM_INFOS["SLSQP"],
         handle_integer_variables=handles_the_other_kinds,
         handle_discrete_variables=handles_the_other_kinds,
         handle_categorical_variables=handles_the_other_kinds,
     )
     assert not description.handle_catalog_variables
-    assert not library_class.is_algorithm_suited(description, catalog_problem)
+    assert not ScipyOpt.is_algorithm_suited(description, catalog_problem)
     assert (
-        library_class._get_unsuitability_reason(description, catalog_problem)
+        ScipyOpt._get_unsuitability_reason(description, catalog_problem)
         == _UnsuitabilityReason.CATALOG_VARIABLES
     )
 
 
 @pytest.mark.parametrize(
-    ("library_class", "algo_name"), [(ScipyOpt, "SLSQP"), (SciPyDOE, "MC")]
+    ("library_class", "algo_name", "handle_catalog_variables"),
+    [
+        pytest.param(ScipyOpt, "SLSQP", True, id="declared"),
+        pytest.param(SciPyDOE, "MC", None, id="doe"),
+    ],
 )
 def test_catalog_variable_suitability(
-    catalog_problem, library_class, algo_name
+    catalog_problem, library_class, algo_name, handle_catalog_variables
 ) -> None:
     """Check that a driver handling catalog variables is suited to them."""
-    description = dataclasses.replace(
-        library_class.ALGORITHM_INFOS[algo_name], handle_catalog_variables=True
-    )
+    description = library_class.ALGORITHM_INFOS[algo_name]
+    if handle_catalog_variables:
+        description = dataclasses.replace(
+            description, handle_catalog_variables=handle_catalog_variables
+        )
+
     assert library_class.is_algorithm_suited(description, catalog_problem)
 
 
-def test_check_catalog_variables_handled(catalog_problem, monkeypatch) -> None:
-    """Check that a driver handling catalog variables accepts them."""
-    library = SciPyDOE("MC")
+def test_check_catalog_variables_handled(catalog_problem) -> None:
+    """Check that a DOE algorithm accepts catalog variables."""
+    SciPyDOE("MC")._check_catalog_variables(catalog_problem.design_space)
+
+
+def test_check_catalog_variables_unhandled_by_a_doe(
+    catalog_problem, monkeypatch, snapshot
+) -> None:
+    """Check that a DOE algorithm rejecting catalog variables suggests no DOE one."""
     monkeypatch.setitem(
         SciPyDOE.ALGORITHM_INFOS,
         "MC",
         dataclasses.replace(
-            SciPyDOE.ALGORITHM_INFOS["MC"], handle_catalog_variables=True
+            SciPyDOE.ALGORITHM_INFOS["MC"], handle_catalog_variables=False
         ),
     )
-    library._check_catalog_variables(catalog_problem.design_space)
+    with assert_exception(ValueError, snapshot):
+        SciPyDOE("MC")._check_catalog_variables(catalog_problem.design_space)
 
 
 @pytest.mark.parametrize(
@@ -781,37 +794,47 @@ def test_check_catalog_variables_handled(catalog_problem, monkeypatch) -> None:
     [
         SLSQP_Settings(),
         SLSQP_Settings(relax_integer_variables=True, relax_discrete_variables=True),
-        MC_Settings(n_samples=2),
-        MC_Settings(
-            n_samples=2, relax_integer_variables=True, relax_discrete_variables=True
-        ),
     ],
-    ids=("optimizer", "relaxed_optimizer", "doe", "relaxed_doe"),
+    ids=("optimizer", "relaxed_optimizer"),
 )
 def test_execute_with_catalog_variable(catalog_problem, settings, snapshot) -> None:
-    """Check that a driver refuses a catalog variable up front, even relaxed."""
+    """Check that an optimizer refuses a catalog variable up front, even relaxed."""
     with assert_exception(ValueError, snapshot):
-        execute_algo(
-            catalog_problem,
-            algo_type="opt" if isinstance(settings, SLSQP_Settings) else "doe",
-            settings_model=settings,
-        )
+        execute_algo(catalog_problem, algo_type="opt", settings_model=settings)
 
     assert not catalog_problem.database
 
 
-@pytest.mark.parametrize("unit_sampling", [False, True])
-def test_compute_doe_with_catalog_variable(
-    catalog_problem, unit_sampling, snapshot
-) -> None:
-    """Check that sampling a space with a catalog variable is refused up front."""
-    with assert_exception(ValueError, snapshot):
-        compute_doe(
-            catalog_problem.design_space,
-            unit_sampling=unit_sampling,
-            algo_name="PYDOE_LHS",
-            n_samples=2,
-        )
+def test_execute_doe_with_catalog_variable(catalog_problem) -> None:
+    """Check that a DOE algorithm samples the positions of a catalog variable."""
+    execute_algo(
+        catalog_problem, algo_type="doe", settings_model=MC_Settings(n_samples=8)
+    )
+    positions = array([x[1] for x in catalog_problem.database.get_x_vect_history()])
+    assert len(positions) == 8
+    assert set(positions) <= {0, 1, 2}
+
+
+def test_compute_doe_with_catalog_variable(catalog_problem) -> None:
+    """Check that a DOE samples the positions of the alternatives of a catalog."""
+    samples = compute_doe(
+        catalog_problem.design_space, algo_name="PYDOE_LHS", n_samples=4
+    )
+    assert samples.shape == (4, 2)
+    assert set(samples[:, 1]) <= {0, 1, 2}
+
+
+def test_compute_doe_with_catalog_variable_in_unit_hypercube(catalog_problem) -> None:
+    """Check that a DOE samples a space with a catalog variable in a unit hypercube."""
+    samples = compute_doe(
+        catalog_problem.design_space,
+        unit_sampling=True,
+        algo_name="PYDOE_LHS",
+        n_samples=4,
+    )
+    assert samples.shape == (4, 2)
+    assert (samples >= 0).all()
+    assert (samples <= 1).all()
 
 
 class _RenamingTransformation(SpaceIdentity):

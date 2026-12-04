@@ -22,20 +22,25 @@ you will describe a design choice that is neither a number nor an ordered value:
 the material of a panel, picked among aluminium, steel and titanium.
 You will gather these alternatives and their properties in a
 [Catalog][gemseo.space.catalog.catalog.Catalog],
-declare a catalog variable in a [DesignSpace][gemseo.space.design.DesignSpace]
-and save the design space to disk.
+declare a catalog variable in a [DesignSpace][gemseo.space.design.DesignSpace],
+save the design space to disk
+and explore the alternatives with a DOE algorithm.
 The current value of this variable is the position of the chosen alternative,
 while [reference_value][gemseo.space.design.DesignSpace.reference_value]
-and a discipline see its label.
+sees its label
+and a discipline sees its label or its properties.
 Keep in mind what a catalog variable cannot do yet:
-no optimizer and no DOE algorithm handles it.
+no optimizer handles it.
 """
 
 from __future__ import annotations
 
 from pandas import DataFrame
 
+from gemseo.discipline import AnalyticDiscipline
+from gemseo.doe import PYDOE_FULLFACT_Settings
 from gemseo.enum import VariableType
+from gemseo.scenario import EvaluationScenario
 from gemseo.space import Catalog
 from gemseo.space import DesignSpace
 
@@ -59,8 +64,8 @@ from gemseo.space import DesignSpace
 #
 # A catalog variable handles this case:
 # it is a categorical variable choosing one row of a table,
-# and a discipline receives the **label** of that row.
-# The model then reads the properties of the chosen row.
+# and a discipline receives the **properties** of that row,
+# or its **label**.
 
 # %%
 # ## Step 2 — Build a catalog
@@ -146,7 +151,7 @@ design_space.add_catalog_variable("material", materials, value="steel")
 
 # %%
 # The current value stores the position of the alternative, here `1`,
-# while a discipline receives the label;
+# while a discipline receives the properties or the label;
 # `value=1` would have done the same.
 # A label naming no alternative is rejected.
 design_space.get_current_value(["material"])
@@ -205,13 +210,46 @@ reloaded.variables["material"].catalog.to_dataframe()
 #     otherwise, a `ValueError` is raised and the file is left untouched.
 
 # %%
+# ## Step 5 — Explore the alternatives with a DOE
+#
+# A discipline receives the properties of the chosen alternative
+# when its inputs are named after them.
+# This discipline computes the mass per unit area, in kg/m²,
+# and the cost per unit area, in €/m²,
+# of a panel whose thickness is in mm:
+panel = AnalyticDiscipline(
+    {"mass": "density*thickness", "price": "cost*density*thickness"}, name="Panel"
+)
+
+# %%
+# Its inputs `density` and `cost` are properties of the catalog,
+# not variables of the design space.
+# The variable `supplier` is not an input of the panel,
+# so the scenario removes it from the design space:
+scenario = EvaluationScenario([panel], design_space)
+scenario.add_observable("mass")
+scenario.add_observable("price")
+
+# %%
+# A DOE algorithm handles a catalog variable:
+# a full factorial design crosses three thicknesses with the three alternatives,
+# the number of levels of the catalog variable being its number of alternatives.
+scenario.execute(PYDOE_FULLFACT_Settings(levels=(3, 3)))
+
+# %%
+# The dataset holds the label of each alternative:
+scenario.to_dataset()
+
+# %%
 # ## Key takeaways
 #
 # - A catalog variable chooses one alternative in a catalog,
 #   a table with one row per alternative and one column per property.
 # - It is a categorical variable whose labels are those of the catalog,
 #   which cannot be changed.
-# - No optimizer and no DOE algorithm handles a catalog variable yet.
+# - A discipline receives the properties of the chosen alternative
+#   or its label.
+# - A DOE algorithm handles a catalog variable, an optimizer does not yet.
 # - A design space holding a catalog variable is saved to HDF, not to CSV.
 #
 # ## How-to guides
