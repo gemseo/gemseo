@@ -14,6 +14,8 @@
 # Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 from __future__ import annotations
 
+from unittest.mock import Mock
+
 import pytest
 from numpy import array
 from numpy.testing import assert_almost_equal
@@ -30,8 +32,12 @@ from gemseo.uncertainty.reliability.openturns.multi_form_settings import (
     OT_MultiFORM_Settings,
 )
 from gemseo.uncertainty.reliability.openturns.optimizer import BaseOTOptimizer
+from gemseo.uncertainty.reliability.openturns.optimizer import OTAbdoRackwitz
+from gemseo.uncertainty.reliability.openturns.optimizer import OTCobyla
+from gemseo.uncertainty.reliability.openturns.optimizer import OTNLopt
 from gemseo.uncertainty.reliability.problem import ReliabilityProblem
 from gemseo.util.comparison import compare_dict_of_arrays
+from gemseo.util.testing.helper import assert_exception
 
 
 def f(x):
@@ -58,15 +64,7 @@ def random_space() -> RandomSpace:
 @pytest.mark.parametrize(
     "settings", [None, *(cls for cls in BaseOTOptimizer.__subclasses__())]
 )
-@pytest.mark.parametrize(
-    ("greater", "expected"),
-    [
-        (None, (0.0028, 0.9982, 0.9990)),
-        (True, (0.0028, 0.9982, 0.9990)),
-        (False, (0.0028, 0.0018, 0.0010)),
-    ],
-)
-def test_multi_form(function, random_space, settings, greater, expected):
+def test_multi_form(function, random_space, settings):
     """Test OT_MultiFORM."""
     multi_form = OT_MultiFORM()
     assert multi_form._use_multiform_result
@@ -76,10 +74,7 @@ def test_multi_form(function, random_space, settings, greater, expected):
 
     problem = ReliabilityProblem(random_space)
     f = problem.get_event_variables(function)
-    problem.add_event(
-        f < 0.0 if greater is False else f > 0.0,
-        event_name="a",
-    )
+    problem.add_event(f < 0.0, event_name="a")
     results = multi_form.execute(problem, **kwargs)
     assert len(results) == 1
     assert results["a"].name == "a"
@@ -87,7 +82,7 @@ def test_multi_form(function, random_space, settings, greater, expected):
     reliability_index = results["a"].reliability_index
     form_results = results["a"].form_results
     raw_result = results["a"].raw_result
-    assert probability == pytest.approx(expected[0], abs=1e-4)
+    assert probability == pytest.approx(0.0028, abs=1e-4)
     assert isinstance(raw_result, MultiFORMResult)
     assert raw_result.getEventProbability() == probability
     assert raw_result.getGeneralisedReliabilityIndex() == reliability_index
@@ -98,9 +93,8 @@ def test_multi_form(function, random_space, settings, greater, expected):
         ot_form_result_0.getEventProbability(),
         ot_form_results[1].getEventProbability(),
     ])
-    expected = sorted(expected[1:])
-    assert probabilities[0] == pytest.approx(expected[0], abs=1e-4)
-    assert probabilities[1] == pytest.approx(expected[1], abs=1e-4)
+    assert probabilities[0] == pytest.approx(0.0010, abs=1e-4)
+    assert probabilities[1] == pytest.approx(0.0018, abs=1e-4)
 
     assert len(form_results) == 2
     assert form_results[0].reliability_index == pytest.approx(
@@ -153,3 +147,88 @@ def test_multi_form(function, random_space, settings, greater, expected):
         importance_factors.physical_as_dict,
         random_space.convert_array_to_dict(importance_factors.physical),
     )
+
+
+@pytest.mark.parametrize(
+    ("origin_in_event", "probability", "reliability_index"),
+    [(False, 0.016947, 2.1213), (True, 0.98305, -2.1213)],
+    ids=["origin_outside_event", "origin_in_event"],
+)
+def test_execute_single_design_point(
+    random_space, origin_in_event, probability, reliability_index
+):
+    """Check that a single design point gives the probability of its FORM result."""
+    problem = ReliabilityProblem(random_space)
+    f = problem.get_event_variables(
+        ArrayFunction(lambda x: array([x[0] + x[1] + 3.0]), name="z")
+    )
+    problem.add_event(f >= 0.0 if origin_in_event else f <= 0.0, event_name="e")
+
+    result = OT_MultiFORM().execute(problem)["e"]
+
+    assert len(result.form_results) == 1
+    assert result.probability == pytest.approx(probability, abs=1e-4)
+    assert result.reliability_index == pytest.approx(reliability_index, abs=1e-4)
+    assert result.probability == result.form_results[0].probability
+    assert result.raw_result.getEventProbability() == -1
+
+
+def _compute_origin_in_event_output(x):
+    """Compute the output of the function of an event containing the origin.
+
+    Args:
+        x: The input value.
+
+    Returns:
+        The output value.
+    """
+    return array([x[0] ** 2 - 6.25 + 0.01 * x[1]])
+
+
+@pytest.mark.parametrize(
+    ("function", "settings"),
+    [
+        # The origin of the standard space is in the event domain,
+        # and OpenTURNS finds several design points.
+        (_compute_origin_in_event_output, OT_MultiFORM_Settings()),
+        *(
+            (
+                _compute_origin_in_event_output,
+                OT_MultiFORM_Settings(optimizer=optimizer()),
+            )
+            for optimizer in (OTCobyla, OTNLopt)
+        ),
+        # OpenTURNS finds no design point
+        # because AbdoRackwitz starts at the mean (0, 0),
+        # where the gradient of x0^2 - 6.25 is zero.
+        (
+            lambda x: array([x[0] ** 2 - 6.25]),
+            OT_MultiFORM_Settings(optimizer=OTAbdoRackwitz()),
+        ),
+    ],
+    ids=[
+        "origin_in_event-default",
+        "origin_in_event-OTCobyla",
+        "origin_in_event-OTNLopt",
+        "no_design_point",
+    ],
+)
+def test_execute_error(random_space, function, settings, snapshot):
+    """Check the error raised when the probability cannot be computed."""
+    problem = ReliabilityProblem(random_space)
+    f = problem.get_event_variables(ArrayFunction(function, name="z"))
+    problem.add_event(f <= 0.0, event_name="e")
+
+    with assert_exception(ValueError, snapshot):
+        OT_MultiFORM().execute(problem, settings=settings)
+
+
+def test_create_multi_form_result_no_design_point(random_space, snapshot):
+    """Check the error raised when the OpenTURNS result has no FORM result."""
+    result = Mock(spec=MultiFORMResult)
+    result.getFORMResultCollection.return_value = []
+
+    with assert_exception(ValueError, snapshot):
+        OT_MultiFORM()._create_multi_form_result(
+            "e", ReliabilityProblem(random_space), result, OT_MultiFORM_Settings()
+        )
