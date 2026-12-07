@@ -716,10 +716,15 @@ def test_jacobian_does_not_depend_on_hash_seed() -> None:
             [sys.executable, "-c", _hash_seed_script],
             env={**os.environ, "PYTHONHASHSEED": str(seed)},
             stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
         )
         for seed in (0, 2, 4)
     ]
-    outputs = {process.communicate()[0] for process in processes}
-    assert all(process.returncode == 0 for process in processes)
+    outputs = set()
+    for process in processes:
+        stdout, stderr = process.communicate(timeout=120)
+        assert process.returncode == 0, stderr
+        outputs.add(stdout)
+
     assert len(outputs) == 1

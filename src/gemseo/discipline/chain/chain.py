@@ -287,8 +287,7 @@ class DisciplineChain(ProcessDiscipline):
 
                 # Intersect with local_jacobians: a discipline may omit the
                 # blocks of an output that does not depend on a given coupling.
-                # Sorted: the terms of a coupling path are summed in this order and
-                # the iteration order of a set of strings changes with the hash seed.
+                # Sorted for a summation order independent of the hash seed.
                 for coupling in sorted(inputs_from_upstream & local_jacobians.keys()):
                     d_out_d_coupling = local_jacobians[coupling]
                     accumulated_row = accumulated_jacobians[coupling]
