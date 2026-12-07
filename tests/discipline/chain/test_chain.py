@@ -26,6 +26,7 @@ from numpy import ones
 from numpy.testing import assert_array_equal
 
 from gemseo.core.derivative.jacobian_operator import JacobianOperator
+from gemseo.core.discipline import Discipline
 from gemseo.discipline import AutoPyDiscipline
 from gemseo.discipline.analytic import AnalyticDiscipline
 from gemseo.discipline.chain.chain import ChainDerivationMode
@@ -356,6 +357,66 @@ def test_discipline_chain_self_coupled_variable_as_output(mode) -> None:
     assert checker.check(
         inputs=["p", "x"],
         outputs=["p", "w"],
+        linearization_mode=mode,
+        approximation_mode=_approximation_mode,
+        step=_approximation_step,
+        **_check_jacobian_kwargs,
+    )
+
+
+class _SelfCoupledDiscipline(Discipline):
+    """A discipline with two outputs, the second one being also one of its inputs.
+
+    It computes `out = 3 * c² + x` and `c = 5 * c + x`, where `c` is consumed and
+    produced.
+    """
+
+    def __init__(self, out: str, c: str) -> None:
+        super().__init__("A")
+        self.__out = out
+        self.__c = c
+        self.io.input_grammar.update_from_names(["x", c])
+        self.io.output_grammar.update_from_names([out, c])
+        self.io.input_grammar.defaults = {"x": array([1.0]), c: array([1.0])}
+
+    def _run(self, input_data):
+        x = input_data["x"]
+        c = input_data[self.__c]
+        return {self.__out: 3 * c**2 + x, self.__c: 5 * c + x}
+
+    def _compute_jacobian(self, input_names=(), output_names=()) -> None:
+        c = self.io.input_data[self.__c]
+        self.jac = {
+            self.__out: {"x": array([[1.0]]), self.__c: array([[6.0 * c[0]]])},
+            self.__c: {"x": array([[1.0]]), self.__c: array([[5.0]])},
+        }
+
+
+@pytest.mark.parametrize("mode", _sweep_modes)
+@pytest.mark.parametrize(("out", "c"), [("a", "b"), ("b", "a")])
+def test_discipline_chain_self_coupling_with_other_output_consumed_downstream(
+    mode, out, c
+) -> None:
+    """A self-coupled variable and another output of the same discipline.
+
+    In the chain P(x→c), A(x,c→out,c), D(out,c→o), the two outputs of A are
+    consumed by D. The tangent (forward) and the adjoint (reverse) of the
+    output `out` must be computed from the upstream value of `c`, whatever the
+    order in which the names are processed.
+    """
+    p = AnalyticDiscipline({c: "2*x+1"}, name="P")
+    a = _SelfCoupledDiscipline(out, c)
+    d = AnalyticDiscipline({"o": f"{out}+7*{c}"}, name="D")
+    chain = DisciplineChain([p, a, d])
+    chain.linearization_mode = mode
+    jac = chain.linearize({"x": array([1.0])}, compute_all_jacobians=True)
+    # do/dx = 6c·2 + 1 + 7·(5·2 + 1) = 36 + 1 + 77 = 114 at x=1 (c = 3).
+    assert_array_equal(jac["o"]["x"], array([[114.0]]))
+
+    checker = DisciplineJacobianChecker(chain)
+    assert checker.check(
+        inputs=["x"],
+        outputs=["o"],
         linearization_mode=mode,
         approximation_mode=_approximation_mode,
         step=_approximation_step,

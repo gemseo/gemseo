@@ -212,16 +212,24 @@ class DisciplineChain(ProcessDiscipline):
             discipline.linearize(discipline.io.get_input_data(), execute=False)
 
             for accumulated_row in self.jac.values():
-                # Expand couplings this discipline produces that appear in the row.
+                # Couplings this discipline produces that appear in the row.
                 # Such entries can only come from downstream disciplines, so they
                 # are derivatives with respect to this discipline's outputs.
+                # Pop, not get: a coupling is intermediate and must not survive into
+                # the final Jacobian; leaving it would corrupt the addition when
+                # input_name == coupling (self-coupled discipline, ∂c/∂c term).
+                # All of them are popped before any term is accumulated: a term
+                # is expressed in this discipline's inputs and may be added to the
+                # entry of a self-coupled variable, which still holds the
+                # derivative with respect to the output of the same name until it is
+                # popped.
                 # Sorted: the terms of a coupling path are summed in this order and
                 # the iteration order of a set of strings changes with the hash seed.
-                for coupling in sorted(ios.outputs & accumulated_row.keys()):
-                    # Pop, not get: coupling is intermediate and must not survive into
-                    # the final Jacobian; leaving it would corrupt the addition when
-                    # input_name == coupling (self-coupled discipline, ∂c/∂c term).
-                    d_out_d_coupling = accumulated_row.pop(coupling)
+                d_out_d_couplings = {
+                    coupling: accumulated_row.pop(coupling)
+                    for coupling in sorted(ios.outputs & accumulated_row.keys())
+                }
+                for coupling, d_out_d_coupling in d_out_d_couplings.items():
                     local_jacobians = discipline.jac[coupling]
                     for input_name in ios.inputs & local_jacobians.keys():
                         d_coupling_d_in = local_jacobians[input_name]
@@ -274,7 +282,14 @@ class DisciplineChain(ProcessDiscipline):
             # Discipline outputs consumed downstream or at chain level;
             # ios.outputs already includes the chain-level outputs owned here.
             relevant_outputs = ios.outputs & discipline.jac.keys()
-            for discipline_output in relevant_outputs:
+
+            # Stage the rows of this discipline: every row must be computed from
+            # the tangents accumulated upstream, not from those of the outputs of
+            # this discipline, which a self-coupled variable (both an input and an
+            # output) would otherwise overwrite before the other outputs read it.
+            discipline_rows = {}
+            # Sorted for a hash-seed independent order.
+            for discipline_output in sorted(relevant_outputs):
                 local_jacobians = discipline.jac[discipline_output]
                 # ∂o/∂i for direct chain inputs (no upstream coupling path).
                 # Copy: self.jac must never alias a sub-discipline's blocks,
@@ -299,9 +314,11 @@ class DisciplineChain(ProcessDiscipline):
                             term = term + d_out[chain_input]
                         d_out[chain_input] = term
 
-                # Unconditional: producing a variable overwrites any upstream
-                # accumulation, even when the new row is empty (shadowing).
-                accumulated_jacobians[discipline_output] = d_out
+                discipline_rows[discipline_output] = d_out
+
+            # Unconditional: producing a variable overwrites any upstream
+            # accumulation, even when the new row is empty (shadowing).
+            accumulated_jacobians.update(discipline_rows)
 
         self.jac = {
             output_name: accumulated_jacobians.get(output_name, {})
