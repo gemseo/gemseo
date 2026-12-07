@@ -2694,6 +2694,37 @@ def test_reformulate_with_slack_variables_substring_design_variable_name() -> No
     assert_array_equal(equality_constraint.jac(value_1), [0.0, 1.0, -1.0])
 
 
+def test_reformulate_with_slack_variables_vector_constraints() -> None:
+    """Check the reformulation of inequality constraints of dimension greater than 1.
+
+    Each component of an inequality constraint is offset by the matching component
+    of its slack variable, and the Jacobian of the equality constraint can be
+    computed.
+    """
+    design_space = DesignSpace()
+    design_space.add_real_variable("x", size=2, value=0.5)
+    problem = OptimizationProblem(design_space)
+    problem.objective = ArrayFunction(lambda x: x @ x, "f", jac=lambda x: 2 * x)
+    problem.add_constraint(
+        ArrayFunction(lambda x: x - 0.2, "g", jac=lambda x: np.eye(2)),
+        constraint_type=problem.ConstraintType.INEQ,
+    )
+    problem.add_constraint(
+        ArrayFunction(lambda x: x.sum(), "h", jac=lambda x: ones(2)),
+        constraint_type=problem.ConstraintType.INEQ,
+    )
+
+    reformulated_problem = problem.get_reformulated_problem_with_slack_variables()
+    g, h = reformulated_problem.constraints
+    # x, slack_variable_g and slack_variable_h.
+    z = array([0.5, 0.7, -0.1, -0.3, -0.4])
+    assert_allclose(g.evaluate(z), [0.4, 0.8])
+    assert_allclose(g.jac(z), [[1.0, 0.0, -1.0, 0.0, 0.0], [0.0, 1.0, 0.0, -1.0, 0.0]])
+    assert_allclose(h.evaluate(z), 1.6)
+    assert_allclose(h.jac(z), [1.0, 1.0, 0.0, 0.0, -1.0])
+    assert_allclose(reformulated_problem.objective.jac(z), [1.0, 1.4, 0.0, 0.0, 0.0])
+
+
 @pytest.mark.parametrize("value", [0.5, None])
 @pytest.mark.parametrize(
     "differentiation_method",

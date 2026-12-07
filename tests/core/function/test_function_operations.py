@@ -63,6 +63,20 @@ def test_linear_composition():
     assert FunctionJacobianChecker(f_1_2).check(ones(1), atol=1e-4, rtol=1e-4)
 
 
+def test_linear_composition_vector_function():
+    """Check the Jacobian of a LinearCompositeFunction of a vector function."""
+    function = ArrayFunction(
+        lambda x: array([x[0] * x[1], x[0] + 2 * x[1] ** 2, x[1]]),
+        "f",
+        jac=lambda x: array([[x[1], x[0]], [1.0, 4 * x[1]], [0.0, 1.0]]),
+    )
+    matrix = array([[1.0, 2.0, 0.0], [0.0, 3.0, -1.0]])
+    composition = LinearCompositeFunction(function, matrix)
+    x = array([0.5, -1.0, 2.0])
+    assert composition.jac(x).shape == (3, 3)
+    assert FunctionJacobianChecker(composition).check(x, atol=1e-6, rtol=1e-6)
+
+
 def test_restricted_function(snapshot):
     fg = DisciplineAdapterGenerator(RosenMF(3))
     x = zeros(3)

@@ -38,7 +38,6 @@ from numpy import bytes_
 from numpy import eye as np_eye
 from numpy import hstack
 from numpy import ndarray
-from numpy import where
 from numpy import zeros
 
 from gemseo.core.function.array_function import ArrayFunction
@@ -501,13 +500,14 @@ class OptimizationProblem(EvaluationProblem[DesignSpace]):
             slack_variable_indexes = problem.input_space.get_variables_indexes([
                 self._slack_variable.format(constraint.name)
             ])
-            coefficients = where(
-                [
-                    i in slack_variable_indexes
-                    for i in range(problem.input_space.dimension)
-                ],
-                -1,
-                0,
+            # The i-th component of the constraint is offset by the i-th component
+            # of its slack variable.
+            coefficients = zeros((
+                slack_variable_indexes.size,
+                problem.input_space.dimension,
+            ))
+            coefficients[:, slack_variable_indexes] = -np_eye(
+                slack_variable_indexes.size
             )
             correction_term = LinearFunction(
                 coefficients=coefficients,

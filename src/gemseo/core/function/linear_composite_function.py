@@ -85,6 +85,6 @@ class LinearCompositeFunction(ArrayFunction):
             x_vect: The design variable values.
 
         Returns:
-            The evaluation of the function at x_vect.
+            The Jacobian of the function at x_vect.
         """
-        return self._matrix.T.dot(self._function.jac(self._matrix.dot(x_vect)))
+        return self._function.jac(self._matrix.dot(x_vect)) @ self._matrix
