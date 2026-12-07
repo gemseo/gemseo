@@ -783,9 +783,14 @@ def test_jacobian_does_not_depend_on_hash_seed() -> None:
         for seed in (0, 2, 4)
     ]
     outputs = set()
-    for process in processes:
-        stdout, stderr = process.communicate(timeout=120)
-        assert process.returncode == 0, stderr
-        outputs.add(stdout)
+    try:
+        for process in processes:
+            stdout, stderr = process.communicate(timeout=120)
+            assert process.returncode == 0, stderr
+            outputs.add(stdout)
+    finally:
+        for process in processes:
+            process.kill()
+            process.wait()
 
     assert len(outputs) == 1
