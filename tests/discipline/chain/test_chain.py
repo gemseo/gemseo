@@ -14,7 +14,10 @@
 # Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 from __future__ import annotations
 
+import os
 import pickle
+import subprocess
+import sys
 from itertools import permutations
 
 import pytest
@@ -680,3 +683,43 @@ def test_discipline_chain_jacobian_with_name_and_namespaced_names() -> None:
     assert set(jac) == {"y", "ns:y", "ns2:y"}
     for output_name in ("y", "ns:y", "ns2:y"):
         assert_array_equal(jac[output_name]["x"], array([[2.0]]))
+
+
+_hash_seed_script = """
+from gemseo.discipline.analytic import AnalyticDiscipline
+from gemseo.discipline.chain.chain import DisciplineChain
+
+names = [f"y_{i}" for i in range(7)]
+producer = AnalyticDiscipline(
+    {name: f"exp({0.37 * (i + 1)}*x)/{3**i}" for i, name in enumerate(names)}
+)
+consumer = AnalyticDiscipline(
+    {"z": "+".join(f"sin({name})*{1.1**i}" for i, name in enumerate(names))}
+)
+chain = DisciplineChain([producer, consumer])
+for mode in ("forward", "reverse"):
+    chain.linearization_mode = mode
+    jacobian = chain.linearize(compute_all_jacobians=True)
+    print(float(jacobian["z"]["x"][0, 0]).hex())
+"""
+
+
+def test_jacobian_does_not_depend_on_hash_seed() -> None:
+    """Check that the Jacobian is the same for different values of PYTHONHASHSEED.
+
+    The Jacobian of z sums the contributions of seven couplings; summed in the
+    iteration order of a set of strings, its last bits changed with the hash seed,
+    e.g. with the seeds 0, 2 and 4.
+    """
+    processes = [
+        subprocess.Popen(
+            [sys.executable, "-c", _hash_seed_script],
+            env={**os.environ, "PYTHONHASHSEED": str(seed)},
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        for seed in (0, 2, 4)
+    ]
+    outputs = {process.communicate()[0] for process in processes}
+    assert all(process.returncode == 0 for process in processes)
+    assert len(outputs) == 1

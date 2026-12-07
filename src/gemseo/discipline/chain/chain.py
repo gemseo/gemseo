@@ -215,7 +215,9 @@ class DisciplineChain(ProcessDiscipline):
                 # Expand couplings this discipline produces that appear in the row.
                 # Such entries can only come from downstream disciplines, so they
                 # are derivatives with respect to this discipline's outputs.
-                for coupling in ios.outputs & accumulated_row.keys():
+                # Sorted: the terms of a coupling path are summed in this order and
+                # the iteration order of a set of strings changes with the hash seed.
+                for coupling in sorted(ios.outputs & accumulated_row.keys()):
                     # Pop, not get: coupling is intermediate and must not survive into
                     # the final Jacobian; leaving it would corrupt the addition when
                     # input_name == coupling (self-coupled discipline, ∂c/∂c term).
@@ -285,7 +287,9 @@ class DisciplineChain(ProcessDiscipline):
 
                 # Intersect with local_jacobians: a discipline may omit the
                 # blocks of an output that does not depend on a given coupling.
-                for coupling in inputs_from_upstream & local_jacobians.keys():
+                # Sorted: the terms of a coupling path are summed in this order and
+                # the iteration order of a set of strings changes with the hash seed.
+                for coupling in sorted(inputs_from_upstream & local_jacobians.keys()):
                     d_out_d_coupling = local_jacobians[coupling]
                     accumulated_row = accumulated_jacobians[coupling]
                     for chain_input, d_coupling_d_in in accumulated_row.items():
