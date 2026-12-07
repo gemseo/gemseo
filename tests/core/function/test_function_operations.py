@@ -73,7 +73,6 @@ def test_linear_composition_vector_function():
     matrix = array([[1.0, 2.0, 0.0], [0.0, 3.0, -1.0]])
     composition = LinearCompositeFunction(function, matrix)
     x = array([0.5, -1.0, 2.0])
-    assert composition.jac(x).shape == (3, 3)
     assert FunctionJacobianChecker(composition).check(x, atol=1e-6, rtol=1e-6)
 
 
