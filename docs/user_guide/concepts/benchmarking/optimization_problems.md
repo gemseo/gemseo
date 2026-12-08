@@ -99,3 +99,40 @@ The analytical optimum is known and can be retrieved via `get_solution()`.
 ??? abstract "API"
 
     - [HockSchittkowski71][gemseo.problem.optimization.hock_schittkowski_71.HockSchittkowski71]
+
+## Knapsack { #concept-knapsack }
+
+The knapsack problem [@kellerer2004knapsack] is an integer linear programming benchmark.
+Given $n$ items of values $v_i$ and weights $w_i$,
+choose the numbers of copies $x_i$ of the items to pack in a knapsack
+so as to maximize its value
+while respecting its weight capacity $W$,
+its capacity in number of items $N$,
+or both:
+
+$$\max_{x \in \mathbb{N}^n} \; \sum_{i=1}^n v_i x_i$$
+
+subject to
+
+$$\sum_{i=1}^n w_i x_i \leq W, \quad \sum_{i=1}^n x_i \leq N, \quad x_i \leq u_i.$$
+
+Each item is packed at most once by default ($u_i = 1$).
+The maximum numbers of copies $u_i$ can also be set or removed.
+[Knapsack.create_random()][gemseo.problem.optimization.knapsack.Knapsack.create_random] creates a problem with random items.
+
+??? abstract "API"
+
+    - [Knapsack][gemseo.problem.optimization.knapsack.Knapsack]
+
+## Analytic bivariate quadratic { #concept-analytic-bivariate-quadratic }
+
+This unconstrained problem mixes an integer variable $x_1$ and a real variable $x_2$,
+to test the optimization algorithms handling mixed variables:
+
+$$\max_{x_1 \in \{-5, \ldots, 5\},\, x_2 \in [-5, 4]} \; x_1 + x_2^2$$
+
+The maximum is $f(5, -5) = 30$ and can be retrieved via [get_solution()][gemseo.problem.optimization.analytic_bivariate_quadratic.AnalyticBivariateQuadratic.get_solution].
+
+??? abstract "API"
+
+    - [AnalyticBivariateQuadratic][gemseo.problem.optimization.analytic_bivariate_quadratic.AnalyticBivariateQuadratic]
