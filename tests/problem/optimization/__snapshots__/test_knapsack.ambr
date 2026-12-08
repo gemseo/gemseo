@@ -1,0 +1,28 @@
+# serializer version: 1
+# name: test_create_random_errors[all]
+  'A random knapsack problem cannot be created: n_items is -1 instead of a positive integer; capacity_level is 0.0 instead of a number strictly between 0 and 1.'
+# ---
+# name: test_create_random_errors[capacity_level]
+  'A random knapsack problem cannot be created: capacity_level is 1.0 instead of a number strictly between 0 and 1.'
+# ---
+# name: test_create_random_errors[n_items]
+  'A random knapsack problem cannot be created: n_items is 0 instead of a positive integer.'
+# ---
+# name: test_errors[all]
+  'The knapsack problem is ill-defined: weights has size 1 instead of 3; items_ub has size 2 instead of 3; initial_guess has size 4 instead of 3; neither capacity_weight nor capacity_items is set.'
+# ---
+# name: test_errors[capacities]
+  'The knapsack problem is ill-defined: capacity_weight is 0.0 instead of a positive number; capacity_items is 0 instead of a positive integer.'
+# ---
+# name: test_errors[dimensions]
+  'The knapsack problem is ill-defined: values has 2 dimensions instead of 1; weights has 2 dimensions instead of 1.'
+# ---
+# name: test_errors[no_capacity]
+  'The knapsack problem is ill-defined: neither capacity_weight nor capacity_items is set.'
+# ---
+# name: test_errors[no_item]
+  'The knapsack problem is ill-defined: values is empty.'
+# ---
+# name: test_errors[weights]
+  'The knapsack problem is ill-defined: weights has size 1 instead of 3.'
+# ---

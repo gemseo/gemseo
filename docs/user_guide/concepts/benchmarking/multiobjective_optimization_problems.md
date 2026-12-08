@@ -38,6 +38,21 @@ $$(x-5)^2 + y^2 \leq 25, \quad (x-8)^2 + (y+3)^2 \geq 7.7.$$
 
     - [BinhKorn][gemseo.problem.multiobjective_optimization.binh_korn.BinhKorn]
 
+## Chankong-Haimes { #concept-chankong-haimes }
+
+The Chankong-Haimes problem [@chankong1983multiobjective]
+is a 2-objective, 2-variable problem defined on $[-20, 20]^2$:
+
+$$\min_{x, y} \; \bigl(2 + (x-2)^2 + (y-1)^2,\; 9x - (y-1)^2\bigr)$$
+
+subject to
+
+$$x^2 + y^2 \leq 225, \quad x - 3y + 10 \leq 0.$$
+
+??? abstract "API"
+
+    - [ChankongHaimes][gemseo.problem.multiobjective_optimization.chankong_haimes.ChankongHaimes]
+
 ## Fonseca-Fleming { #concept-fonseca-fleming }
 
 The Fonseca-Fleming problem is a bi-objective problem of configurable dimension $d$:
@@ -51,6 +66,20 @@ The two objectives are minimized simultaneously; the Pareto front is a 1D curve.
 ??? abstract "API"
 
     - [FonsecaFleming][gemseo.problem.multiobjective_optimization.fonseca_fleming.FonsecaFleming]
+
+## Multi-objective knapsack { #concept-multiobjective-knapsack }
+
+The multi-objective knapsack problem extends the [knapsack problem][concept-knapsack]
+by minimizing the number of items in the knapsack
+in addition to maximizing its value:
+
+$$\min_{x \in \mathbb{N}^n} \; \Bigl(-\sum_{i=1}^n v_i x_i,\; \sum_{i=1}^n x_i\Bigr)$$
+
+with the constraints of the knapsack problem.
+
+??? abstract "API"
+
+    - [MultiObjectiveKnapsack][gemseo.problem.multiobjective_optimization.multi_objective_knapsack.MultiObjectiveKnapsack]
 
 ## Poloni { #concept-poloni }
 
