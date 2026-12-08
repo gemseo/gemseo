@@ -525,7 +525,7 @@ Execute in this order; each step leaves the test suite green.
            ReadOnlyMapping({…})` to bypass the frozen model, exactly as `discrete.py`
            does. A view, unlike the array it is built from, refuses to have its writeable
            flag re-enabled, since it does not own its data.
-      1. `return self`
+      11. `return self`
     - `name_to_column(self) -> ReadOnlyMapping[str, ndarray]` — `@property`, the
       `ReadOnlyMapping` of read-only views the `columns` field holds after validation.
       It is that object, not a second cache built beside it: the property only narrows
