@@ -22,6 +22,7 @@ from typing import Final
 
 from numpy import array
 
+from gemseo.problem.optimization._welded_beam import Welding
 from gemseo.space.catalog.catalog import Catalog
 
 if TYPE_CHECKING:
@@ -66,6 +67,9 @@ and the shear modulus $G$ in psi.
 
 initial_material: Final[str] = "steel"
 """The material at the initial point."""
+
+initial_welding: Final[Welding] = Welding.TWO_SIDED
+"""The welding at the initial point."""
 
 initial_dimensions: Final[Mapping[str, float]] = MappingProxyType({
     "weld_thickness": 0.5,

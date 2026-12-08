@@ -60,9 +60,17 @@ optima = {
 }
 
 
+numeric_input_names = (*dimension_names, *catalog.properties)
+
+
 def create_input_data(
-    h: float, length: float, t: float, b: float, material: str = "steel"
-) -> dict[str, RealArray]:
+    h: float,
+    length: float,
+    t: float,
+    b: float,
+    material: str = "steel",
+    welding: Welding = Welding.TWO_SIDED,
+) -> dict[str, RealArray | str]:
     """Create input data of the welded beam.
 
     Args:
@@ -71,14 +79,19 @@ def create_input_data(
         t: The bar height.
         b: The bar thickness.
         material: The label of the material.
+        welding: The welding of the beam to its support.
 
     Returns:
         The input data.
     """
-    return {
-        name: array([value])
-        for name, value in zip(dimension_names, (h, length, t, b), strict=True)
-    } | get_properties(material)
+    return (
+        {
+            name: array([value])
+            for name, value in zip(dimension_names, (h, length, t, b), strict=True)
+        }
+        | get_properties(material)
+        | {"welding": welding}
+    )
 
 
 def test_design_space():
@@ -87,12 +100,14 @@ def test_design_space():
     variables = design_space.variables
     assert {name: variable.type for name, variable in variables.items()} == {
         "material": "catalog",
+        "welding": "categorical",
         "weld_thickness": "discrete",
         "weld_length": "real",
         "bar_height": "discrete",
         "bar_thickness": "discrete",
     }
     assert variables["material"].catalog is catalog
+    assert variables["welding"].labels == tuple(Welding)
     for name in ("weld_thickness", "bar_thickness"):
         assert_equal(variables[name].choices, 0.0625 * array(range(1, 33)))
     assert_equal(variables["bar_height"].choices, 0.0625 * array(range(32, 321)))
@@ -101,6 +116,7 @@ def test_design_space():
     current_value = design_space.get_current_value(as_dict=True)
     expected_value = {
         "material": array([0]),
+        "welding": array([0]),
         "weld_thickness": array([0.5]),
         "weld_length": array([5.0]),
         "bar_height": array([10.0]),
@@ -143,7 +159,7 @@ def test_design_space():
 )
 def test_execute(welding, dimensions, expected):
     """Check the outputs at the optimum of each welding and with a long weld."""
-    output_data = WeldedBeam(welding).execute(create_input_data(*dimensions))
+    output_data = WeldedBeam().execute(create_input_data(*dimensions, welding=welding))
     assert_allclose(
         [output_data[name][0] for name in ("cost", *constraint_names)],
         expected,
@@ -154,7 +170,7 @@ def test_execute(welding, dimensions, expected):
 def test_invalid_welding(snapshot):
     """Check that an invalid welding raises an error."""
     with assert_exception(ValueError, snapshot):
-        WeldedBeam("four-sided")
+        WeldedBeam().execute({"welding": "four-sided"})
 
 
 @pytest.mark.parametrize("welding", tuple(Welding))
@@ -173,17 +189,20 @@ def test_jacobian(welding, input_data):
     so it differentiates the expressions for a weld length smaller than the height,
     as the analytic Jacobian does.
     """
-    assert DisciplineJacobianChecker(WeldedBeam(welding)).check(
-        input_data, approximation_mode=ApproximationMode.COMPLEX_STEP, step=1e-30
+    assert DisciplineJacobianChecker(WeldedBeam()).check(
+        input_data | {"welding": welding},
+        inputs=numeric_input_names,
+        approximation_mode=ApproximationMode.COMPLEX_STEP,
+        step=1e-30,
     )
 
 
 @pytest.mark.parametrize("welding", tuple(Welding))
 def test_pickle(welding):
     """Check that a pickled welded beam computes the same outputs and Jacobian."""
-    discipline = WeldedBeam(welding)
+    discipline = WeldedBeam()
     unpickled_discipline = pickle.loads(pickle.dumps(discipline))
-    input_data = create_input_data(0.3, 9.0, 3.0, 1.2, "cast_iron")
+    input_data = create_input_data(0.3, 9.0, 3.0, 1.2, "cast_iron", welding)
     for disc in (discipline, unpickled_discipline):
         disc.execute(input_data)
         disc.linearize(input_data, compute_all_jacobians=True)
@@ -195,19 +214,24 @@ def test_pickle(welding):
 
 
 def test_doe_on_the_catalog_variable():
-    """Check that a DOE explores the materials of the full design space.
+    """Check that a DOE explores the materials and weldings of the design space.
 
     The discipline is fed with the properties of the material of each sample
     and the database holds the labels of the materials.
     """
     labels = catalog.labels
+    weldings = tuple(Welding)
     dimensions = (
         (0.5, 5.0, 10.0, 0.5),
         (0.3125, 9.0, 3.0, 1.1875),
         (0.25, 4.4, 8.25, 0.25),
     )
     samples = array([
-        [position, *dimensions[position % len(dimensions)]]
+        [
+            position,
+            position % len(weldings),
+            *dimensions[position % len(dimensions)],
+        ]
         for position in range(len(labels))
     ])
     scenario = EvaluationScenario(
@@ -227,7 +251,11 @@ def test_doe_on_the_catalog_variable():
     discipline = WeldedBeam()
     for position, label in enumerate(labels):
         expected = discipline.execute(
-            create_input_data(*dimensions[position % len(dimensions)], label)
+            create_input_data(
+                *dimensions[position % len(dimensions)],
+                label,
+                weldings[position % len(weldings)],
+            )
         )
         for name in output_names:
             assert_allclose(
@@ -266,8 +294,10 @@ def test_optimum(welding):
     and the other dimensions are set to their optimal values.
     """
     (h, length, t, b), cost = optima[welding]
-    discipline = WeldedBeam(welding)
-    discipline.io.input_grammar.defaults.update(create_input_data(h, length, t, b))
+    discipline = WeldedBeam()
+    discipline.io.input_grammar.defaults.update(
+        create_input_data(h, length, t, b, welding=welding)
+    )
     design_space = create_design_space().filter("weld_length")
     scenario = create_scenario(discipline, design_space)
     scenario.execute(SLSQP_Settings(max_iter=100))
@@ -291,3 +321,19 @@ def test_relaxation():
     assert result.is_feasible
     assert result.f_opt <= optima[Welding.TWO_SIDED][1]
     assert result.f_opt == pytest.approx(2.101324, rel=1e-5)
+
+
+def test_categorical_welding():
+    """Check that a DOE can sample the categorical variable welding.
+
+    The discipline receives the label of the welding.
+    """
+    design_space = create_design_space().filter("welding")
+    scenario = EvaluationScenario([WeldedBeam()], design_space)
+    scenario.add_observable("cost")
+    scenario.execute(CustomDOE_Settings(samples=array([[0.0], [1.0]])))
+    costs = scenario.formulation.problem.database.get_function_history("cost")
+    expected_costs = [
+        WeldedBeam().execute({"welding": welding})["cost"][0] for welding in Welding
+    ]
+    assert_equal(costs.ravel(), expected_costs)
