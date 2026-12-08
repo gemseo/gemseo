@@ -31,6 +31,7 @@ from gemseo.problem.optimization._welded_beam.data import beam_length
 from gemseo.problem.optimization._welded_beam.data import get_properties
 from gemseo.problem.optimization._welded_beam.data import initial_dimensions
 from gemseo.problem.optimization._welded_beam.data import initial_material
+from gemseo.problem.optimization._welded_beam.data import initial_welding
 from gemseo.problem.optimization._welded_beam.data import load
 from gemseo.problem.optimization._welded_beam.data import max_deflection
 from gemseo.problem.optimization._welded_beam.data import shear_stress_factor
@@ -115,6 +116,12 @@ class _Quantities(NamedTuple):
     delta: complex
     """The deflection of the beam."""
 
+    welding: Welding
+    """The welding of the beam to its support."""
+
+    w: float
+    """The factor of the bar height in the volume of the weld."""
+
 
 class WeldedBeam(Discipline):
     """The welded beam.
@@ -123,6 +130,10 @@ class WeldedBeam(Discipline):
     from its dimensions and from the properties of its material,
     which are inputs named after the properties of the
     `gemseo.problem.optimization._welded_beam.data.catalog`.
+    The welding is the categorical input `welding`,
+    whose labels are the values of
+    `gemseo.problem.optimization._welded_beam.Welding`;
+    an unknown label raises a `ValueError` at execution.
     Its default inputs are the initial point of the design space,
     with the properties of the initial material
     instead of the catalog variable `material`.
@@ -130,7 +141,8 @@ class WeldedBeam(Discipline):
     with the properties of the sampled material;
     an optimization algorithm does not handle `material` yet.
 
-    The Jacobian is analytic.
+    The Jacobian is analytic;
+    the derivatives of the outputs with respect to the welding are zero.
     With four-sided welding,
     the shear stress is not differentiable when the weld length equals the bar height;
     its derivatives there are the ones for a weld length smaller than the bar height.
@@ -146,39 +158,16 @@ class WeldedBeam(Discipline):
     )
     """The names of the outputs."""
 
-    __welding: Welding
-    """The welding of the beam to its support."""
-
-    __weld_height_factor: float
-    """The factor $w$ of the bar height in the volume of the weld."""
-
-    def __init__(self, welding: Welding | str = Welding.TWO_SIDED) -> None:
-        """
-        Args:
-            welding: The welding of the beam to its support.
-
-        Raises:
-            ValueError: When the welding is not a value of
-                `gemseo.problem.optimization._welded_beam.Welding`.
-        """  # noqa: D205 D212 D415
-        try:
-            welding = Welding(welding)
-        except ValueError:
-            msg = (
-                f"{welding!r} is not a welding; "
-                f"the weldings are {pretty_str(tuple(Welding), sort=False)}."
-            )
-            raise ValueError(msg) from None
-
+    def __init__(self) -> None:
         super().__init__()
-        self.__welding = welding
-        self.__weld_height_factor = 1.0 if welding is Welding.FOUR_SIDED else 0.0
         default_input_data = {
             name: array([value]) for name, value in initial_dimensions.items()
         } | get_properties(initial_material)
         self.io.input_grammar.update_from_names(default_input_data)
+        self.io.input_grammar.update_from_types({"welding": str})
         self.io.output_grammar.update_from_names(self._output_names)
         self.io.input_grammar.defaults.update(default_input_data)
+        self.io.input_grammar.defaults["welding"] = initial_welding
 
     def _run(self, input_data: StrKeyMapping) -> StrKeyMapping:
         q = self.__compute_quantities(input_data)
@@ -209,7 +198,8 @@ class WeldedBeam(Discipline):
         }
         self._init_jacobian(input_names, output_names, fill_missing_keys=True)
 
-    def __compute_quantities(self, input_data: StrKeyMapping) -> _Quantities:
+    @staticmethod
+    def __compute_quantities(input_data: StrKeyMapping) -> _Quantities:
         """Compute the quantities from which the outputs are computed.
 
         Args:
@@ -217,7 +207,22 @@ class WeldedBeam(Discipline):
 
         Returns:
             The inputs and the quantities derived from them.
+
+        Raises:
+            ValueError: When the welding is not a value of
+                `gemseo.problem.optimization._welded_beam.Welding`.
         """
+        label = input_data["welding"]
+        try:
+            welding = Welding(label)
+        except ValueError:
+            msg = (
+                f"{label!r} is not a welding; "
+                f"the weldings are {pretty_str(tuple(Welding), sort=False)}."
+            )
+            raise ValueError(msg) from None
+
+        w = 1.0 if welding is Welding.FOUR_SIDED else 0.0
         h = input_data["weld_thickness"][0]
         length = input_data["weld_length"][0]
         t = input_data["bar_height"][0]
@@ -237,18 +242,21 @@ class WeldedBeam(Discipline):
             s=s,
             e=e,
             g=g,
-            weld_volume=(self.__weld_height_factor * t + length) * h**2,
+            weld_volume=(w * t + length) * h**2,
             bar_volume=t * b * (beam_length + length),
-            tau=self._compute_shear_stress(h, length, t, self.__welding),
+            tau=WeldedBeam._compute_shear_stress(h, length, t, welding),
             allowable_shear_stress=shear_stress_factor * s,
             sigma=6 * load * beam_length / (t**2 * b),
             ratio=ratio,
             critical_load=critical_load,
             buckling_load=critical_load * (1 - t * ratio / (4 * beam_length)),
             delta=4 * load * beam_length**3 / (e * t**3 * b),
+            welding=welding,
+            w=w,
         )
 
-    def __compute_gradients(self, q: _Quantities) -> _Gradients:
+    @staticmethod
+    def __compute_gradients(q: _Quantities) -> _Gradients:
         """Compute the gradients of the outputs.
 
         Args:
@@ -259,8 +267,10 @@ class WeldedBeam(Discipline):
         """
         h, length, t, b = q.h, q.length, q.t, q.b
         c_1, c_2, s, e, g = q.c_1, q.c_2, q.s, q.e, q.g
-        w = self.__weld_height_factor
-        d_tau = self._compute_shear_stress_gradient(h, length, t, q.tau, self.__welding)
+        w = q.w
+        d_tau = WeldedBeam._compute_shear_stress_gradient(
+            h, length, t, q.tau, q.welding
+        )
         d_shear_stress = dict(
             zip(_weld_input_names, d_tau / q.allowable_shear_stress, strict=True)
         )

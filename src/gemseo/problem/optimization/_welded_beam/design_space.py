@@ -18,9 +18,11 @@ from __future__ import annotations
 
 from numpy import arange
 
+from gemseo.problem.optimization._welded_beam import Welding
 from gemseo.problem.optimization._welded_beam.data import catalog
 from gemseo.problem.optimization._welded_beam.data import initial_dimensions
 from gemseo.problem.optimization._welded_beam.data import initial_material
+from gemseo.problem.optimization._welded_beam.data import initial_welding
 from gemseo.problem.optimization._welded_beam.data import step
 from gemseo.space.design import DesignSpace
 
@@ -30,12 +32,15 @@ def create_design_space() -> DesignSpace:
 
     Its variables are
     the catalog variable `material`,
+    the categorical variable `welding`,
+    whose labels are the values of
+    `gemseo.problem.optimization._welded_beam.Welding`,
     the discrete variables `weld_thickness` and `bar_thickness` in [0.0625, 2],
     the real variable `weld_length` in [0.1, 10]
     and the discrete variable `bar_height` in [2, 20],
     the discrete values being spaced by 0.0625.
     Their values are the initial point,
-    see `initial_material` and `initial_dimensions` of the module
+    see `initial_material`, `initial_welding` and `initial_dimensions` of the module
     `gemseo.problem.optimization._welded_beam.data`.
 
     The catalog variable `material` is explored by a DOE algorithm,
@@ -53,6 +58,9 @@ def create_design_space() -> DesignSpace:
     heights = step * arange(32, 321)
     design_space = DesignSpace()
     design_space.add_catalog_variable("material", catalog, value=initial_material)
+    design_space.add_categorical_variable(
+        "welding", tuple(Welding), value=initial_welding
+    )
     design_space.add_discrete_variable(
         "weld_thickness", thicknesses, value=initial_dimensions["weld_thickness"]
     )

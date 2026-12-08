@@ -31,7 +31,7 @@ $$
    \text{minimize the cost }
    & f = (1 + c_1)(w t + l) h^2 + c_2 t b (L + l) \\
    \text{with respect to }
-   & \text{the material},\, h,\, l,\, t,\, b \\
+   & \text{the material, the welding},\, h,\, l,\, t,\, b \\
    \text{subject to }
    & \tau \leq 0.577 S,\ \sigma \leq S,\ h \leq b,\
    P_c \geq F,\ \delta \leq \delta_{\max} \\
@@ -87,8 +87,9 @@ depend on the welding:
   $\cos\theta = \frac{\min(l, t)}{2 R}$.
 
 In GEMSEO,
-the welding is not a design variable but an option of the discipline,
-since it changes the expressions of the problem,
+the welding is a categorical input of the discipline
+and a categorical variable of the design space,
+whose labels are the values of `Welding`,
 and the five constraints are normalized:
 
 $$
@@ -139,7 +140,8 @@ The shear stress constraint is active at both optima.
 This package provides
 the data of the problem (`data`),
 among which the catalog of the materials (`data.catalog`)
-and the initial point (`data.initial_material` and `data.initial_dimensions`),
+and the initial point
+(`data.initial_material`, `data.initial_welding` and `data.initial_dimensions`),
 the design space (`design_space.create_design_space`),
 the weldings (`Welding`)
 and the discipline computing the cost and the constraints
