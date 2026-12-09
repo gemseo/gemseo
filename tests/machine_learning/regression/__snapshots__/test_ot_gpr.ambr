@@ -1,0 +1,7 @@
+# serializer version: 1
+# name: test_kriging_use_hmat_at_init_without_hmat_support[no_hmat]
+  'HMAT cannot be used as OpenTURNS has been built without HMat support; use LAPACK with use_hmat=False.'
+# ---
+# name: test_kriging_use_hmat_setter_without_hmat_support[no_hmat]
+  'HMAT cannot be used as OpenTURNS has been built without HMat support; use LAPACK with use_hmat=False.'
+# ---

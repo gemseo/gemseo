@@ -16,6 +16,8 @@
 
 from __future__ import annotations
 
+import logging
+from contextlib import contextmanager
 from inspect import isclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING
@@ -40,6 +42,7 @@ from openturns import Log
 from openturns import MaternModel
 from openturns import Mesh
 from openturns import MultiStart
+from openturns import PlatformInfo
 from openturns import Point
 from openturns import QuadraticBasisFactory
 from openturns import RandomGenerator
@@ -67,6 +70,7 @@ from gemseo.machine_learning.regression.model.ot_gpr_settings import Trend
 from gemseo.space.design import DesignSpace
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
     from collections.abc import Mapping
 
     from openturns import OptimizationAlgorithmImplementation
@@ -76,6 +80,70 @@ if TYPE_CHECKING:
         CovarianceModelType,
     )
     from gemseo.util.typing import RealArray
+    from gemseo.util.typing import StrKeyMapping
+
+logger = logging.getLogger(__name__)
+
+
+@contextmanager
+def _set_resource_map(
+    settings: Mapping[str, str | float],
+) -> Generator[None, None, None]:
+    """Set OpenTURNS ResourceMap entries temporarily.
+
+    The previous values are restored on exit,
+    even if an exception is raised.
+
+    Args:
+        settings: The values of the ResourceMap keys.
+
+    Yields:
+        Nothing; the entries are set while the context is active.
+    """
+    previous_settings = {
+        key: (
+            ResourceMap.GetAsString(key)
+            if isinstance(value, str)
+            else ResourceMap.GetAsScalar(key)
+        )
+        for key, value in settings.items()
+    }
+    try:
+        _update_resource_map(settings)
+        yield
+    finally:
+        _update_resource_map(previous_settings)
+
+
+@contextmanager
+def _hide_openturns_log() -> Generator[None, None, None]:
+    """Hide the OpenTURNS log temporarily.
+
+    The previous log flags are restored on exit,
+    even if an exception is raised.
+
+    Yields:
+        Nothing; the log is hidden while the context is active.
+    """
+    log_flags = Log.Flags()
+    Log.Show(Log.NONE)
+    try:
+        yield
+    finally:
+        Log.Show(log_flags)
+
+
+def _update_resource_map(settings: Mapping[str, str | float]) -> None:
+    """Update OpenTURNS ResourceMap entries.
+
+    Args:
+        settings: The values of the ResourceMap keys.
+    """
+    for key, value in settings.items():
+        if isinstance(value, str):
+            ResourceMap.SetAsString(key, value)
+        else:
+            ResourceMap.SetAsScalar(key, value)
 
 
 class OTGaussianProcessRegressor(BaseRandomProcessRegressor):
@@ -87,8 +155,11 @@ class OTGaussianProcessRegressor(BaseRandomProcessRegressor):
     max_size_for_lapack: ClassVar[int] = 100
     """The maximum size of the training dataset to use LAPACK as linear algebra library.
 
-    Use HMAT otherwise.
+    Use HMAT otherwise, if OpenTURNS has HMat support.
     """
+
+    _hmat_is_available: ClassVar[bool] = PlatformInfo.HasFeature("hmat")
+    """Whether OpenTURNS has been built with HMat support."""
 
     hmatrix_assembly_epsilon: ClassVar[float] = 1e-5
     """The epsilon for the assembly of the H-matrix.
@@ -131,9 +202,6 @@ class OTGaussianProcessRegressor(BaseRandomProcessRegressor):
     __trend: Trend
     """The name of the trend."""
 
-    __use_hmat: bool
-    """Whether to use HMAT or LAPACK for linear algebra."""
-
     settings_class: ClassVar[type[OTGaussianProcessRegressor_Settings]] = (
         OTGaussianProcessRegressor_Settings
     )
@@ -168,9 +236,8 @@ class OTGaussianProcessRegressor(BaseRandomProcessRegressor):
         self.__optimization_space = Interval(lower_bounds, upper_bounds)
         self.__optimizer = self._settings.optimizer
         self.__trend = self._settings.trend
-        if self._settings.use_hmat is None:
-            self.use_hmat = len(self.learning_set) > self.max_size_for_lapack
-        else:
+        if self._settings.use_hmat is not None:
+            # Check that OpenTURNS supports the linear algebra method.
             self.use_hmat = self._settings.use_hmat
 
         covariance_model = self._settings.covariance_model
@@ -216,64 +283,103 @@ class OTGaussianProcessRegressor(BaseRandomProcessRegressor):
 
     @property
     def use_hmat(self) -> bool:
-        """Whether to use the HMAT linear algebra method or LAPACK."""
-        return self.__use_hmat
+        """Whether to use the HMAT linear algebra method or LAPACK.
+
+        When the settings let the model choose,
+        it uses HMAT if OpenTURNS has HMat support
+        and the learning dataset has more than `max_size_for_lapack` samples.
+
+        Raises:
+            ValueError: When setting it to `True`
+                while OpenTURNS has been built without HMat support.
+        """
+        use_hmat = self._settings.use_hmat
+        if use_hmat is None:
+            return (
+                self._hmat_is_available
+                and len(self.learning_set) > self.max_size_for_lapack
+            )
+
+        return use_hmat
 
     @use_hmat.setter
     def use_hmat(self, use_hmat: bool) -> None:
-        self.__use_hmat = use_hmat
-        if use_hmat:
-            linear_algebra_method = "HMAT"
-            ResourceMap.SetAsScalar(
-                "HMatrix-AssemblyEpsilon", self.hmatrix_assembly_epsilon
+        if use_hmat and not self._hmat_is_available:
+            msg = (
+                "HMAT cannot be used as OpenTURNS has been built without HMat support; "
+                "use LAPACK with use_hmat=False."
             )
-            ResourceMap.SetAsScalar(
-                "HMatrix-RecompressionEpsilon", self.hmatrix_recompression_epsilon
+            raise ValueError(msg)
+
+        # The settings hold the value for the getter
+        # and for the models built from them, e.g. by a resampling;
+        # copy them so that the settings object of the user is left unchanged.
+        self._settings = self._settings.model_validate({
+            **dict(self._settings),
+            "use_hmat": use_hmat,
+        })
+
+    def __setstate__(self, state: StrKeyMapping) -> None:
+        super().__setstate__(state)
+        if self._settings.use_hmat and not self._hmat_is_available:
+            logger.warning(
+                "The Gaussian process regressor was saved with use_hmat=True "
+                "but OpenTURNS has been built without HMat support; "
+                "it keeps its HMAT fit and will use LAPACK at the next learn()."
             )
-        else:
-            linear_algebra_method = "LAPACK"
-        ResourceMap.SetAsString(
-            "GaussianProcessFitter-LinearAlgebra", linear_algebra_method
-        )
+            self.use_hmat = False
 
     def _fit(self, input_data: RealArray, output_data: RealArray) -> None:
-        log_flags = Log.Flags()
-        Log.Show(Log.NONE)
-        basis = self.__trend_to_factory[self.__trend](input_data.shape[1]).build()
-        multioutput_basis = Basis([
-            AggregatedFunction([basis.build(k)] * output_data.shape[1])
-            for k in range(basis.getSize())
-        ])
-        algo = GaussianProcessFitter(
-            input_data, output_data, self.__covariance_model, multioutput_basis
-        )
-        Log.Show(log_flags)
-        if self._settings.multi_start_algo_settings is None:
-            optimizer = self.__optimizer
+        # The linear algebra method is a global setting of OpenTURNS:
+        # set it from this model for the fit only, then restore the previous one.
+        if self.use_hmat:
+            settings = {
+                "GaussianProcessFitter-LinearAlgebra": "HMAT",
+                "HMatrix-AssemblyEpsilon": self.hmatrix_assembly_epsilon,
+                "HMatrix-RecompressionEpsilon": self.hmatrix_recompression_epsilon,
+            }
         else:
-            doe_algo = doe_library_factory.create(
-                self._settings.multi_start_algo_settings.target_class_name
-            )
-            design_space = DesignSpace()
-            design_space.add_real_variable(
-                "x",
-                size=self.__optimization_space.getDimension(),
-                lower_bound=self.__optimization_space.getLowerBound(),
-                upper_bound=self.__optimization_space.getUpperBound(),
-            )
-            optimizer = MultiStart(
-                self.__optimizer,
-                doe_algo.sample_space(
-                    design_space, settings=self._settings.multi_start_algo_settings
-                ),
-            )
+            settings = {"GaussianProcessFitter-LinearAlgebra": "LAPACK"}
 
-        algo.setOptimizationAlgorithm(optimizer)
-        algo.setOptimizationBounds(self.__optimization_space)
-        algo.run()
-        regression = GaussianProcessRegression(algo.getResult())
-        regression.run()
-        self.algo = GaussianProcessRegressionResult(regression.getResult())
+        with _set_resource_map(settings):
+            with _hide_openturns_log():
+                basis = self.__trend_to_factory[self.__trend](
+                    input_data.shape[1]
+                ).build()
+                multioutput_basis = Basis([
+                    AggregatedFunction([basis.build(k)] * output_data.shape[1])
+                    for k in range(basis.getSize())
+                ])
+                algo = GaussianProcessFitter(
+                    input_data, output_data, self.__covariance_model, multioutput_basis
+                )
+
+            if self._settings.multi_start_algo_settings is None:
+                optimizer = self.__optimizer
+            else:
+                doe_algo = doe_library_factory.create(
+                    self._settings.multi_start_algo_settings.target_class_name
+                )
+                design_space = DesignSpace()
+                design_space.add_real_variable(
+                    "x",
+                    size=self.__optimization_space.getDimension(),
+                    lower_bound=self.__optimization_space.getLowerBound(),
+                    upper_bound=self.__optimization_space.getUpperBound(),
+                )
+                optimizer = MultiStart(
+                    self.__optimizer,
+                    doe_algo.sample_space(
+                        design_space, settings=self._settings.multi_start_algo_settings
+                    ),
+                )
+
+            algo.setOptimizationAlgorithm(optimizer)
+            algo.setOptimizationBounds(self.__optimization_space)
+            algo.run()
+            regression = GaussianProcessRegression(algo.getResult())
+            regression.run()
+            self.algo = GaussianProcessRegressionResult(regression.getResult())
 
     def _predict(self, input_data: RealArray) -> RealArray:
         return atleast_2d(self.algo.getConditionalMean(input_data))

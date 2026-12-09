@@ -83,11 +83,16 @@ class OTGaussianProcessRegressor_Settings(BaseRegressorSettings):  # noqa: N801
 
     use_hmat: bool | None = Field(
         default=None,
-        description="""Whether to use the HMAT or LAPACK as linear algebra method.
+        description="""Whether to use HMAT or LAPACK as linear algebra method.
 
 If `None`,
-use HMAT when the learning size is greater than
-[OTGaussianProcessRegressor.max_size_for_lapack][gemseo.machine_learning.regression.model.ot_gpr.OTGaussianProcessRegressor.max_size_for_lapack].""",
+use HMAT when OpenTURNS has HMat support
+and the learning size is greater than
+[OTGaussianProcessRegressor.max_size_for_lapack][gemseo.machine_learning.regression.model.ot_gpr.OTGaussianProcessRegressor.max_size_for_lapack],
+and LAPACK otherwise.
+
+`True` requires HMat support,
+which the PyPI and conda-forge builds of OpenTURNS lack.""",
     )
 
     trend: Trend = Field(default=Trend.CONSTANT, description="The name of the trend.")
