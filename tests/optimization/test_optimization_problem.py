@@ -2764,6 +2764,34 @@ def test_reformulate_with_slack_variables_objective_jacobian(
     assert_array_equal(jacobian, [1.0, 1.4, 0.0, 0.0, 0.0])
 
 
+def test_reformulate_with_slack_variables_differentiation_method() -> None:
+    """Check that the reformulated problem keeps the differentiation settings.
+
+    A gradient-based algorithm can then solve the reformulated problem
+    when the original one approximates its derivatives by finite differences.
+    """
+    design_space = DesignSpace()
+    design_space.add_real_variable("x", lower_bound=-2.0, upper_bound=2.0, value=0.0)
+    finite_differences = OptimizationProblem.DifferentiationMethod.FINITE_DIFFERENCES
+    problem = OptimizationProblem(
+        design_space,
+        differentiation_method=finite_differences,
+        differentiation_step=1e-6,
+    )
+    problem.objective = ArrayFunction(lambda x: (x[0] - 1.0) ** 2, "f")
+    problem.add_constraint(
+        ArrayFunction(lambda x: x - 0.5, "g"),
+        constraint_type=problem.ConstraintType.INEQ,
+    )
+
+    reformulated_problem = problem.get_reformulated_problem_with_slack_variables()
+
+    assert reformulated_problem.differentiation_method == finite_differences
+    assert reformulated_problem.differentiation_step == 1e-6
+    result = execute_algo(reformulated_problem, algo_name="SLSQP", max_iter=50)
+    assert result.x_opt[0] == pytest.approx(0.5, abs=1e-6)
+
+
 @pytest.mark.parametrize("value", [0.5, None])
 @pytest.mark.parametrize(
     "differentiation_method",

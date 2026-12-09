@@ -442,6 +442,7 @@ class OptimizationProblem(EvaluationProblem[DesignSpace]):
         It is named `slack_variable_<name of g>`,
         its upper bound is 0
         and its initial value is 0.
+        The new problem uses the differentiation method and step of the original one.
         The observables are not passed to the new problem.
         This method evaluates the functions of the original problem
         at its current design value.
@@ -452,7 +453,11 @@ class OptimizationProblem(EvaluationProblem[DesignSpace]):
             extended by the slack variables.
         """
         # Copy the original design space
-        problem = OptimizationProblem(deepcopy(self.design_space))
+        problem = OptimizationProblem(
+            deepcopy(self.design_space),
+            differentiation_method=self.differentiation_method,
+            differentiation_step=self.differentiation_step,
+        )
 
         # Evaluate the ArrayFunctions.
         self.evaluate_functions()
