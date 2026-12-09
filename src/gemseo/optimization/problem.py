@@ -418,43 +418,38 @@ class OptimizationProblem(EvaluationProblem[DesignSpace]):
     def get_reformulated_problem_with_slack_variables(self) -> OptimizationProblem:
         r"""Add slack variables and replace inequality constraints with equality ones.
 
-        Given the original optimization problem,
+        Given the original optimization problem
 
         $$
-
-            min_x f(x)
-
-            s.t.
-
-            g(x)\leq 0
-
-            h(x)=0
-
-            l_b\leq x\leq u_b
-
+        \begin{aligned}
+            & \min_x f(x) \\
+            & \text{subject to } g(x)\leq 0,\ h(x)=0,\ l_b\leq x\leq u_b,
+        \end{aligned}
         $$
 
-        Slack variables are introduced for all inequality constraints that are
-        non-positive. An equality constraint for each slack variable is then defined.
+        this method adds a slack variable $s_g$ for each inequality constraint $g$
+        and replaces this constraint by an equality constraint:
 
         $$
-
-            min_{x,s} F(x,s) = f(x)
-
-            s.t.
-
-            H(x,s) = h(x)=0
-
-            G(x,s) = g(x)-s=0
-
-            l_b\leq x\leq u_b
-
-            s\leq 0
-
+        \begin{aligned}
+            & \min_{x,s} f(x) \\
+            & \text{subject to } g(x)-s_g=0,\ h(x)=0,\ l_b\leq x\leq u_b,\ s_g\leq 0.
+        \end{aligned}
         $$
+
+        The slack variable $s_g$ has the dimension of $g$,
+        and its i-th component is subtracted from the i-th component of $g(x)$.
+        It is named `slack_variable_<name of g>`,
+        its upper bound is 0
+        and its initial value is 0.
+        The observables are not passed to the new problem.
+        This method evaluates the functions of the original problem
+        at its current design value.
 
         Returns:
-            An optimization problem without inequality constraints.
+            An optimization problem without inequality constraints,
+            whose design space is a copy of the original one
+            extended by the slack variables.
         """
         # Copy the original design space
         problem = OptimizationProblem(deepcopy(self.design_space))
@@ -497,11 +492,12 @@ class OptimizationProblem(EvaluationProblem[DesignSpace]):
                 problem.add_constraint(new_function)
                 continue
 
+            slack_variable_name = self._slack_variable.format(constraint.name)
             slack_variable_indexes = problem.input_space.get_variables_indexes([
-                self._slack_variable.format(constraint.name)
+                slack_variable_name
             ])
-            # The i-th component of the constraint is offset by the i-th component
-            # of its slack variable.
+            # The i-th component of the constraint
+            # is offset by the i-th component of its slack variable.
             coefficients = zeros((
                 slack_variable_indexes.size,
                 problem.input_space.dimension,
@@ -513,6 +509,7 @@ class OptimizationProblem(EvaluationProblem[DesignSpace]):
                 coefficients=coefficients,
                 name=f"offset_{constraint.name}",
                 input_names=problem.input_space.get_indexed_variable_names(),
+                expr=f"-{slack_variable_name}",
             )
             problem.add_constraint(new_function + correction_term)
 
