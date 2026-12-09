@@ -24,6 +24,7 @@ from numpy import array
 from numpy import ones
 from numpy import zeros
 from scipy.optimize import rosen
+from scipy.optimize import rosen_der
 
 from gemseo.core.function.array_function import ArrayFunction
 from gemseo.core.function.discipline_adapter_generator import DisciplineAdapterGenerator
@@ -63,16 +64,30 @@ def test_linear_composition():
     assert FunctionJacobianChecker(f_1_2).check(ones(1), atol=1e-4, rtol=1e-4)
 
 
-def test_linear_composition_vector_function():
-    """Check the Jacobian of a LinearCompositeFunction of a vector function."""
-    function = ArrayFunction(
-        lambda x: array([x[0] * x[1], x[0] + 2 * x[1] ** 2, x[1]]),
-        "f",
-        jac=lambda x: array([[x[1], x[0]], [1.0, 4 * x[1]], [0.0, 1.0]]),
-    )
-    matrix = array([[1.0, 2.0, 0.0], [0.0, 3.0, -1.0]])
+@pytest.mark.parametrize(
+    ("function", "matrix", "x"),
+    [
+        (
+            ArrayFunction(rosen, "f", jac=rosen_der),
+            array([[0.3], [0.4], [0.5]]),
+            ones(1),
+        ),
+        (
+            ArrayFunction(
+                lambda x: array([x[0] * x[1], x[0] + 2 * x[1] ** 2, x[1]]),
+                "f",
+                jac=lambda x: array([[x[1], x[0]], [1.0, 4 * x[1]], [0.0, 1.0]]),
+            ),
+            array([[1.0, 2.0, 0.0], [0.0, 3.0, -1.0]]),
+            array([0.5, -1.0, 2.0]),
+        ),
+    ],
+    ids=["scalar_output", "vector_output"],
+)
+def test_linear_composition_jacobian(function, matrix, x):
+    """Check the Jacobian of a LinearCompositeFunction."""
     composition = LinearCompositeFunction(function, matrix)
-    x = array([0.5, -1.0, 2.0])
+
     assert FunctionJacobianChecker(composition).check(x, atol=1e-6, rtol=1e-6)
 
 
