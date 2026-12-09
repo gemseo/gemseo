@@ -18,6 +18,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from numpy import atleast_1d
+
 from gemseo.core.function.array_function import ArrayFunction
 from gemseo.util.string import pretty_str
 

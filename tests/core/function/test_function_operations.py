@@ -81,8 +81,13 @@ def test_linear_composition():
             array([[1.0, 2.0, 0.0], [0.0, 3.0, -1.0]]),
             array([0.5, -1.0, 2.0]),
         ),
+        (
+            ArrayFunction(lambda x: x[0] ** 2, "f", jac=lambda x: 2 * x[0]),
+            ones((1, 3)),
+            ones(3),
+        ),
     ],
-    ids=["scalar_output", "vector_output"],
+    ids=["scalar_output", "vector_output", "scalar_jacobian"],
 )
 def test_linear_composition_jacobian(function, matrix, x):
     """Check the Jacobian of a LinearCompositeFunction."""
