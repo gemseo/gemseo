@@ -28,15 +28,18 @@ if TYPE_CHECKING:
 class LinearCompositeFunction(ArrayFunction):
     r"""Linear composite function.
 
-    Given a matrix $A$, a function $f$ and an input vector $x$,
-    the linear composite function outputs $f(Ax)$.
+    Given a matrix $A$ of shape $(m, n)$,
+    a function $f$ whose input has $m$ components
+    and an input vector $x$ of $n$ components,
+    the linear composite function outputs $f(Ax)$
+    and its Jacobian is $J_f(Ax)A$.
     """
 
     _function: ArrayFunction
     r"""The function $f$."""
 
     _matrix: RealArray
-    r"""The matrix $A$."""
+    r"""The matrix $A$ of shape $(m, n)$."""
 
     def __init__(
         self,
@@ -46,7 +49,7 @@ class LinearCompositeFunction(ArrayFunction):
         r"""
         Args:
             function: The function $f$.
-            matrix: The matrix $A$.
+            matrix: The matrix $A$ of shape $(m, n)$.
         """  # noqa: D205, D212, D415
         self._function = function
         self._matrix = matrix
@@ -68,23 +71,23 @@ class LinearCompositeFunction(ArrayFunction):
         )
 
     def _restricted_function(self, x_vect: RealArray) -> RealArray:
-        """Wrap the provided function in order to be given to the optimizer.
+        """Evaluate $f(Ax)$.
 
         Args:
-            x_vect: The design variable values.
+            x_vect: The input vector $x$.
 
         Returns:
-            The evaluation of the function at x_vect.
+            The value $f(Ax)$.
         """
         return self._function.evaluate(self._matrix.dot(x_vect))
 
     def _restricted_jac(self, x_vect: RealArray) -> RealArray:
-        """Wrap the provided Jacobian in order to be given to the optimizer.
+        """Compute the Jacobian of $f(Ax)$.
 
         Args:
-            x_vect: The design variable values.
+            x_vect: The input vector $x$.
 
         Returns:
-            The Jacobian of the function at x_vect.
+            The Jacobian $J_f(Ax)A$.
         """
         return self._function.jac(self._matrix.dot(x_vect)) @ self._matrix
