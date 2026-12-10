@@ -2764,32 +2764,71 @@ def test_reformulate_with_slack_variables_objective_jacobian(
     assert_array_equal(jacobian, [1.0, 1.4, 0.0, 0.0, 0.0])
 
 
-def test_reformulate_with_slack_variables_differentiation_method() -> None:
-    """Check that the reformulated problem keeps the differentiation settings.
+@pytest.fixture
+def finite_difference_problem() -> OptimizationProblem:
+    """A problem approximating its derivatives by finite differences.
 
-    A gradient-based algorithm can then solve the reformulated problem
-    when the original one approximates its derivatives by finite differences.
+    Its differentiation step and its constraint tolerances
+    differ from the default ones.
     """
     design_space = DesignSpace()
     design_space.add_real_variable("x", lower_bound=-2.0, upper_bound=2.0, value=0.0)
-    finite_differences = OptimizationProblem.DifferentiationMethod.FINITE_DIFFERENCES
     problem = OptimizationProblem(
         design_space,
-        differentiation_method=finite_differences,
+        differentiation_method=OptimizationProblem.DifferentiationMethod.FINITE_DIFFERENCES,
         differentiation_step=1e-6,
     )
+    problem.tolerances.equality = 1e-6
+    problem.tolerances.inequality = 1e-7
     problem.objective = ArrayFunction(lambda x: (x[0] - 1.0) ** 2, "f")
     problem.add_constraint(
         ArrayFunction(lambda x: x - 0.5, "g"),
         constraint_type=problem.ConstraintType.INEQ,
     )
+    return problem
 
-    reformulated_problem = problem.get_reformulated_problem_with_slack_variables()
 
-    assert reformulated_problem.differentiation_method == finite_differences
-    assert reformulated_problem.differentiation_step == 1e-6
-    result = execute_algo(reformulated_problem, algo_name="SLSQP", max_iter=50)
+def test_reformulate_with_slack_variables_settings(finite_difference_problem) -> None:
+    """Check that the reformulated problem keeps the settings of the original one."""
+    finite_difference_problem.parallel_differentiation = True
+    finite_difference_problem.parallel_differentiation_options = {"n_processes": 2}
+
+    problem = finite_difference_problem.get_reformulated_problem_with_slack_variables()
+
+    assert (
+        problem.differentiation_method
+        == OptimizationProblem.DifferentiationMethod.FINITE_DIFFERENCES
+    )
+    assert problem.differentiation_step == 1e-6
+    assert problem.parallel_differentiation
+    assert problem.parallel_differentiation_options == {"n_processes": 2}
+    assert problem.tolerances.equality == 1e-6
+    assert problem.tolerances.inequality == 1e-7
+
+
+def test_reformulate_with_slack_variables_finite_differences(
+    finite_difference_problem,
+) -> None:
+    """Check that a gradient-based algorithm solves a reformulated problem.
+
+    The original problem approximates its derivatives by finite differences.
+    """
+    problem = finite_difference_problem.get_reformulated_problem_with_slack_variables()
+
+    result = execute_algo(problem, algo_name="SLSQP", max_iter=50)
+
     assert result.x_opt[0] == pytest.approx(0.5, abs=1e-6)
+
+
+def test_reformulate_with_slack_variables_without_current_value(snapshot) -> None:
+    """Check the error raised when the design space has no current value."""
+    design_space = DesignSpace()
+    design_space.add_real_variable("x")
+    problem = OptimizationProblem(design_space)
+    problem.objective = ArrayFunction(lambda x: x, "f")
+
+    with assert_exception(ValueError, snapshot):
+        problem.get_reformulated_problem_with_slack_variables()
 
 
 @pytest.mark.parametrize("value", [0.5, None])

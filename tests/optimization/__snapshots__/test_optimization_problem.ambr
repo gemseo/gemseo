@@ -71,6 +71,9 @@
 # name: test_no_points_in_database.1
   'The optimization history is empty.'
 # ---
+# name: test_reformulate_with_slack_variables_without_current_value
+  'The design space must have a current value to reformulate the problem with slack variables.'
+# ---
 # name: test_scipy_milp_rejects_discrete_variables
   '''
   Algorithm MILP is not adapted to the problem, it does not handle discrete variables.

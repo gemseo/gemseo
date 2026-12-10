@@ -442,11 +442,13 @@ class OptimizationProblem(EvaluationProblem[DesignSpace]):
         It is named `slack_variable_<name of g>`,
         its upper bound is 0
         and its initial value is 0.
-        The new problem uses the differentiation method and step of the original one.
+        The new problem uses the differentiation method, the differentiation step,
+        the parallel differentiation settings
+        and the constraint tolerances of the original one.
         The observables are not passed to the new problem.
         The design space must have a current value,
-        because this method evaluates the functions of the original problem at this value
-        to get the dimension of each inequality constraint.
+        because this method evaluates the functions of the original problem
+        at this value to get the dimension of each inequality constraint.
         The new objective is named `[f o A]`,
         where $A$ maps the new design vector to the original one,
         an equality constraint $h$ is named `[h o A]`
@@ -457,7 +459,17 @@ class OptimizationProblem(EvaluationProblem[DesignSpace]):
             An optimization problem without inequality constraints,
             whose design space is a copy of the original one
             extended by the slack variables.
+
+        Raises:
+            ValueError: When the design space has no current value.
         """
+        if not self.design_space.has_current_value:
+            msg = (
+                "The design space must have a current value "
+                "to reformulate the problem with slack variables."
+            )
+            raise ValueError(msg)
+
         # Copy the original design space
         problem = OptimizationProblem(
             deepcopy(self.design_space),
@@ -468,6 +480,8 @@ class OptimizationProblem(EvaluationProblem[DesignSpace]):
         problem.parallel_differentiation_options = dict(
             self.parallel_differentiation_options
         )
+        problem.tolerances.equality = self.tolerances.equality
+        problem.tolerances.inequality = self.tolerances.inequality
 
         # Evaluate the ArrayFunctions.
         self.evaluate_functions()
