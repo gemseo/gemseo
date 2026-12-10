@@ -92,4 +92,8 @@ class LinearCompositeFunction(ArrayFunction):
         Returns:
             The Jacobian $J_f(Ax)A$.
         """
-        return atleast_1d(self._function.jac(self._matrix.dot(x_vect))) @ self._matrix
+        jacobian = self._function.jac(self._matrix.dot(x_vect))
+        if isinstance(jacobian, sparse_classes):
+            return jacobian @ self._matrix
+
+        return atleast_1d(jacobian) @ self._matrix
