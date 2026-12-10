@@ -2860,6 +2860,8 @@ classes:
   # are the settings of its marginals, and a joint class of a plugin needs a
   # settings_class deriving from BaseJointDistributionSettings.
   BaseJointDistribution:
+    compute_cdf: TODO compute_cdf() now returns the joint cumulative distribution function, a float, instead of the array of the marginal ones; for the latter, use [m.compute_cdf(x_i) for m, x_i in zip(joint.marginals, x)]; a joint class of your own modelling its dependence in compute_cdf() must now model it in map_to_uniform() and map_from_uniform(), which RandomSpace uses to transform the random vector
+    compute_inverse_cdf: TODO a joint cumulative distribution function has no inverse; use the compute_inverse_cdf() methods of the marginals for their quantiles, [m.compute_inverse_cdf(p_i) for m, p_i in zip(joint.marginals, p)], or map_from_uniform() for the inverse Rosenblatt transformation
     __init__:
       distributions: TODO a joint distribution now takes a settings model, BaseJointDistribution.__init__(settings), whose marginal_settings are the settings models of the marginal distributions; a joint class of your own sets a settings_class class attribute deriving from BaseJointDistributionSettings, as gemseo.uncertainty.distribution.scipy.joint.SPJointDistribution does
   BaseFactory:

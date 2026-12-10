@@ -35,9 +35,11 @@ Warning:
 
 from __future__ import annotations
 
+from math import prod
 from typing import TYPE_CHECKING
 from typing import ClassVar
 
+from gemseo.uncertainty.distribution.core.base_joint import BaseJointDistribution
 from gemseo.uncertainty.distribution.scipy.joint_settings import (
     SPJointDistribution_Settings,
 )
@@ -45,12 +47,6 @@ from gemseo.util.string import pretty_repr
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
-
-    from gemseo.util.typing import RealArray
-
-from numpy import array
-
-from gemseo.uncertainty.distribution.core.base_joint import BaseJointDistribution
 
 
 class SPJointDistribution(BaseJointDistribution):
@@ -74,20 +70,26 @@ class SPJointDistribution(BaseJointDistribution):
         self.distribution = self.marginals
         self._set_bounds(self.marginals)
 
-    def compute_cdf(  # noqa: D102
-        self,
-        value: Iterable[float],
-    ) -> RealArray:
-        return array([
-            marginal.distribution.cdf(value_)
-            for value_, marginal in zip(value, self.marginals, strict=False)
-        ])
+    def compute_cdf(self, value: Iterable[float]) -> float:
+        """Evaluate the cumulative distribution function (CDF).
 
-    def compute_inverse_cdf(  # noqa: D102
-        self,
-        value: Iterable[float],
-    ) -> RealArray:
-        return array([
-            marginal.distribution.ppf(value_)
-            for value_, marginal in zip(value, self.marginals, strict=False)
-        ])
+        The components being independent,
+        the joint CDF is the product of the marginal CDFs.
+
+        Args:
+            value: The value of the random vector for which to evaluate the CDF.
+
+        Returns:
+            The value of the CDF.
+
+        Raises:
+            ValueError: When the size of the value is not the dimension
+                of the distribution.
+        """
+        value = self._check_value(value)
+        return float(
+            prod(
+                marginal.compute_cdf(value_)
+                for marginal, value_ in zip(self.marginals, value, strict=True)
+            )
+        )

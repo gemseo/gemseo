@@ -60,7 +60,7 @@ based on the OpenTURNS library and from a copula name.
 
 Note:
    A copula is a mathematical function used to define the dependence
-   between random variables from their cumulative density functions.
+   between random variables from their cumulative distribution functions.
    [See more](https://en.wikipedia.org/wiki/Copula_(probability_theory)).
 
 ## Distribution fitting

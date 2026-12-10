@@ -943,7 +943,7 @@ Most renames keep working with a `DeprecationWarning` until GEMSEO 8 and can be 
 
 - **Removed** The `out` argument of the `normalize_vect`, `unnormalize_vect`, `transform_vect` and `untransform_vect` methods of `DesignSpace` was removed because it was not used. [#1673](https://gitlab.com/gemseo/dev/gemseo/-/issues/1673)
 
-- **Removed** `ParameterSpace.evaluate_cdf` was removed (`ParameterSpace` is now `RandomSpace`) because it did not implement the CDF and its inverse, but the Rosenblatt transformation for internal use. Use `RandomSpace.variables[name].distribution` to get the distribution of a random variable of a random space (and then, its methods `compute_cdf` and `compute_inverse_cdf`). [#1717](https://gitlab.com/gemseo/dev/gemseo/-/issues/1717)
+- **Removed** `ParameterSpace.evaluate_cdf` was removed (`ParameterSpace` is now `RandomSpace`) because it did not implement the CDF and its inverse, but the Rosenblatt transformation for internal use. Use `RandomSpace.variables[name].distribution` to get the distribution of a random variable of a random space (and then, the methods `compute_cdf` and `compute_inverse_cdf` of its marginals `distribution.marginals[i]`, or its methods `map_to_uniform` and `map_from_uniform`; at the space level, `RandomSpace.transform_vect` and `untransform_vect`). [#1717](https://gitlab.com/gemseo/dev/gemseo/-/issues/1717)
 
 - **Removed** The shortcuts of `DesignSpace` to its variables were removed, as they duplicated `DesignSpace.variables`:
     - `variable_names` → `list(space.variables)`

@@ -48,6 +48,14 @@ so that the tests depending on it check the fix
 when the upper bound of openturns is raised.
 """
 
+student_copula_cdf_fails_from_dimension_4: Final[bool] = ot_version < _ot_1_28
+"""Whether OpenTURNS fails to evaluate the CDF of a Student copula from dimension 4.
+
+openturns 1.27 takes minutes in dimension 4
+and returns 0 from dimension 5.
+openturns 1.28 evaluates it by a quasi-Monte Carlo method (Genz algorithm).
+"""
+
 if ot_version >= _ot_1_28:
     from openturns import UniVariateDistributionPolynomialFactory
 

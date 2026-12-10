@@ -20,30 +20,11 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 from openturns import RandomGenerator
-from openturns import ResourceMap
+
+from gemseo.uncertainty._ot_random_generator import preserve_random_generator_state
 
 if TYPE_CHECKING:
     from collections.abc import Generator
-
-    from openturns import RandomGeneratorState
-
-
-def _is_initialized(state: RandomGeneratorState) -> bool:
-    """Check whether a state of the OpenTURNS random generator is initialized.
-
-    The generator is initialized at its first use,
-    so the state of an unused generator is a buffer of zeros but one word.
-    Restoring this state would make the generator draw invalid numbers,
-    e.g. -1 from the uniform distribution over $[0, 1]$.
-    The buffer of an initialized state is filled with random words.
-
-    Args:
-        state: The state of the generator.
-
-    Returns:
-        Whether the state is initialized.
-    """
-    return sum(1 for word in state.getBuffer() if word) > 1
 
 
 @contextmanager
@@ -67,16 +48,6 @@ def seed_ot_random_generator(seed: int | None) -> Generator[bool, None, None]:
         yield False
         return
 
-    state = RandomGenerator.GetState()
-    RandomGenerator.SetSeed(seed)
-    try:
+    with preserve_random_generator_state():
+        RandomGenerator.SetSeed(seed)
         yield True
-    finally:
-        if _is_initialized(state):
-            RandomGenerator.SetState(state)
-        else:
-            # The initial seed of the ResourceMap gives the state
-            # the generator would have been initialized to.
-            RandomGenerator.SetSeed(
-                ResourceMap.GetAsUnsignedInteger("RandomGenerator-InitialSeed")
-            )

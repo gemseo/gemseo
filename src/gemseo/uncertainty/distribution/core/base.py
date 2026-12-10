@@ -63,10 +63,10 @@ Note:
     Both support and range are described in terms of lower and upper bounds
 
 We can also evaluate the cumulative distribution function
-([compute_cdf()][gemseo.uncertainty.distribution.core.base.BaseDistribution.compute_cdf])
-for the different marginals of the random variable,
-as well as the inverse cumulative density function
-([compute_inverse_cdf()][gemseo.uncertainty.distribution.core.base.BaseDistribution.compute_inverse_cdf]).
+([compute_cdf()][gemseo.uncertainty.distribution.core.base.BaseDistribution.compute_cdf]).
+For a random variable with a single component,
+we can evaluate the inverse cumulative distribution function as well
+([compute_inverse_cdf()][gemseo.uncertainty.distribution.core.base_univariate.BaseUnivariateDistribution.compute_inverse_cdf]).
 
 Lastly, we can compute realizations of the random variable
 using the
@@ -208,28 +208,14 @@ class BaseDistribution(
     def compute_cdf(
         self,
         value: _VariableT,
-    ) -> _VariableT:
-        """Evaluate the cumulative density function (CDF).
+    ) -> float:
+        """Evaluate the cumulative distribution function (CDF).
 
         Args:
             value: The value of the random variable for which to evaluate the CDF.
 
         Returns:
             The value of the CDF.
-        """
-
-    @abstractmethod
-    def compute_inverse_cdf(
-        self,
-        value: _VariableT,
-    ) -> _VariableT:
-        """Evaluate the inverse cumulative density function (ICDF).
-
-        Args:
-            value: The probability for which to evaluate the ICDF.
-
-        Returns:
-            The value of the ICDF.
         """
 
     @property
