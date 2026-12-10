@@ -165,6 +165,9 @@
   +------+---------------------------+--------------------+
   '''
 # ---
+# name: test_transform_vect_wrong_size
+  'Expected an array of shape (..., 3); got (2,).'
+# ---
 # name: test_unpickle_parameter_space
   'This state is the one of a ParameterSpace, a class removed in favor of RandomSpace, which stores its probability distributions differently. Rebuild the random space from the settings of the marginal probability distributions of its random variables.'
 # ---

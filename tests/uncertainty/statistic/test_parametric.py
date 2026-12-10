@@ -27,6 +27,7 @@ import openturns as ot
 import pytest
 from matplotlib.figure import Figure
 from numpy import array
+from numpy import float32
 from numpy import inf
 from numpy import vstack
 from numpy.random import RandomState
@@ -238,6 +239,20 @@ def test_get_criteria(
             {"greater": True},
         ),
         ([0.496535, 0.419187, 0.620707, 0.686311], "compute_quantile", (0.5,), {}),
+        pytest.param(
+            [0.496535, 0.419187, 0.620707, 0.686311],
+            "compute_quantile",
+            (float32(0.5),),
+            {},
+            id="compute_quantile_float32",
+        ),
+        pytest.param(
+            [0.496535, 0.419187, 0.620707, 0.686311],
+            "compute_quantile",
+            (array(0.5),),
+            {},
+            id="compute_quantile_0d_array",
+        ),
         ([0.496535, 0.419187, 0.620707, 0.686311], "compute_quartile", (2,), {}),
         ([0.496535, 0.419187, 0.620707, 0.686311], "compute_percentile", (50,), {}),
         ([0.496535, 0.419187, 0.620707, 0.686311], "compute_median", (), {}),

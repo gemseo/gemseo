@@ -147,6 +147,20 @@ class BaseUnivariateDistribution(
         return fig
 
     @abstractmethod
+    def compute_inverse_cdf(
+        self,
+        value: float,
+    ) -> float:
+        """Evaluate the inverse cumulative distribution function (ICDF).
+
+        Args:
+            value: The probability for which to evaluate the ICDF.
+
+        Returns:
+            The value of the ICDF.
+        """
+
+    @abstractmethod
     def _pdf(
         self,
         value: float,

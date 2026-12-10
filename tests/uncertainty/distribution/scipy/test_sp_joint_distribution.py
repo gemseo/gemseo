@@ -25,6 +25,8 @@ import pytest
 from numpy import allclose
 from numpy import array
 from numpy import inf
+from numpy.testing import assert_allclose
+from scipy.stats import norm
 
 from gemseo.uncertainty.distribution.scipy.joint import SPJointDistribution
 from gemseo.uncertainty.distribution.scipy.joint_settings import (
@@ -33,6 +35,7 @@ from gemseo.uncertainty.distribution.scipy.joint_settings import (
 from gemseo.uncertainty.distribution.scipy.normal_settings import (
     SPNormalDistribution_Settings,
 )
+from gemseo.util.testing.helper import assert_exception
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -75,22 +78,32 @@ def test_compute_samples(joint_distribution) -> None:
     assert joint_distribution.compute_samples(3).shape == (3, 2)
 
 
-def test_get_cdf(joint_distribution) -> None:
+def test_compute_cdf(joint_distribution) -> None:
+    """The CDF of a joint distribution is the joint CDF, a float."""
     result = joint_distribution.compute_cdf(array([0.0, 0.0]))
-    assert allclose(result, array([0.5, 0.5]))
+    assert type(result) is float
+    assert result == pytest.approx(0.25, rel=1e-12)
 
 
-def test_get_inverse_cdf(joint_distribution) -> None:
-    result = joint_distribution.compute_inverse_cdf(array([0.5, 0.5]))
-    assert allclose(result, array([0.0, 0.0]))
+def test_compute_cdf_wrong_size(joint_distribution, snapshot) -> None:
+    """The CDF of a joint distribution rejects a value of the wrong size."""
+    with assert_exception(ValueError, snapshot):
+        joint_distribution.compute_cdf([0.0])
+
+
+def test_no_inverse_cdf(joint_distribution) -> None:
+    """A joint distribution has no inverse CDF."""
+    assert not hasattr(joint_distribution, "compute_inverse_cdf")
 
 
 def test_transform(joint_distribution) -> None:
     """SciPy has no copula, so the Rosenblatt transform reduces to the marginal CDFs."""
     point = array([0.3, -0.7])
     transformed = joint_distribution.map_to_uniform(point)
-    assert allclose(transformed, joint_distribution.compute_cdf(point))
-    assert allclose(joint_distribution.map_from_uniform(transformed), point)
+    assert_allclose(transformed, norm.cdf(point), rtol=1e-12, atol=0.0)
+    assert_allclose(
+        joint_distribution.map_from_uniform(transformed), point, rtol=1e-12, atol=0.0
+    )
 
 
 def test_mean(joint_distribution) -> None:

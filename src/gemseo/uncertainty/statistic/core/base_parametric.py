@@ -84,8 +84,10 @@ if TYPE_CHECKING:
     from matplotlib.figure import Figure
 
     from gemseo.dataset.dataset import Dataset
-    from gemseo.uncertainty.distribution.core.base import BaseDistribution
     from gemseo.uncertainty.distribution.core.base_fitter import MeasureType
+    from gemseo.uncertainty.distribution.core.base_univariate import (
+        BaseUnivariateDistribution,
+    )
     from gemseo.util.matplotlib_figure import FigSizeType
     from gemseo.util.typing import RealArray
     from gemseo.util.typing import StrPath
@@ -95,7 +97,7 @@ _DefaultFittingCriterionT = TypeVar("_DefaultFittingCriterionT", bound=StrEnum)
 _DistributionNameT = TypeVar("_DistributionNameT", bound=StrEnum)
 _FittingCriterionT = TypeVar("_FittingCriterionT", bound=StrEnum)
 _SignificanceTestT = TypeVar("_SignificanceTestT", bound=StrEnum)
-_DistributionT = TypeVar("_DistributionT", bound="BaseDistribution")
+_DistributionT = TypeVar("_DistributionT", bound="BaseUnivariateDistribution")
 
 logger = logging.getLogger(__name__)
 
@@ -545,10 +547,9 @@ class BaseParametricStatistics(
         }
 
     def compute_quantile(self, prob: float) -> dict[str, RealArray]:  # noqa: D102
-        prob = array([prob])
         return {
             name: array([
-                distribution.value.compute_inverse_cdf(prob)[0]
+                distribution.value.compute_inverse_cdf(prob)
                 for distribution in self.__distributions[name]
             ])
             for name in self.names

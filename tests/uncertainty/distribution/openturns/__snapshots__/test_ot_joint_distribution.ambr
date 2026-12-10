@@ -1,4 +1,22 @@
 # serializer version: 1
+# name: test_compute_cdf_student_copula_4d[block]
+  'The cumulative distribution function of a Student copula of dimension 4 is not implemented; the dimension must be at most 3.'
+# ---
+# name: test_compute_cdf_student_copula_4d[block_independent_copula]
+  'The cumulative distribution function of a Student copula of dimension 4 is not implemented; the dimension must be at most 3.'
+# ---
+# name: test_compute_cdf_student_copula_4d[unsorted_block_independent_copula]
+  'The cumulative distribution function of a Student copula of dimension 4 is not implemented; the dimension must be at most 3.'
+# ---
+# name: test_compute_cdf_student_copula_4d[whole_vector]
+  'The cumulative distribution function of a Student copula of dimension 4 is not implemented; the dimension must be at most 3.'
+# ---
+# name: test_compute_cdf_wrong_size[independent]
+  'Expected a value of size 2; got 1.'
+# ---
+# name: test_compute_cdf_wrong_size[student_copula_4d]
+  'Expected a value of size 4; got 3.'
+# ---
 # name: test_settings_error[block_dimension]
   '''
   1 validation error for OTJointDistribution_Settings

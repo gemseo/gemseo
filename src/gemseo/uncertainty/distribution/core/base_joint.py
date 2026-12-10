@@ -79,11 +79,20 @@ Note:
     taking into account the values rounded to zero double precision.
     Both support and range are described in terms of lower and upper bounds
 
-We can also evaluate the cumulative density function
-([compute_cdf()][gemseo.uncertainty.distribution.core.base_joint.BaseJointDistribution.compute_cdf])
-for the different marginals of the random variable,
-as well as the inverse cumulative density function
-([compute_inverse_cdf()][gemseo.uncertainty.distribution.core.base_joint.BaseJointDistribution.compute_inverse_cdf]).
+We can also evaluate the joint cumulative distribution function
+$F(x)=P(X_1\le x_1,\ldots,X_d\le x_d)$
+([compute_cdf()][gemseo.uncertainty.distribution.core.base_joint.BaseJointDistribution.compute_cdf]).
+Such a function has no inverse for $d\ge2$.
+The cumulative distribution functions and the quantiles of the marginals
+are available through the
+[marginals][gemseo.uncertainty.distribution.core.base_joint.BaseJointDistribution.marginals]
+and their
+[compute_cdf()][gemseo.uncertainty.distribution.core.base_univariate.BaseUnivariateDistribution.compute_cdf]
+and
+[compute_inverse_cdf()][gemseo.uncertainty.distribution.core.base_univariate.BaseUnivariateDistribution.compute_inverse_cdf]
+methods.
+The inverse Rosenblatt transformation is available through
+[map_from_uniform()][gemseo.uncertainty.distribution.core.base_joint.BaseJointDistribution.map_from_uniform].
 
 Lastly, we can compute realizations of the random variable
 by means of the
@@ -93,6 +102,7 @@ method.
 
 from __future__ import annotations
 
+from abc import abstractmethod
 from typing import TYPE_CHECKING
 from typing import Any
 from typing import ClassVar
@@ -112,6 +122,9 @@ if TYPE_CHECKING:
     from gemseo.uncertainty.distribution.core.base_joint_settings import (
         BaseJointDistributionSettings,
     )
+    from gemseo.uncertainty.distribution.core.base_univariate import (
+        BaseUnivariateDistribution,
+    )
 
 
 class BaseJointDistribution(BaseDistribution[RealArray, StrKeyMapping, Any]):
@@ -127,7 +140,7 @@ class BaseJointDistribution(BaseDistribution[RealArray, StrKeyMapping, Any]):
 
     settings_class: ClassVar[type[BaseJointDistributionSettings]]
 
-    __marginals: list[BaseDistribution]
+    __marginals: list[BaseUnivariateDistribution]
     """The marginal probability distributions."""
 
     def __init__(self, settings: BaseJointDistributionSettings) -> None:
@@ -145,7 +158,7 @@ class BaseJointDistribution(BaseDistribution[RealArray, StrKeyMapping, Any]):
         return repr(self.__marginals[0])
 
     @property
-    def marginals(self) -> Sequence[BaseDistribution]:
+    def marginals(self) -> Sequence[BaseUnivariateDistribution]:
         """The marginal distributions."""
         return self.__marginals
 
@@ -200,6 +213,46 @@ class BaseJointDistribution(BaseDistribution[RealArray, StrKeyMapping, Any]):
             marginal.compute_samples(n_samples) for marginal in self.marginals
         ])
 
+    @abstractmethod
+    def compute_cdf(self, value: Iterable[float]) -> float:
+        r"""Evaluate the cumulative distribution function (CDF).
+
+        The joint CDF $F(x)=P(X_1\le x_1,\ldots,X_d\le x_d)$
+        takes the dependence between the components into account.
+
+        Args:
+            value: The value of the random vector for which to evaluate the CDF.
+
+        Returns:
+            The value of the CDF.
+
+        Raises:
+            ValueError: When the size of the value is not the dimension
+                of the distribution.
+        """
+
+    def _check_value(self, value: Iterable[float]) -> list[float]:
+        """Check the size of a value of the random vector.
+
+        Args:
+            value: The value of the random vector.
+
+        Returns:
+            The components of the value, cast to float.
+
+        Raises:
+            ValueError: When the size of the value is not the dimension
+                of the distribution.
+        """
+        # We cast the values to float
+        # because OpenTURNS does not support numpy.int32.
+        value = [float(value_) for value_ in value]
+        if len(value) != self.dimension:
+            msg = f"Expected a value of size {self.dimension}; got {len(value)}."
+            raise ValueError(msg)
+
+        return value
+
     def map_to_uniform(self, value: Iterable[float]) -> RealArray:
         r"""Map a realization of the random vector to the unit hypercube.
 
@@ -222,9 +275,12 @@ class BaseJointDistribution(BaseDistribution[RealArray, StrKeyMapping, Any]):
         Returns:
             The corresponding point in the unit hypercube.
         """
-        # compute_cdf evaluates the marginal CDFs.
+        # The components are independent: they reduce to their marginal CDFs.
         # Subclasses modeling dependence MUST override this method.
-        return self.compute_cdf(value)
+        return array([
+            marginal.compute_cdf(value_)
+            for marginal, value_ in zip(self.marginals, value, strict=True)
+        ])
 
     def map_from_uniform(self, value: Iterable[float]) -> RealArray:
         r"""Map a point of the unit hypercube to a realization of the random vector.
@@ -243,6 +299,9 @@ class BaseJointDistribution(BaseDistribution[RealArray, StrKeyMapping, Any]):
         Returns:
             The corresponding realization of the random vector.
         """
-        # compute_inverse_cdf evaluates the marginal quantiles.
+        # The components are independent: they reduce to their marginal quantiles.
         # Subclasses modeling dependence MUST override this method.
-        return self.compute_inverse_cdf(value)
+        return array([
+            marginal.compute_inverse_cdf(value_)
+            for marginal, value_ in zip(self.marginals, value, strict=True)
+        ])

@@ -26,6 +26,7 @@ from typing import ClassVar
 
 from openturns import BlockIndependentCopula
 from openturns import CorrelationMatrix
+from openturns import Distribution
 from openturns import DistributionImplementation
 from openturns import IndependentCopula
 from openturns import JointDistribution
@@ -60,13 +61,27 @@ if TYPE_CHECKING:
 
 import operator
 from itertools import starmap
+from math import prod
+from typing import Final
 
 from numpy import argsort
 from numpy import array
 from numpy import eye
 from numpy import ix_
 
+from gemseo.uncertainty._ot_random_generator import preserve_random_generator_state
 from gemseo.uncertainty.distribution.core.base_joint import BaseJointDistribution
+from gemseo.util._compatibility.openturns import (
+    student_copula_cdf_fails_from_dimension_4,
+)
+
+_max_student_copula_cdf_dimension: Final[int] = 3
+"""The maximum dimension of a Student copula whose CDF openturns 1.27 can evaluate.
+
+From dimension 4,
+openturns 1.27 takes minutes to evaluate it
+and returns 0 from dimension 5.
+"""
 
 
 class OTJointDistribution(BaseJointDistribution):
@@ -125,12 +140,29 @@ class OTJointDistribution(BaseJointDistribution):
     The independent components,
     including those of an independent block copula,
     belong to no block:
-    `map_to_uniform` and `map_from_uniform` transform them marginal-wise.
+    [compute_cdf()][gemseo.uncertainty.distribution.core.base_joint.BaseJointDistribution.compute_cdf],
+    [map_to_uniform()][gemseo.uncertainty.distribution.core.base_joint.BaseJointDistribution.map_to_uniform]
+    and
+    [map_from_uniform()][gemseo.uncertainty.distribution.core.base_joint.BaseJointDistribution.map_from_uniform]
+    process them marginal-wise.
 
     The Rosenblatt transformation of the whole random vector
     is the concatenation of the Rosenblatt transformations of these blocks,
     which is much faster than relying on the conditional distributions
     of a block-independent copula wrapped in an `openturns.MarginalDistribution`.
+    """
+
+    __free_indices: frozenset[int]
+    """The positions of the components belonging to no dependent block."""
+
+    __student_dimension: int
+    """The highest dimension of the Student copulas of the dependent blocks.
+
+    The copula of a block counts when it is a `openturns.StudentCopula`,
+    as do the Student copulas of a `openturns.BlockIndependentCopula`,
+    searched recursively;
+    a Student copula inside another OpenTURNS copula or distribution does not.
+    It is 0 when there is no such Student copula.
     """
 
     def __repr__(self) -> str:
@@ -151,19 +183,65 @@ class OTJointDistribution(BaseJointDistribution):
                 marginals, IndependentCopula(len(marginals))
             )
             self.__block_distributions = []
+            copulas = ()
         elif isinstance(copula, DistributionImplementation):
             self.distribution = JointDistribution(marginals, copula)
             self.__block_distributions = [
                 (list(range(self.dimension)), self.distribution)
             ]
+            copulas = (copula,)
         else:
             blocks = list(starmap(self.__sort_block, copula))
             self.distribution = JointDistribution(
                 marginals, self.__assemble_copula(blocks)
             )
             self.__block_distributions = self.__create_block_distributions(blocks)
+            copulas = tuple(block_copula for _, block_copula in copula)
 
+        self.__free_indices = frozenset(range(self.dimension)).difference(
+            *(indices for indices, _ in self.__block_distributions)
+        )
+        # The copulas given by the user are searched
+        # because sorting the components of a block
+        # can wrap its copula in an openturns.MarginalDistribution.
+        self.__student_dimension = max(
+            map(self.__get_student_dimension, copulas), default=0
+        )
         self._set_bounds(self.marginals)
+
+    @staticmethod
+    def __get_student_dimension(
+        copula: Distribution | DistributionImplementation,
+    ) -> int:
+        """Return the highest dimension of the Student copulas of a copula.
+
+        A `openturns.BlockIndependentCopula` is searched recursively;
+        a Student copula inside another OpenTURNS copula or distribution
+        is not found.
+
+        Args:
+            copula: The copula.
+
+        Returns:
+            The highest dimension of the Student copulas,
+            0 if there is none.
+        """
+        if isinstance(copula, Distribution):
+            copula = copula.getImplementation()
+
+        if isinstance(copula, StudentCopula):
+            return copula.getDimension()
+
+        if isinstance(copula, BlockIndependentCopula):
+            return max(
+                (
+                    OTJointDistribution.__get_student_dimension(piece)
+                    for piece in copula.getCopulaCollection()
+                ),
+                default=0,
+            )
+
+        return 0
 
     @staticmethod
     def __permute_student_copula(
@@ -467,25 +545,82 @@ class OTJointDistribution(BaseJointDistribution):
         # because getSample does not support numpy.int_.
         return array(self.distribution.getSample(int(n_samples)))
 
-    def compute_cdf(  # noqa: D102
+    def compute_cdf(
         self,
         value: Iterable[float],
-    ) -> RealArray:
-        # We cast the values to float
-        # because computeCDF does not support numpy.int32.
-        return array([
-            marginal.distribution.computeCDF(float(value_))
-            for value_, marginal in zip(value, self.marginals, strict=False)
-        ])
+    ) -> float:
+        """Evaluate the cumulative distribution function (CDF).
 
-    def compute_inverse_cdf(  # noqa: D102
-        self,
-        value: Iterable[float],
-    ) -> RealArray:
-        return array([
-            marginal.distribution.computeQuantile(value_)[0]
-            for value_, marginal in zip(value, self.marginals, strict=False)
-        ])
+        The joint CDF is the product
+        of the joint CDFs of the dependent blocks of components
+        and of the marginal CDFs of the other components.
+        OpenTURNS evaluates the joint CDF of a dependent block
+        by numerical integration,
+        or by Monte Carlo sampling for a normal copula of high dimension,
+        so the value can be approximate,
+        with a large relative error for a small probability;
+        see the documentation of `openturns.Distribution.computeCDF`
+        for the version of OpenTURNS in use.
+        The state of the OpenTURNS random generator is preserved,
+        so that this evaluation does not change the samples drawn after it.
+
+        With openturns 1.27,
+        which takes minutes to evaluate the CDF
+        of a Student copula of dimension 4
+        and returns 0 from dimension 5,
+        this method raises an error
+        when the copula, or the copula of a block,
+        is a `openturns.StudentCopula` of dimension 4 or more,
+        or a `openturns.BlockIndependentCopula` containing one.
+        With openturns 1.27,
+        a Student copula inside another OpenTURNS copula or distribution,
+        e.g. `openturns.MarginalDistribution`,
+        `openturns.SklarCopula`, `openturns.Mixture`
+        or `openturns.JointDistribution`,
+        is not checked:
+        OpenTURNS may then take minutes or return a wrong value.
+
+        Args:
+            value: The value of the random vector for which to evaluate the CDF.
+
+        Returns:
+            The value of the CDF.
+
+        Raises:
+            ValueError: When the size of the value is not the dimension
+                of the distribution.
+            NotImplementedError: With openturns 1.27,
+                when the copula, or the copula of a block,
+                is a `openturns.StudentCopula` of dimension 4 or more,
+                or a `openturns.BlockIndependentCopula` containing one.
+        """
+        value = self._check_value(value)
+        dimension = self.__student_dimension
+        if (
+            student_copula_cdf_fails_from_dimension_4
+            and dimension > _max_student_copula_cdf_dimension
+        ):
+            msg = (
+                "The cumulative distribution function of a Student copula "
+                f"of dimension {dimension} is not implemented; "
+                f"the dimension must be at most "
+                f"{_max_student_copula_cdf_dimension}."
+            )
+            raise NotImplementedError(msg)
+
+        free_indices = self.__free_indices
+        result = prod(
+            marginal.distribution.computeCDF(value_)
+            for index, (marginal, value_) in enumerate(
+                zip(self.marginals, value, strict=True)
+            )
+            if index in free_indices
+        )
+        with preserve_random_generator_state():
+            for indices, distribution in self.__block_distributions:
+                result *= distribution.computeCDF([value[index] for index in indices])
+
+        return float(result)
 
     def map_to_uniform(  # noqa: D102
         self,
@@ -495,7 +630,7 @@ class OTJointDistribution(BaseJointDistribution):
         # We cast the values to float because OpenTURNS does not support numpy.int32.
         value = [float(value_) for value_ in value]
         # The independent components reduce to their marginal CDFs.
-        result = self.compute_cdf(value)
+        result = super().map_to_uniform(value)
         # The dependent components are transformed block-wise.
         for indices, distribution in self.__block_distributions:
             block = distribution.computeSequentialConditionalCDF([
@@ -513,7 +648,7 @@ class OTJointDistribution(BaseJointDistribution):
         # We cast the values to float because OpenTURNS does not support numpy.int32.
         value = [float(value_) for value_ in value]
         # The independent components reduce to their inverse marginal CDFs.
-        result = self.compute_inverse_cdf(value)
+        result = super().map_from_uniform(value)
         # The dependent components are transformed block-wise.
         for indices, distribution in self.__block_distributions:
             block = distribution.computeSequentialConditionalQuantile([

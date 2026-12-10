@@ -19,14 +19,20 @@
 #    OTHER AUTHORS   - MACROSCOPIC CHANGES
 from __future__ import annotations
 
+from math import asin
+from math import pi
 from typing import TYPE_CHECKING
 
 import pytest
 from numpy import allclose
 from numpy import array
+from numpy import fill_diagonal
+from numpy import full
 from numpy import inf
 from numpy import int_
+from numpy import zeros
 from numpy.testing import assert_allclose
+from numpy.testing import assert_array_equal
 from openturns import BlockIndependentCopula
 from openturns import ClaytonCopula
 from openturns import CorrelationMatrix
@@ -41,7 +47,10 @@ from openturns import NormalCopula
 from openturns import RandomGenerator
 from openturns import Sample
 from openturns import StudentCopula
+from scipy.stats import multivariate_normal
+from scipy.stats import multivariate_t
 from scipy.stats import norm
+from scipy.stats import t
 
 from gemseo.uncertainty.distribution.openturns.joint import OTJointDistribution
 from gemseo.uncertainty.distribution.openturns.joint_settings import (
@@ -53,12 +62,16 @@ from gemseo.uncertainty.distribution.openturns.normal_settings import (
 from gemseo.uncertainty.distribution.openturns.uniform_settings import (
     OTUniformDistribution_Settings,
 )
+from gemseo.util._compatibility.openturns import (
+    student_copula_cdf_fails_from_dimension_4,
+)
 from gemseo.util.testing.helper import assert_exception
 
 if TYPE_CHECKING:
     from gemseo.uncertainty.distribution.openturns.base_settings import (
         BaseOTMarginalDistributionSettings,
     )
+    from gemseo.util.typing import RealArray
 
 
 def _create_correlation_matrix(rho: float) -> CorrelationMatrix:
@@ -149,43 +162,330 @@ def test_get_sample(joint_distribution, n_samples) -> None:
     assert sample.shape == (3, 2)
 
 
-def test_get_cdf(joint_distribution) -> None:
-    result = joint_distribution.compute_cdf(array([0.0, 0.0]))
-    assert allclose(result, array([0.5, 0.5]))
+def _create_equicorrelation_matrix(dimension: int) -> CorrelationMatrix:
+    """Create a correlation matrix whose off-diagonal coefficients are 0.5.
+
+    Args:
+        dimension: The dimension of the matrix.
+
+    Returns:
+        The correlation matrix.
+    """
+    correlation = CorrelationMatrix(dimension)
+    for i in range(dimension):
+        for j in range(i):
+            correlation[i, j] = 0.5
+    return correlation
 
 
-def test_get_inverse_cdf(joint_distribution) -> None:
-    result = joint_distribution.compute_inverse_cdf(array([0.5, 0.5]))
-    assert allclose(result, array([0.0, 0.0]))
+def _create_equicorrelation_array(dimension: int) -> RealArray:
+    """Create a correlation array whose off-diagonal coefficients are 0.5.
+
+    Args:
+        dimension: The dimension of the array.
+
+    Returns:
+        The correlation array.
+    """
+    correlation = full((dimension, dimension), 0.5)
+    fill_diagonal(correlation, 1.0)
+    return correlation
+
+
+def _create_interleaved_blocks_case(
+    n_marginals: int,
+) -> tuple[OTJointDistribution_Settings, list[float], float]:
+    """Create a case of two interleaved normal blocks.
+
+    OpenTURNS merges the two blocks into a single normal copula of dimension 8,
+    whose CDF it would estimate by Monte Carlo sampling.
+    The joint CDF is the product of the CDFs of the blocks and free components.
+    The CDF of a block is computed by SciPy,
+    whose quasi-Monte Carlo estimate is accurate to about 2e-5 relatively.
+
+    Args:
+        n_marginals: The number of marginals, 8 or more.
+
+    Returns:
+        The settings of the distribution,
+        the point at which to evaluate the CDF
+        and the expected value of the CDF.
+    """
+    correlation = _create_equicorrelation_matrix(4)
+    settings = OTJointDistribution_Settings(
+        marginal_settings=[OTNormalDistribution_Settings()] * n_marginals,
+        copula=(
+            ((0, 2, 4, 6), NormalCopula(correlation)),
+            ((1, 3, 5, 7), NormalCopula(correlation)),
+        ),
+    )
+    block_cdf = multivariate_normal(
+        mean=zeros(4), cov=_create_equicorrelation_array(4), seed=1
+    ).cdf([0.3] * 4)
+    expected = block_cdf**2 * norm.cdf(0.3) ** (n_marginals - 8)
+    return settings, [0.3] * n_marginals, expected
+
+
+def _create_student_copula_case(
+    dimension: int,
+) -> tuple[OTJointDistribution_Settings, list[float], float]:
+    """Create a case of a Student copula.
+
+    Args:
+        dimension: The dimension of the copula.
+
+    Returns:
+        The settings of the distribution,
+        the point at which to evaluate the CDF
+        and the expected value of the CDF.
+    """
+    settings = OTJointDistribution_Settings(
+        marginal_settings=[OTNormalDistribution_Settings()] * dimension,
+        copula=StudentCopula(4.0, _create_equicorrelation_matrix(dimension)),
+    )
+    expected = multivariate_t(
+        shape=_create_equicorrelation_array(dimension), df=4.0, seed=1
+    ).cdf(t.ppf(norm.cdf([-1.0] * dimension), 4.0))
+    return settings, [-1.0] * dimension, expected
+
+
+def _create_independent_case() -> tuple[
+    OTJointDistribution_Settings, list[float], float
+]:
+    """Create a case of two independent standard normal random variables.
+
+    Returns:
+        The settings of the distribution,
+        the point at which to evaluate the CDF
+        and the expected value of the CDF.
+    """
+    settings = OTJointDistribution_Settings(
+        marginal_settings=[OTNormalDistribution_Settings()] * 2
+    )
+    return settings, [0.0, 0.0], 0.25
+
+
+def _create_normal_copula_case() -> tuple[
+    OTJointDistribution_Settings, list[float], float
+]:
+    """Create a case of two standard normal random variables with a normal copula.
+
+    Returns:
+        The settings of the distribution,
+        the point at which to evaluate the CDF
+        and the expected value of the CDF.
+    """
+    settings = OTJointDistribution_Settings(
+        marginal_settings=[OTNormalDistribution_Settings()] * 2,
+        copula=NormalCopula(_create_correlation_matrix(0.8)),
+    )
+    # The orthant probability of a bivariate normal vector.
+    return settings, [0.0, 0.0], 0.25 + asin(0.8) / (2 * pi)
+
+
+@pytest.mark.parametrize(
+    ("create_case", "rel", "abs_"),
+    [
+        pytest.param(_create_independent_case, 1e-12, None, id="independent"),
+        pytest.param(_create_normal_copula_case, 1e-10, None, id="normal_copula"),
+        pytest.param(
+            lambda: _create_interleaved_blocks_case(8),
+            1e-4,
+            None,
+            id="interleaved_blocks",
+        ),
+        pytest.param(
+            lambda: _create_interleaved_blocks_case(9),
+            1e-4,
+            None,
+            id="interleaved_blocks_and_free_component",
+        ),
+        pytest.param(
+            lambda: _create_student_copula_case(3),
+            None,
+            1e-3,
+            id="student_copula_3d",
+        ),
+        *(
+            pytest.param(
+                lambda dimension=dimension: _create_student_copula_case(dimension),
+                None,
+                1e-3,
+                id=f"student_copula_{dimension}d",
+                marks=pytest.mark.skipif(
+                    student_copula_cdf_fails_from_dimension_4,
+                    reason="openturns 1.27 fails to evaluate the CDF "
+                    "of a Student copula from dimension 4.",
+                ),
+            )
+            for dimension in (4, 5)
+        ),
+    ],
+)
+def test_compute_cdf(create_case, rel, abs_) -> None:
+    """The CDF of a joint distribution is the joint CDF, a float.
+
+    The cases are built by functions
+    so that the reference values are only computed when the test runs.
+    """
+    settings, point, expected = create_case()
+    result = OTJointDistribution(settings).compute_cdf(array(point))
+    assert type(result) is float
+    assert result == pytest.approx(expected, rel=rel, abs=abs_)
+
+
+@pytest.mark.usefixtures("restore_random_generator")
+def test_compute_cdf_preserves_random_generator(monkeypatch) -> None:
+    """Evaluating the CDF does not change the samples drawn after it.
+
+    OpenTURNS may evaluate the CDF of a copula by Monte Carlo sampling,
+    e.g. openturns 1.27 for a normal copula of dimension 7 or more.
+    The CDF is patched to draw a random number
+    so that the test runs with any version of openturns.
+    """
+    compute_cdf = JointDistribution.computeCDF
+
+    def compute_cdf_with_draw(self, value):
+        RandomGenerator.Generate()
+        return compute_cdf(self, value)
+
+    monkeypatch.setattr(JointDistribution, "computeCDF", compute_cdf_with_draw)
+    distribution = OTJointDistribution(
+        OTJointDistribution_Settings(
+            marginal_settings=[OTNormalDistribution_Settings()] * 3,
+            copula=NormalCopula(_create_equicorrelation_matrix(3)),
+        )
+    )
+    RandomGenerator.SetSeed(1)
+    expected = distribution.compute_samples(2)
+    RandomGenerator.SetSeed(1)
+    distribution.compute_cdf([0.3] * 3)
+    assert_array_equal(distribution.compute_samples(2), expected)
+
+
+@pytest.mark.parametrize(
+    ("n_marginals", "copula"),
+    [
+        pytest.param(
+            4,
+            StudentCopula(4.0, _create_equicorrelation_matrix(4)),
+            id="whole_vector",
+        ),
+        pytest.param(
+            5,
+            (((4, 0, 1, 2), StudentCopula(4.0, _create_equicorrelation_matrix(4))),),
+            id="block",
+        ),
+        pytest.param(
+            5,
+            BlockIndependentCopula([
+                StudentCopula(4.0, _create_equicorrelation_matrix(4)),
+                IndependentCopula(1),
+            ]),
+            id="block_independent_copula",
+        ),
+        pytest.param(
+            5,
+            (
+                (
+                    (4, 0, 1, 2, 3),
+                    BlockIndependentCopula([
+                        StudentCopula(4.0, _create_equicorrelation_matrix(4)),
+                        IndependentCopula(1),
+                    ]),
+                ),
+            ),
+            id="unsorted_block_independent_copula",
+        ),
+    ],
+)
+def test_compute_cdf_student_copula_4d(
+    monkeypatch, snapshot, n_marginals, copula
+) -> None:
+    """With openturns 1.27, the CDF of a 4D Student copula is not implemented.
+
+    openturns 1.27 takes minutes to evaluate it
+    and returns 0 from dimension 5.
+    The failure of openturns 1.27 is forced
+    so that the test runs with any version of openturns.
+    """
+    monkeypatch.setattr(
+        "gemseo.uncertainty.distribution.openturns.joint."
+        "student_copula_cdf_fails_from_dimension_4",
+        True,
+    )
+    distribution = OTJointDistribution(
+        OTJointDistribution_Settings(
+            marginal_settings=[OTNormalDistribution_Settings()] * n_marginals,
+            copula=copula,
+        )
+    )
+    with assert_exception(NotImplementedError, snapshot):
+        distribution.compute_cdf([0.3] * n_marginals)
+
+
+@pytest.mark.parametrize(
+    ("n_marginals", "copula"),
+    [
+        pytest.param(2, IndependentCopula(2), id="independent"),
+        pytest.param(
+            4,
+            StudentCopula(4.0, _create_equicorrelation_matrix(4)),
+            id="student_copula_4d",
+        ),
+    ],
+)
+def test_compute_cdf_wrong_size(monkeypatch, snapshot, n_marginals, copula) -> None:
+    """The CDF rejects a value of the wrong size, before any other check."""
+    monkeypatch.setattr(
+        "gemseo.uncertainty.distribution.openturns.joint."
+        "student_copula_cdf_fails_from_dimension_4",
+        True,
+    )
+    distribution = OTJointDistribution(
+        OTJointDistribution_Settings(
+            marginal_settings=[OTNormalDistribution_Settings()] * n_marginals,
+            copula=copula,
+        )
+    )
+    with assert_exception(ValueError, snapshot):
+        distribution.compute_cdf([0.3] * (n_marginals - 1))
+
+
+def test_no_inverse_cdf(joint_distribution) -> None:
+    """A joint distribution has no inverse CDF."""
+    assert not hasattr(joint_distribution, "compute_inverse_cdf")
 
 
 def test_transform_independent(joint_distribution) -> None:
     """Without copula, the Rosenblatt transformation reduces to the marginal CDFs."""
     point = array([0.3, -0.7])
     transformed = joint_distribution.map_to_uniform(point)
-    assert allclose(transformed, joint_distribution.compute_cdf(point))
-    assert allclose(joint_distribution.map_from_uniform(transformed), point)
+    assert_allclose(transformed, norm.cdf(point), rtol=1e-12, atol=0.0)
+    assert_allclose(
+        joint_distribution.map_from_uniform(transformed), point, rtol=1e-12, atol=0.0
+    )
 
 
 def test_transform_with_copula() -> None:
     """With a copula, the Rosenblatt transformation accounts for the dependence."""
     distribution = OTJointDistribution(
         OTJointDistribution_Settings(
-            marginal_settings=[
-                OTNormalDistribution_Settings(),
-                OTNormalDistribution_Settings(),
-            ],
+            marginal_settings=[OTNormalDistribution_Settings()] * 2,
             copula=NormalCopula(_create_correlation_matrix(0.8)),
         )
     )
     point = array([0.3, -0.7])
     transformed = distribution.map_to_uniform(point)
     expected = array(distribution.distribution.computeSequentialConditionalCDF(point))
-    assert_allclose(transformed, expected)
+    assert_allclose(transformed, expected, rtol=1e-12, atol=0.0)
     # The dependence makes the Rosenblatt transformation differ from the marginal CDFs.
-    assert not allclose(transformed, distribution.compute_cdf(point))
+    with pytest.raises(AssertionError):
+        assert_allclose(transformed, norm.cdf(point), rtol=1e-3, atol=0.0)
     # The transformation is invertible.
-    assert_allclose(distribution.map_from_uniform(transformed), point)
+    assert_allclose(
+        distribution.map_from_uniform(transformed), point, rtol=1e-12, atol=0.0
+    )
 
 
 def test_mean(joint_distribution) -> None:

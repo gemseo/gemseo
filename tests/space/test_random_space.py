@@ -914,9 +914,15 @@ def test_untransform_vect_outside_no_check() -> None:
     assert isnan(space.untransform_vect(array([-0.1]), no_check=True)).all()
 
 
+def test_transform_vect_wrong_size(space, snapshot) -> None:
+    """Check the error raised by transform_vect for a point of the wrong size."""
+    with assert_exception(ValueError, snapshot):
+        space.transform_vect(array([0.1, 0.5]))
+
+
 @pytest.mark.parametrize("no_check", [False, True], ids=["check", "no_check"])
 def test_untransform_vect_wrong_size(space, snapshot, no_check) -> None:
-    """Check the error raised when the point does not have the right dimension."""
+    """Check the error raised by untransform_vect for a point of the wrong size."""
     with assert_exception(ValueError, snapshot):
         space.untransform_vect(array([0.1, 0.5]), no_check=no_check)
 

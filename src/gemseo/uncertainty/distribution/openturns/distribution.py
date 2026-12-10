@@ -206,7 +206,9 @@ class OTDistribution(
         return self.distribution.computeCDF(float(value))
 
     def compute_inverse_cdf(self, value: float) -> float:  # noqa: D102
-        return self.distribution.computeQuantile(value)[0]
+        # We cast the value to float
+        # because computeQuantile does not support numpy.float32.
+        return self.distribution.computeQuantile(float(value))[0]
 
     def _pdf(self, value: float) -> float:
         return self.distribution.computePDF(value)

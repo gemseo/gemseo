@@ -288,8 +288,33 @@ class RandomSpace(BaseVariableSpace[RandomVariables, RandomVariablesView]):
 
         return sample
 
-    def transform_vect(self, x_vect: ndarray) -> ndarray:  # noqa: D102
-        return self.__transform(x_vect, self.__get_distribution(), inverse=False)
+    def transform_vect(self, x_vect: ndarray) -> ndarray:
+        """Map a point of the space to the unit hypercube.
+
+        The mapping is iso-probabilistic:
+        it applies the Rosenblatt transformation
+        of the joint probability distribution of the random variables
+        ([map_to_uniform][gemseo.uncertainty.distribution.core.base_joint.BaseJointDistribution.map_to_uniform]),
+        which reduces to the cumulative distribution functions
+        of the marginal distributions
+        when the random variables are independent.
+
+        Args:
+            x_vect: A point of the space.
+
+        Returns:
+            A vector with components in $[0,1]$.
+
+        Raises:
+            ValueError: When the random space is empty,
+                e.g. `ValueError: The random space is empty.`,
+                or when the last dimension of the vector
+                is not the dimension of the space,
+                e.g. `ValueError: Expected an array of shape (..., 1); got (2,).`.
+        """
+        distribution = self.__get_distribution()
+        self.__check_vect_shape(x_vect)
+        return self.__transform(x_vect, distribution, inverse=False)
 
     def untransform_vect(
         self,
@@ -299,8 +324,12 @@ class RandomSpace(BaseVariableSpace[RandomVariables, RandomVariablesView]):
         """Map a point of the unit hypercube to the space.
 
         The mapping is iso-probabilistic:
-        it applies the inverse cumulative distribution function
-        of the joint probability distribution of the random variables.
+        it applies the inverse Rosenblatt transformation
+        of the joint probability distribution of the random variables
+        ([map_from_uniform][gemseo.uncertainty.distribution.core.base_joint.BaseJointDistribution.map_from_uniform]),
+        which reduces to the inverse cumulative distribution functions
+        of the marginal distributions
+        when the random variables are independent.
 
         Args:
             x_vect: A vector with components in $[0,1]$.
@@ -324,7 +353,7 @@ class RandomSpace(BaseVariableSpace[RandomVariables, RandomVariablesView]):
         # Report an empty random space before anything else,
         # as the dimension of the unit hypercube is then zero.
         distribution = self.__get_distribution()
-        self.__check_unit_vect_shape(x_vect)
+        self.__check_vect_shape(x_vect)
         # The extrema are computed once for the range check and the fast path.
         # An empty array has no extrema; NaN skips the fast path.
         lower, upper = (x_vect.min(), x_vect.max()) if x_vect.size else (nan, nan)
@@ -501,7 +530,7 @@ class RandomSpace(BaseVariableSpace[RandomVariables, RandomVariablesView]):
         uniformly distributed over $[0,1]$,
         taking the dependence between the random variables into account.
         When the random variables are independent,
-        it reduces to the cumulative density functions (or their inverses)
+        it reduces to the cumulative distribution functions (or their inverses)
         of the marginal distributions.
 
         Args:
@@ -510,9 +539,8 @@ class RandomSpace(BaseVariableSpace[RandomVariables, RandomVariablesView]):
                 The components are read along the last dimension,
                 so an array of shape `(..., dimension)` maps several points at once.
             distribution: The joint probability distribution of the random space.
-            inverse: Whether the inverse cumulative density function
-                is used as the evaluation function,
-                or the cumulative density function.
+            inverse: Whether to apply the inverse Rosenblatt transformation
+                or the Rosenblatt transformation.
 
         Returns:
             The transformed point.
@@ -529,11 +557,13 @@ class RandomSpace(BaseVariableSpace[RandomVariables, RandomVariablesView]):
         points = x_vect.reshape(-1, x_vect.shape[-1])
         return array(list(map(transform, points))).reshape(x_vect.shape)
 
-    def __check_unit_vect_shape(self, x_vect: ndarray) -> None:
-        """Check that a point has the dimension of the unit hypercube.
+    def __check_vect_shape(self, x_vect: ndarray) -> None:
+        """Check that a point has the dimension of the space.
 
         Args:
-            x_vect: The point to be checked.
+            x_vect: The point to be checked,
+                either a point of the space or a point of the unit hypercube,
+                or several points stored in an array of shape `(..., dimension)`.
 
         Raises:
             ValueError: When the point does not have the dimension of the space.
