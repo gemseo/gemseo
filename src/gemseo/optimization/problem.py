@@ -457,6 +457,10 @@ class OptimizationProblem(EvaluationProblem[DesignSpace]):
             deepcopy(self.design_space),
             differentiation_method=self.differentiation_method,
             differentiation_step=self.differentiation_step,
+            parallel_differentiation=self.parallel_differentiation,
+        )
+        problem.parallel_differentiation_options = dict(
+            self.parallel_differentiation_options
         )
 
         # Evaluate the ArrayFunctions.
