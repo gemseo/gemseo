@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 from numpy import atleast_1d
 
 from gemseo.core.function.array_function import ArrayFunction
+from gemseo.util._compatibility.scipy import sparse_classes
 from gemseo.util.string import pretty_str
 
 if TYPE_CHECKING:

@@ -25,10 +25,12 @@ from numpy import ones
 from numpy import zeros
 from scipy.optimize import rosen
 from scipy.optimize import rosen_der
+from scipy.sparse import csr_matrix
 
 from gemseo.core.function.array_function import ArrayFunction
 from gemseo.core.function.discipline_adapter_generator import DisciplineAdapterGenerator
 from gemseo.core.function.linear_composite_function import LinearCompositeFunction
+from gemseo.core.function.linear_function import LinearFunction
 from gemseo.core.function.restricted_function import RestrictedFunction
 from gemseo.problem.optimization.rosen_mf import RosenMF
 from gemseo.util.derivative.check.function import FunctionJacobianChecker
@@ -86,8 +88,13 @@ def test_linear_composition():
             ones((1, 3)),
             ones(3),
         ),
+        (
+            LinearFunction(csr_matrix([[1.0, 2.0], [3.0, 4.0]]), "f"),
+            array([[1.0, 0.0, 2.0], [0.0, 1.0, -1.0]]),
+            array([0.5, -1.0, 2.0]),
+        ),
     ],
-    ids=["scalar_output", "vector_output", "scalar_jacobian"],
+    ids=["scalar_output", "vector_output", "scalar_jacobian", "sparse_jacobian"],
 )
 def test_linear_composition_jacobian(function, matrix, x):
     """Check the Jacobian of a LinearCompositeFunction."""
