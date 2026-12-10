@@ -444,8 +444,14 @@ class OptimizationProblem(EvaluationProblem[DesignSpace]):
         and its initial value is 0.
         The new problem uses the differentiation method and step of the original one.
         The observables are not passed to the new problem.
-        This method evaluates the functions of the original problem
-        at its current design value.
+        The design space must have a current value,
+        because this method evaluates the functions of the original problem at this value
+        to get the dimension of each inequality constraint.
+        The new objective is named `[f o A]`,
+        where $A$ maps the new design vector to the original one,
+        an equality constraint $h$ is named `[h o A]`
+        and the equality constraint replacing an inequality constraint $g$
+        is named `[[g o A]+offset_g]`.
 
         Returns:
             An optimization problem without inequality constraints,
