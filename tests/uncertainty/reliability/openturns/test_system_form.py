@@ -36,6 +36,7 @@ from gemseo.uncertainty.distribution.openturns.normal_settings import (
 from gemseo.uncertainty.distribution.openturns.uniform_settings import (
     OTUniformDistribution_Settings,
 )
+from gemseo.uncertainty.reliability.elementary_event import ElementaryEvent
 from gemseo.uncertainty.reliability.openturns.form import OT_FORM
 from gemseo.uncertainty.reliability.openturns.optimizer import BaseOTOptimizer
 from gemseo.uncertainty.reliability.openturns.optimizer import OTNLopt
@@ -501,10 +502,12 @@ def _create_orthogonal_repeated_problem(
 ) -> ReliabilityProblem:
     """Create a problem whose only repeated elementary event is not correlated.
 
-    The event is (h<0.5 and g1>0.4) or (h<0.5 and g1>0.6),
-    where h is orthogonal to g1,
+    The event is (h<0.5 and g1>0.4) or (h<0.5 and g>0.6),
+    where h is orthogonal to g1 and g,
     so that the only reason to refuse it is the repetition of h<0.5,
     whose reliability index is negative.
+    The elementary events g1>0.4 and g>0.6 have different directions,
+    so normalizing the event does not remove the repetition.
 
     Args:
         random_space: The uncertainty space.
@@ -513,11 +516,13 @@ def _create_orthogonal_repeated_problem(
         The problem.
     """
     problem = ReliabilityProblem(random_space)
-    h, g1 = problem.get_event_variables(
-        ArrayFunction(f_h, name="h"), ArrayFunction(f_g1, name="g1")
+    h, g1, g = problem.get_event_variables(
+        ArrayFunction(f_h, name="h"),
+        ArrayFunction(f_g1, name="g1"),
+        ArrayFunction(compute_g, name="g"),
     )
     problem.add_event(
-        ((h < 0.5) & (g1 > 0.4)) | ((h < 0.5) & (g1 > 0.6)), event_name="a"
+        ((h < 0.5) & (g1 > 0.4)) | ((h < 0.5) & (g > 0.6)), event_name="a"
     )
     return problem
 
@@ -549,3 +554,110 @@ def test_execute_with_ignored_correlations(
     """Check the error raised when openturns ignores some correlations."""
     with assert_exception(ValueError, snapshot):
         OT_SystemFORM().execute(create_problem(normal_random_space))
+
+
+def compute_g(u: RealArray) -> RealArray:
+    """Compute g(u)=u3.
+
+    Args:
+        u: The input value.
+
+    Returns:
+        The output value.
+    """
+    return u[[2]]
+
+
+_h: Final[EventVariable] = ReliabilityProblem.get_event_variables(
+    ArrayFunction(f_h, name="h")
+)
+"""The event variable h=u1+u2, independent of g."""
+
+_g: Final[EventVariable] = ReliabilityProblem.get_event_variables(
+    ArrayFunction(compute_g, name="g")
+)
+"""The event variable g=u3, independent of h."""
+
+
+def _compute_h_exceedance_probability(threshold: float) -> float:
+    """Return the probability that h=u1+u2 exceeds a threshold.
+
+    Args:
+        threshold: The threshold.
+
+    Returns:
+        The probability, h being a centred Gaussian variable of variance 2.
+    """
+    return norm.sf(threshold / sqrt(2))
+
+
+@pytest.mark.parametrize(
+    ("event", "expected"),
+    [
+        # The second intersection is included in the first one (#2021).
+        (
+            (_h > 0.5) & (_g > 0.1) | (_h > 0.7) & (_g > 0.3),
+            _compute_h_exceedance_probability(0.5) * norm.sf(0.1),
+        ),
+        (
+            (_h > 0.5) & (_h > 0.7) & (_g > 0.1),
+            _compute_h_exceedance_probability(0.7) * norm.sf(0.1),
+        ),
+        ((_h > 0.5) & (_h > 0.7), _compute_h_exceedance_probability(0.7)),
+        # The comparators differ but FORM does not distinguish them.
+        (
+            (_h > 0.5) & (_g > 0.1) | (_h >= 0.5) & (_g > 0.3),
+            _compute_h_exceedance_probability(0.5) * norm.sf(0.1),
+        ),
+    ],
+    ids=[
+        "absorbed_intersection",
+        "redundant_elementary_event",
+        "single_elementary_event_left",
+        "different_comparators",
+    ],
+)
+def test_execute_probability_with_redundant_threshold(
+    normal_random_space, event, expected
+):
+    """Check the probability of an event bounding a variable several times."""
+    problem = ReliabilityProblem(normal_random_space)
+    problem.add_event(event, event_name="a")
+
+    probability = OT_SystemFORM().execute(problem)["a"].probability
+
+    # FORM is exact for these linear limit states.
+    assert probability == pytest.approx(expected, abs=1e-4)
+
+
+def _rename_to_h_alias(elementary_event: ElementaryEvent) -> ElementaryEvent:
+    """Return a copy of an elementary event named h_alias.
+
+    Args:
+        elementary_event: The elementary event.
+
+    Returns:
+        The copy of the elementary event named h_alias,
+        bound to the same function.
+    """
+    return ElementaryEvent.model_validate({**dict(elementary_event), "name": "h_alias"})
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        (_h > 0.5) & (_g > 0.3) | (_h > 0.7) & (_g > 0.1),
+        # Two names bound to the function of h.
+        (_h > 0.5) & (_g > 0.3) | (_h > 0.7).map(_rename_to_h_alias) & (_g < 0.1),
+    ],
+    ids=["overlapping", "aliased_function"],
+)
+def test_execute_several_thresholds_in_the_same_direction(
+    normal_random_space, snapshot, event
+):
+    """Check the error raised for several thresholds in the same direction."""
+    problem = ReliabilityProblem(normal_random_space)
+    problem.add_event(event, event_name="a")
+
+    with assert_exception(ValueError, snapshot):
+        OT_SystemFORM().execute(problem)
