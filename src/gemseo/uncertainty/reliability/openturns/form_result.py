@@ -49,12 +49,13 @@ class ImportanceFactors:
     The importance factors can be defined in three ways:
 
     - classical: the squares of the co-factors of the design point
-      in the physical space,
-    - elliptical: the squares of the co-factors of the design point
       in the standard space,
-    - physical: the squares of the physical sensitivities,
+    - elliptical: the squares of the co-factors of the design point
+      in the elliptical space of the isoprobabilistic transformation,
+    - physical: the normalized squares of the physical sensitivities,
       i.e. the partial derivatives of the Hasofer-Lind reliability index
-      with respect to the inputs in the physical space.
+      with respect to the inputs in the physical space,
+      which depend on the units of the inputs.
     """
 
     classical: RealArray

@@ -31,7 +31,7 @@ The workflow is:
    [ReliabilityScenario][gemseo.uncertainty.reliability.scenario.ReliabilityScenario]
    from a list of disciplines and a random space.
 2. Define one or more events using comparison operators on disciplinary outputs.
-3. Execute the scenario with a reliability algorithm settings object,
+3. Execute the scenario with a [reliability analysis][concept-reliability-analysis] algorithm settings object,
    e.g. [OT_FORM_Settings][gemseo.uncertainty.reliability.openturns.form_settings.OT_FORM_Settings].
 4. Read the estimated probability from the returned
    [ReliabilityResult][gemseo.uncertainty.reliability.result.ReliabilityResult].
@@ -91,7 +91,7 @@ scenario.add_event(Ww > 400, "too_heavy")
 # ### 3. Execute with FORM
 #
 # [OT_FORM_Settings][gemseo.uncertainty.reliability.openturns.form_settings.OT_FORM_Settings]
-# selects the first-order reliability method (FORM) from OpenTURNS.
+# selects the [first-order reliability method (FORM)][concept-form] from OpenTURNS.
 # [execute()][gemseo.scenario.evaluation.EvaluationScenario.execute]
 # returns a mapping from event names to
 # [ReliabilityResult][gemseo.uncertainty.reliability.result.ReliabilityResult] objects:

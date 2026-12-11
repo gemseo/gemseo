@@ -17,7 +17,7 @@
 
 ## Problem
 
-You want to define the event of interest for a reliability analysis,
+You want to define the [event][concept-reliability-event] of interest for a reliability analysis,
 e.g. "the output exceeds a threshold",
 possibly combining several conditions on several outputs.
 

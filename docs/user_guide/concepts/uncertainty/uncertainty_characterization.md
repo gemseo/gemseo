@@ -183,8 +183,9 @@ The dependence can be declared block-wise,
 each copula covering a subset of the components,
 the components outside these blocks being independent.
 The way these blocks are declared conditions the cost
-of the OpenTURNS reliability analyses,
-which rely on the iso-probabilistic transformation of the joint distribution;
+of the OpenTURNS [reliability analyses][concept-reliability-analysis]
+that work in the [standard space][concept-standard-space],
+such as FORM, SORM and IS-FORM;
 see [add_copula()][gemseo.space.random.RandomSpace.add_copula]
 and [OTJointDistribution][gemseo.uncertainty.distribution.openturns.joint.OTJointDistribution].
 Conditioning the components of each block-wise Rosenblatt transform

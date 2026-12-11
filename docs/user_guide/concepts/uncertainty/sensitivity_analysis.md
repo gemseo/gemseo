@@ -35,7 +35,9 @@ Correlation, Morris, Sobol' and HSIC analyses quantify the contribution of each 
 to the variability of a *raw disciplinary output*,
 while FORM and ROSobol analyses are **reliability-oriented** (RO, hence the name ROSobol):
 they quantify the contribution of each uncertain input to a binary *event*
-(e.g. a disciplinary output exceeding a threshold) rather than to the raw output itself.
+(e.g. a disciplinary output exceeding a threshold,
+see [Event and limit state function][concept-reliability-event])
+rather than to the raw output itself.
 
 ## Available sensitivity analyses { #concept-sensitivity-analyses }
 
@@ -56,7 +58,8 @@ while Morris analysis is a custom implementation.
     [ROSobolAnalysis][gemseo.uncertainty.sensitivity.ro_sobol.ROSobolAnalysis],
     the notion of *output* used throughout the common API
     (e.g. the keys of `indices`, the `output`/`outputs` arguments of the plotting methods)
-    is equivalent to the notion of *event*: an output name is an event name.
+    is equivalent to the notion of [*event*][concept-reliability-event]:
+    an output name is an event name.
     Events are built from disciplinary outputs with
     [get_event_variables()][gemseo.uncertainty.sensitivity.base_ro.BaseROSensitivityAnalysis.get_event_variables],
     e.g. `y = analysis.get_event_variables("y")` then `y > 3.0` is the event `"y > 3.0"`.
@@ -70,7 +73,7 @@ Broadly speaking, the following guidelines can be provided:
 | Morris      | Many inputs; initial screening before Sobol'                             | $r(d+1)$, typically $< 100$                      | None (finite differences)                                   |
 | Sobol'      | Full variance decomposition needed                                       | 10 000+                                          | None                                                        |
 | HSIC        | Non-monotonic dependence; target/conditional SA                          | Hundreds                                         | None (kernel-based)                                         |
-| FORM        | Importance factors needed for a rare event / limit-state                 | One FORM run (tens of evaluations)               | Event well-approximated by a hyperplane at the design point |
+| FORM        | Importance factors needed for a rare event / limit state                 | One FORM run (tens of evaluations)               | Event well-approximated by a hyperplane at the design point |
 | ROSobol     | Full Sobol' decomposition of a rare event; crude Monte Carlo intractable | FORM run(s) + shared Sobol' budget across events | None beyond FORM's per-event design-point search            |
 
 ### Correlation analysis
@@ -259,9 +262,9 @@ estimates the Sobol' indices of a binary event,
 e.g. a disciplinary output exceeding a threshold,
 by combining three ingredients:
 
-1. [FORM][concept-form-analysis] to locate the most probable failure point (MPFP), a.k.a. design point, of the event;
-2. an importance sampling (IS) auxiliary density —
-   a unit-variance normal distribution centered on the design point in the standard space —
+1. [FORM][concept-form] to locate the [design point][concept-design-point] of the event;
+2. an [importance sampling][concept-importance-sampling] (IS) auxiliary density —
+   a unit-variance normal distribution centered on the design point in the [standard space][concept-standard-space] —
    so that the samples land around the limit state;
 3. the estimators above, applied to the failure indicator,
    with the sampled pairs weighted by the ratio between the true and auxiliary densities.
@@ -272,6 +275,11 @@ each is processed independently
 and the total model evaluation budget `n_samples` is shared across them:
 once every design point has been located with FORM,
 the remaining budget is split equally between the events to draw their Sobol' samples.
+
+The Sobol' indices of a rare event are often small at the first order and large at the total order:
+the interactions between the inputs carry most of the variance of its indicator,
+even for a linear limit state function [@IlIdrissi2021],
+as the event usually needs several unfavourable inputs at once.
 
 By default, the samples come from a pick-and-freeze design.
 A Monte Carlo, quasi-Monte Carlo or Latin hypercube sampling algorithm
@@ -289,14 +297,15 @@ pass `compute_second_order=False` with these algorithms.
 
 ??? note "Weighting the pairs under importance sampling"
     The samples are drawn in the standard space
-    from the auxiliary density $h=\mathcal{N}(u^*, I_d)$ centered on the design point $u^*$,
-    while the indices of interest are those of the failure indicator $Y=\mathbb{1}_F(U)$
+    from the auxiliary density $h=\mathcal{N}(\xi^*, I_d)$ centered on the design point $\xi^*$,
+    while the indices of interest are those of the failure indicator $Y=\mathbb{1}_{\mathcal{E}}(T^{-1}(\Xi))$,
+    $T$ being the [isoprobabilistic transformation][concept-standard-space],
     under the true density $\varphi=\mathcal{N}(0, I_d)$.
     Both are product densities,
     so the likelihood ratio factorizes over the coordinates:
 
-    $$w(u)=\frac{\varphi(u)}{h(u)}=\prod_{k=1}^d w_k(u_k),
-    \qquad \log w_k(u_k) = -u^*_k u_k + \frac{(u^*_k)^2}{2}.$$
+    $$w(\xi)=\frac{\varphi(\xi)}{h(\xi)}=\prod_{k=1}^d w_k(\xi_k),
+    \qquad \log w_k(\xi_k) = -\xi^*_k \xi_k + \frac{(\xi^*_k)^2}{2}.$$
 
     Every Sobol' estimator averages a function of *pairs* of rows $(r, r')$
     sharing a subset $K$ of coordinates,
@@ -308,8 +317,8 @@ pass `compute_second_order=False` with these algorithms.
 
     that is, the shared coordinates are counted once.
     Weighting each row separately, i.e. using $w(r)w(r')$,
-    would estimate the Sobol' indices of $w(U)\mathbb{1}_F(U)$ under $h$
-    instead of those of $\mathbb{1}_F(U)$ under $\varphi$,
+    would estimate the Sobol' indices of $w(\Xi)Y$ under $h$
+    instead of those of $Y$ under $\varphi$,
     with a bias that does not vanish with the sample size.
 
     The pick-and-freeze estimators are the OpenTURNS ones
@@ -424,21 +433,19 @@ TARGET and CONDITIONAL modes require specifying `output_bounds` to define the re
 [FORMAnalysis][gemseo.uncertainty.sensitivity.form.FORMAnalysis] turns the *importance factors*
 of the first-order reliability method (FORM) into sensitivity indices for a binary event,
 e.g. a disciplinary output exceeding a threshold.
-FORM estimates the probability of the event
-by searching for the most probable failure point (MPFP), a.k.a. design point,
-and approximating the limit-state surface at this point by a hyperplane;
+[FORM][concept-form] approximates the probability of the event
+by locating its [design point][concept-design-point]
+and replacing the limit state surface at this point by a hyperplane;
 the importance factors quantify the contribution of each input to reaching this point.
 
-Three types of importance factors are available:
-
-| Factor       | Definition                                                                                                  |
-|--------------|-------------------------------------------------------------------------------------------------------------|
-| `classical`  | Squares of the co-factors of the design point in the physical space                                         |
-| `elliptical` | Squares of the co-factors of the design point in the standard space                                         |
-| `physical`   | Squares of the partial derivatives of the Hasofer-Lind reliability index w.r.t. the inputs (physical space) |
-
+The three types of importance factors,
+`classical`, `elliptical` and `physical`,
+are defined in [Importance factors][concept-importance-factors].
 The default [main_method][gemseo.uncertainty.sensitivity.core.base.BaseGenericSensitivityAnalysis.main_method]
-is `classical`.
+is `classical`;
+with dependent inputs,
+the elliptical ones are more relevant,
+so set it to `"elliptical"`.
 
 Events are defined with
 [get_event_variables()][gemseo.uncertainty.sensitivity.base_ro.BaseROSensitivityAnalysis.get_event_variables],
@@ -450,7 +457,7 @@ which runs the FORM study before
 derives the importance factors.
 
 This method is cheap (a single FORM run, i.e. tens of model evaluations)
-but relies on FORM's linear approximation of the limit-state surface at the design point.
+but relies on FORM's linear approximation of the limit state surface at the [design point][concept-design-point].
 
 ## Common interface { #concept-sensitivity-interface }
 
@@ -485,3 +492,4 @@ and inputs can be sorted by decreasing influence via [sort_input_variables()][ge
 
 !!! explanations
     - [Uncertainty propagation][concept-uncertainty-propagation]
+    - [Reliability analysis][concept-reliability-analysis]

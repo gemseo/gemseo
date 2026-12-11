@@ -30,13 +30,12 @@ from gemseo.uncertainty.reliability.problem import ReliabilityProblem
         None,
         OT_SubsetSampling_Settings(
             maximum_outer_sampling=900,
-            maximum_standard_deviation=0.1,
-            maximum_coefficient_of_variation=0.08,
             target_probability=0.2,
             minimum_probability=1e-6,
             proposal_range=0.3,
         ),
     ],
+    ids=["default", "custom"],
 )
 @pytest.mark.parametrize(
     ("greater", "expected"), [(None, 0.25), (True, 0.25), (False, 0.75)]

@@ -20,6 +20,7 @@ from typing import ClassVar
 
 from pydantic import Field
 from pydantic import PositiveFloat
+from pydantic import PositiveInt
 
 from gemseo.uncertainty.reliability.openturns.base_sampling_settings import (
     BaseOTSamplingSettings,
@@ -31,6 +32,10 @@ class BaseOTISSettings(BaseOTSamplingSettings):  # noqa: N801
 
     instantiation_arguments: ClassVar[tuple[str, ...]] = ("quantile_level",)
     """The arguments used to instantiate the algorithm."""
+
+    maximum_outer_sampling: PositiveInt = Field(
+        default=1000, description="The number of samples per level."
+    )
 
     quantile_level: PositiveFloat = Field(
         default=0.5, description="The intermediate quantile level.", lt=1.0

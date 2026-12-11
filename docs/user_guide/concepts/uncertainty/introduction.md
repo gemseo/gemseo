@@ -22,7 +22,8 @@ In the real world, model parameters are never perfectly known:
 material properties vary, measurements are imprecise and boundary conditions are approximate.
 [Uncertainty quantification (UQ)](https://en.wikipedia.org/wiki/Uncertainty_quantification)
 studies how this uncertainty in the inputs affects the model outputs,
-and how much each input contributes to output variability.
+how much each input contributes to output variability,
+and how likely an undesirable event is.
 
 ```mermaid
 flowchart LR
@@ -34,6 +35,8 @@ flowchart LR
     S(["Sensitivity\nanalysis"])
     O["Quantities\nof interest"]
     I["Sensitivity\nindices"]
+    R(["Reliability\nanalysis"])
+    E["Probability\nof an event"]
 
     D --> C
     K --> C
@@ -42,6 +45,8 @@ flowchart LR
     P --> O
     U --> S
     S --> I
+    U --> R
+    R --> E
 ```
 
 GEMSEO provides a dedicated [uncertainty][gemseo.uncertainty] package for this purpose:
@@ -63,12 +68,19 @@ GEMSEO provides a dedicated [uncertainty][gemseo.uncertainty] package for this p
    and rank the uncertain inputs by their contribution to the output variability,
    answering the question *which inputs matter most?*.
 
+4. **[Reliability analysis][concept-reliability-analysis]** —
+   the probability of an event,
+   e.g. an output exceeding a threshold,
+   is estimated by sampling or by approximation methods such as FORM,
+   answering the question *how likely is the failure?*.
+
 ## Going further
 
 !!! explanations
     - [Uncertainty characterization][concept-uncertainty-characterization]
     - [Uncertainty propagation][concept-uncertainty-propagation]
     - [Sensitivity analysis][concept-sensitivity-analysis]
+    - [Reliability analysis][concept-reliability-analysis]
 
 !!! note
     GEMSEO also has the plugin `gemseo-umdo` for solving MDO problems under uncertainty.

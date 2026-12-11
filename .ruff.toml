@@ -165,6 +165,7 @@ runtime-evaluated-base-classes = [
     "gemseo.uncertainty.distribution.core.base_settings.BaseDistributionSettings",
     "gemseo.uncertainty.distribution.core.base_univariate_settings.weibull.BaseWeibullDistributionSettings",
     "gemseo.uncertainty.reliability.core.base_settings.BaseReliabilityAlgorithmSettings",
+    "gemseo.uncertainty.reliability.openturns.base_convergence_sampling_settings.BaseOTConvergenceSamplingSettings",
     "gemseo.uncertainty.reliability.openturns.base_sampling_settings.BaseOTSamplingSettings",
     "gemseo.uncertainty.reliability.openturns.form_settings.OT_FORM_Settings",
     "gemseo.util.pydantic.BaseModel",

@@ -20,6 +20,7 @@ from openturns.SpecFunc import MinScalar
 from pydantic import Field
 from pydantic import NonNegativeFloat
 from pydantic import PositiveFloat
+from pydantic import PositiveInt
 
 from gemseo.uncertainty.reliability.openturns.base_sampling_settings import (
     BaseOTSamplingSettings,
@@ -28,6 +29,10 @@ from gemseo.uncertainty.reliability.openturns.base_sampling_settings import (
 
 class OT_SubsetSampling_Settings(BaseOTSamplingSettings):  # noqa: N801
     """The settings of the subset sampling algorithm."""
+
+    maximum_outer_sampling: PositiveInt = Field(
+        default=1000, description="The number of samples per level."
+    )
 
     minimum_probability: NonNegativeFloat = Field(
         default=MinScalar,

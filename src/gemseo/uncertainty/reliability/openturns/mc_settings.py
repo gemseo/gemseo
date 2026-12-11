@@ -19,12 +19,12 @@ from __future__ import annotations
 from openturns import MonteCarloExperiment as OTMonteCarloExperiment
 from openturns import WeightedExperimentImplementation
 
-from gemseo.uncertainty.reliability.openturns.base_sampling_settings import (
-    BaseOTSamplingSettings,
+from gemseo.uncertainty.reliability.openturns.base_convergence_sampling_settings import (  # noqa: E501
+    BaseOTConvergenceSamplingSettings,
 )
 
 
-class OT_MC_Settings(BaseOTSamplingSettings):  # noqa: N801
+class OT_MC_Settings(BaseOTConvergenceSamplingSettings):  # noqa: N801
     """The settings of the Monte Carlo sampling algorithm."""
 
     def create_experiment(self) -> WeightedExperimentImplementation:

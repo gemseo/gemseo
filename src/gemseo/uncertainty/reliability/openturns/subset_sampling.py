@@ -57,9 +57,7 @@ class OT_SubsetSampling(BaseOTReliabilityAlgorithm):  # noqa: N801
         algo.setConvergenceStrategy(Null())
         algo.setMinimumProbability(settings.minimum_probability)
         algo.setProposalRange(settings.proposal_range)
-        algo.setMaximumCoefficientOfVariation(settings.maximum_coefficient_of_variation)
         algo.setMaximumOuterSampling(settings.maximum_outer_sampling)
-        algo.setMaximumStandardDeviation(settings.maximum_standard_deviation)
         algo.run()
 
         result = algo.getResult()
