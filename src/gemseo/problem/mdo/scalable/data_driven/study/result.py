@@ -177,7 +177,8 @@ class ScalabilityResult:
         fname = self.name + ".pkl"
         fpath = Path(study_directory) / results_directory / fname
         with fpath.open("rb") as fin:
-            result = pickle.load(fin)
+            # The file has been written by to_pickle() in the study directory.
+            result = pickle.load(fin)  # noqa: S301
         self.algo = result["algo"]
         self.formulation = result["formulation"]
         self.scaling = result["scaling"]

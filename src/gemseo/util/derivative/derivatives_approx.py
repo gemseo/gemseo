@@ -465,7 +465,8 @@ class DisciplineJacApprox:
             )
         else:
             with Path(reference_jacobian_path).open("rb") as infile:
-                approximated_jacobian = pickle.load(infile)
+                # The file of the reference Jacobian is given by the user.
+                approximated_jacobian = pickle.load(infile)  # noqa: S301
 
         if save_reference_jacobian:
             with Path(reference_jacobian_path).open("wb") as outfile:

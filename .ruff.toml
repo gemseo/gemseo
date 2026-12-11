@@ -22,7 +22,7 @@ ignore = [
     "ISC001",
     # Too many arguments in function definition.
     "PLR0913",
-    # `subprocess.run` without explicit `check` argument.
+    # Magic value used in comparison.
     "PLR2004",
     # Too many public methods.
     "PLR0904",
@@ -32,9 +32,9 @@ ignore = [
     "PLR0915",
     # Too many return statements.
     "PLR0911",
-    # `for` loop variable `name` overwritten by assignment target.
+    # `subprocess.run` without explicit `check` argument.
     "PLW1510",
-    # Magic value used in comparison.
+    # `for` loop variable `name` overwritten by assignment target.
     "PLW2901",
     # Bad or misspelled dunder method name `_repr_html_`.
     "PLW3201",
@@ -48,6 +48,17 @@ ignore = [
     "RUF100",
     # Prefers `ruff:ignore` comments over `noqa` comments.
     "RUF105",
+    # Use of `assert`: needed by the tests and used for invariants in the sources.
+    "S101",
+    # Pseudo-random generators are not suitable for cryptographic purposes:
+    # the random numbers of a numerical library are not secrets.
+    "S311",
+    # Imports of `pickle`, `subprocess` and `xml`:
+    # their uses are flagged at the call sites by S301, S603, S314 and S318.
+    "S403",
+    "S404",
+    "S405",
+    "S408",
     # Checks for long exception messages that are not defined in the exception class itself.
     "TRY003",
 ]
@@ -88,7 +99,7 @@ select = [
     "RET",
     "RSE",
     "RUF",
-    #    "S",
+    "S",
     "SIM",
     #    "SLF",
     "SLOT",
@@ -184,7 +195,19 @@ required-imports = ["from __future__ import annotations"]
 convention = "google"
 
 [lint.per-file-ignores]
-"tests/**/*.py" = ["D", "PT009", "PT011", "PT027", "PTH", "B018"]
+"tests/**/*.py" = [
+    "D",
+    "PT009",
+    "PT011",
+    "PT027",
+    "PTH",
+    "B018",
+    # The tests unpickle and parse the files they have written,
+    # and run the commands they have built.
+    "S301",
+    "S314",
+    "S603",
+]
 "tools/**/*.py" = ["INP001"]
 "tools/regenerate_samplers_page_figures.py" = ["T201"]
 "docs/**/*.py" = [

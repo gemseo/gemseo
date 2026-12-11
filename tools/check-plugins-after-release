@@ -60,7 +60,8 @@ def main() -> int:
                     continue
 
                 try:
-                    output = run(
+                    # The commands are the constants of ACTIONS.
+                    output = run(  # noqa: S602
                         command,
                         shell=True,
                         check=True,

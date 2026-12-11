@@ -178,8 +178,7 @@ assert 'DummyBiLevel' in mdo_formulation_factory.class_names
 
     with pytest.raises(subprocess.CalledProcessError) as exc_info:
         subprocess.check_output(
-            f"{sys.executable} {module_path}",
-            shell=True,
+            [sys.executable, str(module_path)],
             stderr=subprocess.STDOUT,
         )
 

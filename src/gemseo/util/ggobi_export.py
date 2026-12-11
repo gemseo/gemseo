@@ -44,7 +44,8 @@ def prettify(elem: Any):
         elem: The xml element.
     """
     rough_string = ElementTree.tostring(elem, "utf-8")
-    reparsed = minidom.parseString(rough_string)
+    # The string has just been produced by ElementTree.
+    reparsed = minidom.parseString(rough_string)  # noqa: S318
     return reparsed.toprettyxml(indent="\t")
 
 
