@@ -29,7 +29,8 @@ if TYPE_CHECKING:
     from gemseo.util.typing import StrPath
 
 
-class _NumpyCompatUnpickler(Unpickler):
+# Unpickling is the purpose of this module; the files are given by the user.
+class _NumpyCompatUnpickler(Unpickler):  # noqa: S301
     """An [Unpickler][pickle.Unpickler] mapping `numpy.core` to `numpy._core`.
 
     NumPy renamed its private `numpy.core` package to `numpy._core` in NumPy 2.

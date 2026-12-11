@@ -201,7 +201,8 @@ class _BaseExecutableRunner(Serializable):
         self._pre_processing()
         execution_directory = self.execution_directory
 
-        completed = subprocess.run(
+        # The command line is given by the user and is run without a shell.
+        completed = subprocess.run(  # noqa: S603
             self.command_line.split(),
             cwd=execution_directory,
             **self.__subprocess_run_options,

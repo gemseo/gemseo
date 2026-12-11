@@ -27,7 +27,8 @@ cmd = (
     r" $linearize $execute_at_linearize"
 )
 
-result = run(cmd, capture_output=True, shell=True)
+# The command is a shell command line built by the template of the job file.
+result = run(cmd, capture_output=True, shell=True)  # noqa: S602
 if result.returncode != 0:
     msg = (
         f"Failed to execute cmd {cmd}, Received stderr: {result.stdout}\n, "

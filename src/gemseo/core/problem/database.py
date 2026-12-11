@@ -1183,7 +1183,8 @@ class Database(Mapping):
         Args:
             database_file: The path to an opendace database.
         """
-        tree = parse_element(database_file)
+        # The opendace file is given by the user.
+        tree = parse_element(database_file)  # noqa: S314
         for link in tree.getroot().iter("link"):
             data = {}
             for information in link:

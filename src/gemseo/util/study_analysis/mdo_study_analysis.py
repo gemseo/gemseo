@@ -191,7 +191,8 @@ class MDOStudyAnalysis(CouplingStudyAnalysis):
                 options[option_name] = option_value
 
         if "main_mda_settings" in options:
-            options["main_mda_settings"] = eval(options["main_mda_settings"])
+            # TODO: read this option as data, see issue #2263.
+            options["main_mda_settings"] = eval(options["main_mda_settings"])  # noqa: S307
 
         scenario = create_scenario(
             disciplines,

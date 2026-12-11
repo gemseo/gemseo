@@ -245,7 +245,8 @@ class JobSchedulerDiscipline(BaseWrapperDiscipline):
         """
         cmd = self._create_run_command(current_workdir, dest_job_file_path)
         logger.debug("Submitting the job command: %s", cmd)
-        completed = subprocess_run(
+        # The submission command is given by the user and is run without a shell.
+        completed = subprocess_run(  # noqa: S603
             cmd.split(),
             capture_output=True,
             cwd=current_workdir,
