@@ -16,8 +16,10 @@
 
 from __future__ import annotations
 
-from gemseo.doe.openturns.settings.base_openturns_settings import BaseOpenTURNSSettings
+from gemseo.doe.openturns.settings.base_ot_low_discrepancy_sequence import (
+    BaseOTLowDiscrepancySequenceSettings,
+)
 
 
-class OT_FAURE_Settings(BaseOpenTURNSSettings):  # noqa: N801
+class OT_FAURE_Settings(BaseOTLowDiscrepancySequenceSettings):  # noqa: N801
     """The settings for the Faure sequence DOE from the OpenTURNS library."""

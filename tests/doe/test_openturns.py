@@ -21,18 +21,29 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 from typing import Any
+from typing import Final
 
 import pytest
 from numpy import array
 from numpy import unique
+from numpy.testing import assert_allclose
 from numpy.testing import assert_equal
+from openturns import ResourceMap
+from packaging.version import parse as parse_version
 from pydantic import ValidationError
 
 from gemseo.core.function.array_function import ArrayFunction
+from gemseo.doe import OT_HALTON_Settings
+from gemseo.doe import OT_REVERSE_HALTON_Settings
+from gemseo.doe import OT_SOBOL_Settings
 from gemseo.doe.factory import doe_library_factory
+from gemseo.doe.openturns._algorithm.base_ot_low_discrepancy_sequence import (
+    BaseOTLowDiscrepancySequence,
+)
 from gemseo.doe.openturns._algorithm.ot_axial_doe import OTAxialDOE
 from gemseo.doe.openturns._algorithm.ot_composite_doe import OTCompositeDOE
 from gemseo.doe.openturns._algorithm.ot_factorial_doe import OTFactorialDOE
+from gemseo.doe.openturns._algorithm.ot_halton_sequence import _scrambling_seed_key
 from gemseo.doe.openturns.openturns import OpenTURNS
 from gemseo.doe.openturns.settings.base_ot_stratified_doe import (
     BaseOTStratifiedDOESettings,
@@ -40,18 +51,25 @@ from gemseo.doe.openturns.settings.base_ot_stratified_doe import (
 from gemseo.doe.openturns.settings.ot_lhsc import OT_LHSC_Settings
 from gemseo.doe.openturns.settings.ot_monte_carlo import OT_MONTE_CARLO_Settings
 from gemseo.doe.openturns.settings.ot_opt_lhs import OT_OPT_LHS_Settings
+from gemseo.enum import HaltonScrambling
+from gemseo.enum import SobolScrambling
 from gemseo.optimization.problem import OptimizationProblem
 from gemseo.space.design import DesignSpace
+from gemseo.util._compatibility import openturns as ot_compatibility
 from gemseo.util.testing.helper import assert_exception
+from gemseo.util.testing.helper import do_not_raise
 
 from .utils import execute_problem
 from .utils import generate_test_functions
 from .utils import get_problem
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from gemseo.doe.openturns._algorithm.base_ot_stratified_doe import (
         BaseOTStratifiedDOE,
     )
+    from gemseo.util.typing import RealArray
 
 doe_lib_name = "OpenTURNS"
 
@@ -549,3 +567,215 @@ def test_ot_stratified_results(cls, centers, levels, expected_samples):
         2, BaseOTStratifiedDOESettings(centers=centers, levels=levels)
     )
     assert_equal(samples, expected_samples)
+
+
+def _sample(name: str, n_samples: int, **settings: Any) -> RealArray:
+    """Sample the unit hypercube of dimension 4 with a DOE algorithm.
+
+    Args:
+        name: The name of the DOE algorithm.
+        n_samples: The number of samples.
+        **settings: The other settings of the DOE algorithm.
+
+    Returns:
+        The samples.
+    """
+    algo = doe_library_factory.create(name)
+    settings_class = algo.ALGORITHM_INFOS[name].settings_class
+    return algo.sample_unit_hypercube(
+        4, settings_class(n_samples=n_samples, **settings)
+    )
+
+
+_requires_sobol_scrambling: Final[pytest.MarkDecorator] = pytest.mark.skipif(
+    not ot_compatibility.sobol_sequence_has_scrambling,
+    reason="The multi-digit scrambling requires OpenTURNS 1.28.",
+)
+"""The marker skipping a test when OpenTURNS has no Sobol' scrambling."""
+
+_low_discrepancy_sequences: Final[list[str]] = [
+    "OT_FAURE",
+    "OT_HALTON",
+    "OT_HASELGROVE",
+    "OT_REVERSE_HALTON",
+    "OT_SOBOL",
+]
+"""The names of the OpenTURNS low-discrepancy sequences."""
+
+_randomized_sequences: Final[pytest.MarkDecorator] = pytest.mark.parametrize(
+    ("name", "n_samples", "settings"),
+    [
+        *((name, 10, {"random_shift": True}) for name in _low_discrepancy_sequences),
+        ("OT_HALTON", 20, {"scrambling": HaltonScrambling.RANDOM}),
+    ],
+    ids=[
+        *(f"{name.lower()}-random_shift" for name in _low_discrepancy_sequences),
+        "ot_halton-random",
+    ],
+)
+"""The marker parametrizing a test with the randomized low-discrepancy sequences."""
+
+
+@pytest.mark.parametrize(
+    ("name", "n_samples", "settings"),
+    [
+        *((name, 10, {}) for name in _low_discrepancy_sequences),
+        ("OT_HALTON", 20, {"scrambling": HaltonScrambling.RANDOM}),
+    ],
+    ids=[*map(str.lower, _low_discrepancy_sequences), "ot_halton-random"],
+)
+def test_random_shift_is_rotation(name, n_samples, settings) -> None:
+    """Check that the random shift is a rotation modulo 1 of the points."""
+    deterministic = _sample(name, n_samples, seed=1, **settings)
+    shifted = _sample(name, n_samples, seed=1, random_shift=True, **settings)
+    shift = (shifted[0] - deterministic[0]) % 1.0
+    assert_allclose((deterministic + shift) % 1.0, shifted, atol=1e-12)
+
+
+@_randomized_sequences
+def test_randomization_same_seed(name, n_samples, settings) -> None:
+    """Check that a randomized sequence is reproducible with the same seed."""
+    assert_equal(
+        _sample(name, n_samples, seed=1, **settings),
+        _sample(name, n_samples, seed=1, **settings),
+    )
+
+
+@_randomized_sequences
+def test_randomization_other_seed(name, n_samples, settings) -> None:
+    """Check that a randomized sequence changes with the seed."""
+    points = _sample(name, n_samples, seed=1, **settings)
+    other_points = _sample(name, n_samples, seed=2, **settings)
+    assert (points != other_points).any()
+
+
+@_requires_sobol_scrambling
+def test_sobol_multidigit_scrambling_is_deterministic() -> None:
+    """Check that the multi-digit scrambling of Sobol' does not depend on the seed."""
+    scrambling = SobolScrambling.MULTIDIGIT
+    assert_equal(
+        _sample("OT_SOBOL", 16, seed=1, scrambling=scrambling),
+        _sample("OT_SOBOL", 16, seed=2, scrambling=scrambling),
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "n_samples", "scrambling"),
+    [
+        ("OT_HALTON", 20, HaltonScrambling.RANDOM),
+        pytest.param(
+            "OT_SOBOL", 16, SobolScrambling.MULTIDIGIT, marks=_requires_sobol_scrambling
+        ),
+    ],
+    ids=["ot_halton-random", "ot_sobol-multidigit"],
+)
+def test_scrambling_changes_points(name, n_samples, scrambling) -> None:
+    """Check that the scrambling changes the points of the sequence."""
+    reference = _sample(name, n_samples, seed=1)
+    scrambled = _sample(name, n_samples, seed=1, scrambling=scrambling)
+    assert (scrambled != reference).any()
+
+
+@pytest.fixture
+def scrambling_seed_key() -> Iterator[int]:
+    """Set the ResourceMap key of the scrambling seed to a known value.
+
+    The value differs from the seed that the random scrambling of Halton draws,
+    so that a missing restore of the key cannot go unnoticed.
+
+    Yields:
+        The value of the key.
+    """
+    value = ResourceMap.GetAsUnsignedInteger(_scrambling_seed_key)
+    known_value = 123456789
+    ResourceMap.SetAsUnsignedInteger(_scrambling_seed_key, known_value)
+    yield known_value
+    ResourceMap.SetAsUnsignedInteger(_scrambling_seed_key, value)
+
+
+def _fail_generation(*args: Any) -> None:
+    """Raise an error in place of the generation of the samples.
+
+    Args:
+        *args: The positional arguments.
+
+    Raises:
+        RuntimeError: Always.
+    """
+    msg = "Generation failure"
+    raise RuntimeError(msg)
+
+
+@pytest.mark.parametrize(
+    ("generate_samples", "context"),
+    [(None, do_not_raise()), (_fail_generation, pytest.raises(RuntimeError))],
+    ids=["success", "error"],
+)
+def test_halton_random_scrambling_restores_seed_key(
+    monkeypatch, scrambling_seed_key, generate_samples, context
+) -> None:
+    """Check that the random scrambling of Halton restores the ResourceMap key."""
+    if generate_samples is not None:
+        monkeypatch.setattr(
+            BaseOTLowDiscrepancySequence, "generate_samples", generate_samples
+        )
+
+    with context:
+        _sample("OT_HALTON", 20, seed=1, scrambling=HaltonScrambling.RANDOM)
+
+    assert ResourceMap.GetAsUnsignedInteger(_scrambling_seed_key) == scrambling_seed_key
+
+
+def test_halton_random_scrambling_first_coordinate() -> None:
+    """Check that the random scrambling of Halton keeps the first coordinate.
+
+    The first coordinate is in base 2, whose single nonzero digit is not permuted.
+    """
+    reference = _sample("OT_HALTON", 20, seed=1)
+    scrambled = _sample("OT_HALTON", 20, seed=1, scrambling=HaltonScrambling.RANDOM)
+    assert_equal(scrambled[:, 0], reference[:, 0])
+
+
+def test_halton_reverse_scrambling() -> None:
+    """Check that the reverse scrambling of the Halton sequence is OT_REVERSE_HALTON."""
+    halton = doe_library_factory.create("OT_HALTON").sample_unit_hypercube(
+        4, OT_HALTON_Settings(n_samples=10, scrambling=HaltonScrambling.REVERSE)
+    )
+    reverse_halton = doe_library_factory.create(
+        "OT_REVERSE_HALTON"
+    ).sample_unit_hypercube(4, OT_REVERSE_HALTON_Settings(n_samples=10))
+    assert_equal(halton, reverse_halton)
+
+
+@pytest.fixture
+def multidigit_sobol_scrambling_key() -> Iterator[None]:
+    """Set the ResourceMap key of the Sobol' scrambling to MULTIDIGIT."""
+    key = "SobolSequence-Scrambling"
+    value = ResourceMap.GetAsString(key)
+    ResourceMap.SetAsString(key, SobolScrambling.MULTIDIGIT)
+    yield
+    ResourceMap.SetAsString(key, value)
+
+
+@_requires_sobol_scrambling
+def test_sobol_no_scrambling_ignores_resource_map(
+    multidigit_sobol_scrambling_key,
+) -> None:
+    """Check that OT_SOBOL without scrambling ignores the OpenTURNS global setting."""
+    assert_equal(
+        _sample("OT_SOBOL", 4, seed=1),
+        array([
+            [0.5, 0.5, 0.5, 0.5],
+            [0.75, 0.25, 0.75, 0.25],
+            [0.25, 0.75, 0.25, 0.75],
+            [0.375, 0.375, 0.625, 0.125],
+        ]),
+    )
+
+
+def test_sobol_multidigit_scrambling_unavailable(monkeypatch, snapshot) -> None:
+    """Check the error raised for the multi-digit scrambling with OpenTURNS < 1.28."""
+    monkeypatch.setattr(ot_compatibility, "sobol_sequence_has_scrambling", False)
+    monkeypatch.setattr(ot_compatibility, "ot_version", parse_version("1.27"))
+    with assert_exception(ValueError, snapshot):
+        OT_SOBOL_Settings(scrambling=SobolScrambling.MULTIDIGIT)

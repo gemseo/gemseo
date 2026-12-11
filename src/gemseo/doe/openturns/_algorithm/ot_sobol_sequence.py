@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
 from typing import ClassVar
 
 from openturns import SobolSequence
@@ -23,6 +24,10 @@ from openturns import SobolSequence
 from gemseo.doe.openturns._algorithm.base_ot_low_discrepancy_sequence import (
     BaseOTLowDiscrepancySequence,
 )
+from gemseo.util._compatibility.openturns import sobol_sequence_has_scrambling
+
+if TYPE_CHECKING:
+    from gemseo.doe.openturns.settings.ot_sobol import OT_SOBOL_Settings
 
 
 class OTSobolSequence(BaseOTLowDiscrepancySequence):
@@ -33,3 +38,14 @@ class OTSobolSequence(BaseOTLowDiscrepancySequence):
     """
 
     _algo_class: ClassVar[type[SobolSequence]] = SobolSequence
+
+    def _create_sequence(
+        self, dimension: int, settings: OT_SOBOL_Settings
+    ) -> SobolSequence:  # noqa: D102
+        sequence = super()._create_sequence(dimension, settings)
+        # The scrambling is set even when it is NONE,
+        # otherwise the ResourceMap key SobolSequence-Scrambling would decide.
+        if sobol_sequence_has_scrambling:  # pragma: no branch
+            sequence.setScrambling(settings.scrambling)
+
+        return sequence

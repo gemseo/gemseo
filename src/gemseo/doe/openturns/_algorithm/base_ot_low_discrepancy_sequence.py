@@ -19,6 +19,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from typing import ClassVar
 
+import openturns
 from numpy import array
 
 from gemseo.doe.openturns._algorithm.base_ot_doe import BaseOTDOE
@@ -26,8 +27,8 @@ from gemseo.doe.openturns._algorithm.base_ot_doe import BaseOTDOE
 if TYPE_CHECKING:
     from openturns import LowDiscrepancySequenceImplementation
 
-    from gemseo.doe.core.base_n_samples_based_doe_settings import (
-        BaseNSamplesBasedDOESettings,
+    from gemseo.doe.openturns.settings.base_ot_low_discrepancy_sequence import (
+        BaseOTLowDiscrepancySequenceSettings,
     )
     from gemseo.util.typing import RealArray
 
@@ -37,7 +38,27 @@ class BaseOTLowDiscrepancySequence(BaseOTDOE):
 
     _algo_class: ClassVar[type[LowDiscrepancySequenceImplementation]]
 
+    def _create_sequence(
+        self, dimension: int, settings: BaseOTLowDiscrepancySequenceSettings
+    ) -> LowDiscrepancySequenceImplementation:
+        """Create the sequence.
+
+        Args:
+            dimension: The dimension of the sequence.
+            settings: The settings of the algorithm.
+
+        Returns:
+            The sequence.
+        """
+        return self._algo_class(dimension)
+
     def generate_samples(
-        self, dimension: int, settings: BaseNSamplesBasedDOESettings
+        self, dimension: int, settings: BaseOTLowDiscrepancySequenceSettings
     ) -> RealArray:  # noqa: D102
-        return array(self._algo_class(dimension).generate(settings.n_samples))
+        experiment = openturns.LowDiscrepancyExperiment(
+            self._create_sequence(dimension, settings),
+            self._get_uniform_distribution(dimension),
+            settings.n_samples,
+        )
+        experiment.setRandomize(settings.random_shift)
+        return array(experiment.generate())

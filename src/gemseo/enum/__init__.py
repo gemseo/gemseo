@@ -52,8 +52,10 @@ if TYPE_CHECKING:
     from gemseo.doe.scipy.settings.base_scipy_doe_settings import Optimizer  # noqa: F401
     from gemseo.doe.scipy.settings.base_scipy_doe_settings import Strength  # noqa: F401
     from gemseo.enum._constraint_aggregation import AggregationFunction  # noqa: F401
+    from gemseo.enum._halton_scrambling import HaltonScrambling  # noqa: F401
     from gemseo.enum._ot_optimal_lhs import SpaceFillingCriterion  # noqa: F401
     from gemseo.enum._ot_optimal_lhs import TemperatureProfile  # noqa: F401
+    from gemseo.enum._sobol_scrambling import SobolScrambling  # noqa: F401
     from gemseo.enum._variable_type import VariableType  # noqa: F401
     from gemseo.machine_learning.core.quality.base_ml_model_quality import (
         BaseMLModelQuality as _BaseMLModelQuality,
@@ -285,6 +287,7 @@ _name_to_location: Final[Mapping[str, str]] = MappingProxyType({
     "HSICCovarianceModel": (
         "gemseo.uncertainty.sensitivity.hsic:HSICAnalysis.CovarianceModel"
     ),
+    "HaltonScrambling": "gemseo.enum._halton_scrambling:HaltonScrambling",
     "HistoryFileFormat": (
         "gemseo.core.problem.evaluation:EvaluationProblem.HistoryFileFormat"
     ),
@@ -352,6 +355,7 @@ _name_to_location: Final[Mapping[str, str]] = MappingProxyType({
         "gemseo.problem.mdo.sobieski.standalone.util:SobieskiBase.DataType"
     ),
     "SobolAnalysisMethod": "gemseo.uncertainty.sensitivity.sobol:SobolAnalysisMethod",
+    "SobolScrambling": "gemseo.enum._sobol_scrambling:SobolScrambling",
     "Solver": "gemseo.machine_learning.linear_model_fitting.ridge_settings:Solver",
     "SpaceFillingCriterion": "gemseo.enum._ot_optimal_lhs:SpaceFillingCriterion",
     "StatisticEstimator": (

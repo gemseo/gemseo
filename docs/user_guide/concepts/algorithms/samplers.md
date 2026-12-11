@@ -74,7 +74,7 @@ whose properties are summarized below:
 | [MC][concept-doe-monte-carlo] | random | yes | free | statistics in high dimension, error estimate |
 | [LHS][concept-doe-lhs] | random | no | free | statistics, surrogate models, screening |
 | [Optimized LHS, Poisson disk][concept-doe-space-filling] | random | no | free, at most what the radius allows for Poisson disk | surrogate models with few points |
-| [Low-discrepancy sequences][concept-doe-low-discrepancy] | deterministic or scrambled | yes (with the same seed if scrambled) | free, powers of 2 for Sobol' | integration, surrogate models, moderate dimension |
+| [Low-discrepancy sequences][concept-doe-low-discrepancy] | deterministic, scrambled or randomly shifted | yes (with the same seed if randomized) | free, powers of 2 for Sobol' | integration, surrogate models, moderate dimension |
 | [Diagonal, one-at-a-time, Morris, Sobol' indices][concept-doe-purpose] | deterministic (diagonal, one-at-a-time) or random (Morris, Sobol' indices) | no | set by $d$ | scalable models, sensitivity analysis |
 
 where $d$ is the dimension of the input space
@@ -809,12 +809,13 @@ the coordinates using large consecutive prime bases are strongly correlated,
 so that the projections of the design onto these coordinates show alignments
 instead of filling the square.
 
-A scrambling randomizes a low-discrepancy sequence
+A random scrambling of all the digits, the digit 0 included,
+randomizes a low-discrepancy sequence
 while preserving its low discrepancy [@owen1998],
 which breaks these alignments,
 removes the point at the origin
 and makes the quasi-Monte Carlo estimator unbiased.
-Repeating the estimation with independent scramblings
+Repeating the estimation with independent random scramblings
 then estimates its error,
 as with MC sampling.
 
@@ -840,9 +841,24 @@ as with MC sampling.
       the number of bits of the generator (30 by default),
       which limits the number of points to $2^{\text{bits}}$.
     - [`OT_SOBOL`][gemseo.doe.OT_SOBOL_Settings], [`OT_HALTON`][gemseo.doe.OT_HALTON_Settings], [`OT_REVERSE_HALTON`][gemseo.doe.OT_REVERSE_HALTON_Settings], [`OT_FAURE`][gemseo.doe.OT_FAURE_Settings] and [`OT_HASELGROVE`][gemseo.doe.OT_HASELGROVE_Settings]
-      (OpenTURNS) are not scrambled:
-      GEMSEO exposes neither the scrambling of the Halton sequence of OpenTURNS
-      nor the random shift of its `LowDiscrepancyExperiment`.
+      (OpenTURNS) are deterministic by default.
+      Their setting `random_shift` shifts all the points by a random vector modulo 1,
+      drawn with `seed` (Cranley-Patterson rotation),
+      which randomizes any of them.
+    - The setting `scrambling` of [`OT_HALTON`][gemseo.doe.OT_HALTON_Settings] is
+      `"NONE"` by default,
+      `"RANDOM"`, for random permutations of the nonzero digits drawn with `seed`,
+      or `"REVERSE"`, for the reverse Halton sequence.
+      As `"RANDOM"` keeps the digit 0 in place,
+      the first coordinate, in base 2, is the same for every seed:
+      the points are not uniformly distributed over the seeds
+      and the quasi-Monte Carlo estimator is not unbiased.
+      Use `random_shift`, alone or with `"RANDOM"`,
+      to make it unbiased and estimate its error by repetition.
+    - The setting `scrambling` of [`OT_SOBOL`][gemseo.doe.OT_SOBOL_Settings]
+      can be `"MULTIDIGIT"` (OpenTURNS 1.28 or later),
+      a deterministic multi-digit scrambling,
+      which therefore does not randomize the sequence.
 
 ### Designs for a purpose { #concept-doe-purpose }
 
@@ -979,7 +995,7 @@ The DOE algorithms building random designs,
 namely MC sampling,
 the LHS and its optimized variants,
 the Poisson disk design,
-the scrambled low-discrepancy sequences
+the randomly scrambled or randomly shifted low-discrepancy sequences
 and the designs built from them,
 depend on a random seed.
 The seed is given by the setting `seed`
