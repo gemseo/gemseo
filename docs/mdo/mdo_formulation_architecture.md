@@ -49,8 +49,6 @@ classDiagram
         #update_design_space()
         -disciplines
         -check_disciplines()
-        -unmask_x_swap_order_if_one_sample()
-        -unmask_x_swap_order_if_several_samples()
     }
 
     BaseFormulation <|-- BaseMDOFormulation

@@ -63,6 +63,7 @@ class ConsistencyConstraint(ArrayFunction):
         self.__coupl_func = FunctionFromDiscipline(
             self.__output_couplings, self.__formulation
         )
+        self._operands = (self.__coupl_func,)
 
         self.__dv_names_of_disc = self.__coupl_func.input_names
 

@@ -247,6 +247,33 @@ class ArrayFunction(metaclass=GoogleDocstringInheritanceMeta):
     _func: WrappedFunctionType
     """The output function to be evaluated from a given input vector."""
 
+    _operands: tuple[ArrayFunction, ...] | None = None
+    """The functions this one is built from.
+
+    `None` when the structure of the function is unknown:
+    a walk through the functions cannot see inside it.
+    An empty tuple for a leaf, i.e. a function that is not built from other functions.
+    Otherwise,
+    the functions an algebraic operation is applied to,
+    e.g. `(f,)` for `-f` and `(f, g)` for `f + g`,
+    a number operand not being a function.
+
+    A function can also read the input vector itself,
+    in addition to evaluating its operands.
+    E.g. a
+    [ConsistencyConstraint][gemseo.core.function.consistency_constraint.ConsistencyConstraint]
+    reads its target couplings in the vector
+    and is at the same time a node
+    whose operand is its coupling function.
+    A consumer that needs everything the functions read
+    must therefore look at the nodes of the tree, not only at its leaves.
+
+    Replacing the callable of a function once built,
+    through the setter of `func`,
+    sets `_operands` to `None`
+    as the function no longer computes what its operands say.
+    """
+
     _jac: WrappedJacobianType
     """The Jacobian function to be evaluated from a given input vector."""
 
@@ -356,6 +383,11 @@ class ArrayFunction(metaclass=GoogleDocstringInheritanceMeta):
 
     @func.setter
     def func(self, f_pointer: WrappedFunctionType | None) -> None:
+        if hasattr(self, "_func"):
+            # The callable of a built function is replaced:
+            # it no longer computes what its operands (if any) say.
+            self._operands = None
+
         if f_pointer is None:
             self._func = NotImplementedCallable(self.name, "value")
         else:
@@ -542,7 +574,7 @@ class ArrayFunction(metaclass=GoogleDocstringInheritanceMeta):
         else:
             expr = name
 
-        return ArrayFunction(
+        function = ArrayFunction(
             self._min_pt,
             name=name,
             jac=jac,
@@ -554,6 +586,8 @@ class ArrayFunction(metaclass=GoogleDocstringInheritanceMeta):
             original_name=self.original_name,
             special_repr=f"-({self.special_repr})" if self.special_repr else "",
         )
+        function._operands = (self,)
+        return function
 
     def __truediv__(self, other: ArrayFunction | OutputType) -> ArrayFunction:
         """Define the division operation for ArrayFunction.

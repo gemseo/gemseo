@@ -48,6 +48,9 @@ class FunctionFromDiscipline(ArrayFunction):
     variables.
     """
 
+    _operands = ()
+    """A leaf: the function evaluates a discipline, not other functions."""
+
     __all_input_names: Iterable[str]
     """The names of the discipline inputs for the function.
 

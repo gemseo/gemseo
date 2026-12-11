@@ -44,7 +44,8 @@ class Concatenate(ArrayFunction):
         Args:
             functions: The functions to be concatenated.
         """  # noqa: D205, D212, D415
-        self.__functions = functions
+        self.__functions = functions = tuple(functions)
+        self._operands = functions
         func_output_names = [func.output_names for func in self.__functions]
         if [] in func_output_names:
             output_names = []
@@ -65,7 +66,7 @@ class Concatenate(ArrayFunction):
         )
 
     @property
-    def functions(self) -> Iterable[ArrayFunction]:
+    def functions(self) -> tuple[ArrayFunction, ...]:
         """The concatenated functions."""
         return self.__functions
 

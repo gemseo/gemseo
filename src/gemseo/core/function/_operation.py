@@ -154,6 +154,11 @@ class _OperationFunctionMaker(metaclass=GoogleDocstringInheritanceMeta):
             else "",
             with_normalized_inputs=self._first_operand.expects_normalized_inputs,
         )
+        self.function._operands = (
+            (first_operand, second_operand)
+            if self._second_operand_is_func
+            else (first_operand,)
+        )
 
     @classmethod
     def __rewrite_expression(cls, expression: str) -> str:

@@ -29,12 +29,11 @@ from typing import ClassVar
 from typing import Generic
 from typing import TypeVar
 
-from numpy import arange
-from numpy import empty
 from numpy import zeros
-from scipy.sparse import block_array
-from scipy.sparse import csr_array
 
+from gemseo.core.function._mask import get_mask
+from gemseo.core.function._mask import get_name_to_indices
+from gemseo.core.function._mask import unmask
 from gemseo.core.function.array_function import ArrayFunction
 from gemseo.core.function.function_from_discipline import FunctionFromDiscipline
 from gemseo.core.function.taylor_polynomial import compute_linear_approximation
@@ -59,6 +58,8 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from numpy import ndarray
+    from scipy.sparse import coo_array
+    from scipy.sparse import csr_array
 
     from gemseo.core.discipline import Discipline
     from gemseo.core.discipline.base_discipline import BaseDiscipline
@@ -429,24 +430,15 @@ class BaseFormulation(Generic[T, _SpaceT], metaclass=ABCGoogleDocstringInheritan
             whose first dimensions are its first and last indices in the input space
             and last dimension is its size.
         """
-        start = end = 0
-        sizes = variable_sizes or self.variable_sizes
-        name_to_indices = {}
-        for name in names:
-            size = sizes[name]
-            end += size
-            name_to_indices[name] = (start, end, size)
-            start = end
-
-        return name_to_indices
+        return get_name_to_indices(names, variable_sizes or self.variable_sizes)
 
     def unmask_x_swap_order(
         self,
-        masking_data_names: Sequence[str],
+        masking_data_names: Iterable[str],
         x_masked: ndarray,
         all_data_names: Iterable[str] = (),
         n_samples: int = 1,
-    ) -> ndarray:
+    ) -> ndarray | coo_array | csr_array:
         """Unmask a vector or matrix from names, with respect to other names.
 
         This method eventually swaps the order of the values
@@ -464,7 +456,8 @@ class BaseFormulation(Generic[T, _SpaceT], metaclass=ABCGoogleDocstringInheritan
                 as `x_masked` then has no column to tell it.
 
         Returns:
-            The vector or matrix related to the input mask.
+            The vector or matrix related to the input mask,
+            a sparse array when `x_masked` concatenates several samples.
 
         Raises:
             ValueError: when the sizes of variables are inconsistent.
@@ -472,105 +465,13 @@ class BaseFormulation(Generic[T, _SpaceT], metaclass=ABCGoogleDocstringInheritan
         if not all_data_names:
             all_data_names = list(self.problem.input_space.variables)
 
-        name_to_size = self.variable_sizes
-        mask_size = sum(name_to_size[name] for name in masking_data_names)
-        if not mask_size:
-            # Nothing to unmask: the full array is made of zeros,
-            # with the layout of the other cases, one block of columns per sample.
-            full_size = sum(name_to_size[name] for name in all_data_names)
-            if n_samples > 1:
-                return csr_array((x_masked.shape[0], n_samples * full_size))
-
-            return zeros((*x_masked.shape[:-1], full_size), dtype=x_masked.dtype)
-
-        if (n_samples := x_masked.shape[-1] // mask_size) == 1:
-            return self.__unmask_x_swap_order_if_one_sample(
-                x_masked, all_data_names, masking_data_names
-            )
-
-        return self.__unmask_x_swap_order_if_several_samples(
+        return unmask(
+            masking_data_names,
             x_masked,
             all_data_names,
-            masking_data_names,
-            mask_size,
+            self.variable_sizes,
             n_samples,
         )
-
-    def __unmask_x_swap_order_if_one_sample(
-        self,
-        x_masked: ndarray,
-        all_data_names: Iterable[str],
-        masking_data_names: Sequence[str],
-    ) -> ndarray:
-        """Unmasking function if there is only one sample.
-
-        Args:
-            x_masked: The array to unmask.
-            all_data_names: All the variable names.
-            masking_data_names: The names of the variables to unmask.
-
-        Returns:
-            The unmasked array.
-        """
-        name_to_size = self.variable_sizes
-        x_unmasked = zeros(
-            (
-                *x_masked.shape[:-1],
-                sum(name_to_size[name] for name in all_data_names),
-            ),
-            dtype=x_masked.dtype,
-        )
-        indices = self._get_dv_indices(all_data_names)
-        masked_position = 0
-        for variable_name in masking_data_names:
-            unmasked_position, _, size = indices[variable_name]
-            x_unmasked[..., unmasked_position : unmasked_position + size] = x_masked[
-                ..., masked_position : masked_position + size
-            ]
-            masked_position += size
-
-        return x_unmasked
-
-    def __unmask_x_swap_order_if_several_samples(
-        self,
-        x_masked: ndarray,
-        all_data_names: Iterable[str],
-        masking_data_names: Sequence[str],
-        mask_size: int,
-        n_samples: int,
-    ) -> ndarray:
-        """Unmasking function if there are several samples.
-
-        Args:
-            x_masked: The array to unmask.
-            all_data_names: All the variable names.
-            masking_data_names: The names of the variables to unmask.
-            mask_size: The size of the mask.
-            n_samples: The number of samples.
-
-        Returns:
-            The unmasked array.
-        """
-        masked_position = 0
-        name_to_indices = {
-            name: index
-            for index, name in enumerate(all_data_names)
-            if name in masking_data_names
-        }
-        n_variables = len(all_data_names)
-        arrays = [None] * n_samples * n_variables
-        name_to_size = self.variable_sizes
-        for variable_name, variable_index in name_to_indices.items():
-            size = name_to_size[variable_name]
-            a = variable_index - n_variables
-            b = masked_position - mask_size
-            for _ in range(n_samples):
-                a += n_variables
-                b += mask_size
-                arrays[a] = x_masked[..., b : b + size]
-
-            masked_position += size
-        return block_array([arrays])
 
     def mask_x_swap_order(
         self,
@@ -626,25 +527,9 @@ class BaseFormulation(Generic[T, _SpaceT], metaclass=ABCGoogleDocstringInheritan
         variable_sizes = {
             name: variable.size for name, variable in design_space.variables.items()
         }
-        total_size = sum(variable_sizes[var] for var in masking_data_names)
-        indices = self._get_dv_indices(all_data_names, variable_sizes)
-        x_mask = empty(total_size, dtype="int")
-        i_masked_min = i_masked_max = 0
-        try:
-            for key in masking_data_names:
-                i_min, i_max, loc_size = indices[key]
-                i_masked_max += loc_size
-                x_mask[i_masked_min:i_masked_max] = arange(i_min, i_max)
-                i_masked_min = i_masked_max
-        except KeyError as err:
-            msg = (
-                "Inconsistent inputs of masking. "
-                f"Key {err} is in masking_data_names {masking_data_names} "
-                f"but not in provided all_data_names : {all_data_names}!"
-            )
-            raise ValueError(msg) from None
-
-        return x_mask
+        return get_mask(
+            masking_data_names, all_data_names, variable_sizes or self.variable_sizes
+        )
 
     def _remove_unused_variables(self) -> None:
         """Remove variables in the input space that feed no discipline input."""

@@ -37,6 +37,7 @@ from numpy import ones
 from numpy import sin
 from numpy import zeros
 from numpy.linalg import norm
+from numpy.testing import assert_allclose
 from numpy.testing import assert_array_equal
 from scipy.sparse import csr_array
 
@@ -467,15 +468,25 @@ def test_quadratic_approximation(function_for_quadratic_approximation) -> None:
     assert FunctionJacobianChecker(approx).check(zeros(3), atol=1e-6, rtol=1e-6)
 
 
-def test_concatenation() -> None:
+@pytest.mark.parametrize(
+    "to_iterable",
+    [list, lambda functions: (function for function in functions)],
+    ids=["list", "generator"],
+)
+def test_concatenation(to_iterable) -> None:
     """Test the concatenation of functions."""
     dim = 2
     f = ArrayFunction(lambda x: norm(x) ** 2, name="f", jac=lambda x: 2 * x, dim=1)
     g = ArrayFunction(lambda x: x, name="g", jac=lambda x: eye(dim), dim=dim)
-    h = Concatenate([f, g], name="h")
+    h = Concatenate(to_iterable((f, g)), name="h")
     x_vect = ones(dim)
-    assert allclose(h.evaluate(x_vect), array([2.0, 1.0, 1.0]))
-    assert allclose(h.jac(x_vect), array([[2.0, 2.0], [1.0, 0.0], [0.0, 1.0]]))
+    assert_allclose(h.evaluate(x_vect), array([2.0, 1.0, 1.0]), rtol=0.0, atol=1e-15)
+    assert_allclose(
+        h.jac(x_vect),
+        array([[2.0, 2.0], [1.0, 0.0], [0.0, 1.0]]),
+        rtol=0.0,
+        atol=1e-15,
+    )
     assert FunctionJacobianChecker(h).check(x_vect, atol=1e-6, rtol=1e-6)
 
 
@@ -490,6 +501,14 @@ def test_set_pt_from_database(normalize) -> None:
         problem.database, problem.input_space, normalize=normalize, jac=False
     )
     function.evaluate(x)
+
+
+def test_set_pt_from_database_makes_function_unknown() -> None:
+    """Check that reading a function in a database makes it an unknown node."""
+    problem = Power2()
+    function = -ArrayFunction(sum, name=problem.objective.name)
+    function.set_pt_from_database(problem.database, problem.input_space)
+    assert function._operands is None
 
 
 def test_linear_approximation() -> None:
