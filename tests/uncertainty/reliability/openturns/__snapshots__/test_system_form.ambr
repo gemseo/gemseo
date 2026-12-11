@@ -1,4 +1,10 @@
 # serializer version: 1
+# name: test_execute_several_thresholds_in_the_same_direction[aliased_function]
+  "OpenTURNS cannot compute the probability of the event 'a' with 'OT_SystemFORM': the elementary events 'h > 0.5' and 'h_alias > 0.7' bound the same variable in the same direction in different intersections, which makes the correlation matrix of their linearized limit states singular; use a sampling algorithm instead."
+# ---
+# name: test_execute_several_thresholds_in_the_same_direction[overlapping]
+  "OpenTURNS cannot compute the probability of the event 'a' with 'OT_SystemFORM': the elementary events 'h > 0.5' and 'h > 0.7' bound the same variable in the same direction in different intersections, which makes the correlation matrix of their linearized limit states singular; use a sampling algorithm instead."
+# ---
 # name: test_execute_translates_singular_correlation_error[other_error]
   'Another error.'
 # ---

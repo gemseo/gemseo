@@ -1,0 +1,10 @@
+# serializer version: 1
+# name: test_check_thresholds_raises[disjoint]
+  "OpenTURNS cannot compute the probability of the event 'a' with 'OT_SystemFORM': the elementary events 'g > 0.3' and 'g > 0.1' bound the same variable in the same direction in different intersections, which makes the correlation matrix of their linearized limit states singular; use a sampling algorithm instead."
+# ---
+# name: test_check_thresholds_raises[disjoint_at_closed_tie]
+  "OpenTURNS cannot compute the probability of the event 'a' with 'OT_SystemFORM': the elementary events 'g > 0.3' and 'g > 0.1' bound the same variable in the same direction in different intersections, which makes the correlation matrix of their linearized limit states singular; use a sampling algorithm instead."
+# ---
+# name: test_check_thresholds_raises[overlapping]
+  "OpenTURNS cannot compute the probability of the event 'a' with 'OT_SystemFORM': the elementary events 'h > 0.5' and 'h > 0.7' bound the same variable in the same direction in different intersections, which makes the correlation matrix of their linearized limit states singular; use a sampling algorithm instead."
+# ---

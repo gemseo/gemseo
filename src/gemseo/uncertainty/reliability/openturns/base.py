@@ -36,6 +36,15 @@ from openturns import ThresholdEvent
 from openturns import UnionEvent
 
 from gemseo.uncertainty.reliability.core.base import BaseReliabilityAlgorithm
+from gemseo.uncertainty.reliability.openturns._event_normalization import (
+    check_thresholds,
+)
+from gemseo.uncertainty.reliability.openturns._event_normalization import (
+    greater_comparators,
+)
+from gemseo.uncertainty.reliability.openturns._event_normalization import (
+    normalize_intersections,
+)
 from gemseo.uncertainty.reliability.threshold_comparator import ThresholdComparator
 
 if TYPE_CHECKING:
@@ -62,12 +71,6 @@ _comparator_to_ot_comparator: Final[
     ThresholdComparator.GREATER_EQUAL: GreaterOrEqual,
 })
 """The map from a comparator to its OpenTURNS comparator."""
-
-_upper_comparators: Final[frozenset[ThresholdComparator]] = frozenset({
-    ThresholdComparator.GREATER,
-    ThresholdComparator.GREATER_EQUAL,
-})
-"""The comparators of the events whose failure domain is above the threshold."""
 
 
 def _create_intersection_event(
@@ -152,6 +155,16 @@ class BaseOTReliabilityAlgorithm(BaseReliabilityAlgorithm):
             (elementary_event,) = next(iter(event))
             return create_threshold_event(elementary_event)
 
+        # Only OT_SystemFORM supports combinations.
+        # Its inclusion-exclusion principle intersects the limit states
+        # of elementary events bounding a variable in the same direction,
+        # which are perfectly correlated and lead to a wrong probability,
+        # so the redundant ones are removed first.
+        intersections = normalize_intersections(event)
+        check_thresholds(event_name, intersections)
+        if len(intersections) == 1 and len(intersections[0]) == 1:
+            return create_threshold_event(intersections[0][0])
+
         # The OpenTURNS threshold events are shared by the elementary events
         # with the same limit state,
         # i.e. the same function, the same threshold and the same side of the threshold
@@ -180,14 +193,18 @@ class BaseOTReliabilityAlgorithm(BaseReliabilityAlgorithm):
             key = (
                 elementary_event.function,
                 elementary_event.threshold,
-                elementary_event.comparator in _upper_comparators,
+                elementary_event.comparator in greater_comparators,
             )
             if key not in ot_events:
                 ot_events[key] = create_threshold_event(elementary_event)
             return ot_events[key]
 
-        return event._fold(
-            get_threshold_event, _create_intersection_event, _create_union_event
+        return _create_union_event(
+            _create_intersection_event(
+                get_threshold_event(elementary_event)
+                for elementary_event in intersection
+            )
+            for intersection in intersections
         )
 
     @staticmethod

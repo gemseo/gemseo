@@ -26,7 +26,12 @@ from numpy import array
 from numpy import linalg
 from openturns import SystemFORM
 
-from gemseo.uncertainty.reliability.openturns.base import _upper_comparators
+from gemseo.uncertainty.reliability.openturns._event_normalization import (
+    greater_comparators,
+)
+from gemseo.uncertainty.reliability.openturns._event_normalization import (
+    normalize_intersections,
+)
 from gemseo.uncertainty.reliability.openturns.form import OT_FORM
 from gemseo.uncertainty.reliability.openturns.system_form_settings import (
     OT_SystemFORM_Settings,
@@ -249,9 +254,9 @@ class OT_SystemFORM(OT_FORM):  # noqa: N801
             (
                 elementary_event.function,
                 elementary_event.threshold,
-                elementary_event.comparator in _upper_comparators,
+                elementary_event.comparator in greater_comparators,
             )
-            for intersection in event
+            for intersection in normalize_intersections(event)
             for elementary_event in intersection
         )
         # The threshold events are shared by the elementary events
