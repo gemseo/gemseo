@@ -35,28 +35,10 @@ from gemseo.uncertainty.reliability.problem import ReliabilityProblem
     "settings",
     [
         None,
-        OT_IS_NA_Settings(
-            maximum_outer_sampling=900,
-            maximum_standard_deviation=0.01,
-            maximum_coefficient_of_variation=0.01,
-        ),
-        OT_IS_NA_Settings(
-            maximum_outer_sampling=900,
-            maximum_standard_deviation=0.01,
-            maximum_coefficient_of_variation=0.01,
-            quantile_level=0.2,
-        ),
-        OT_IS_SPCE_Settings(
-            maximum_outer_sampling=900,
-            maximum_standard_deviation=0.01,
-            maximum_coefficient_of_variation=0.01,
-        ),
-        OT_IS_SPCE_Settings(
-            maximum_outer_sampling=900,
-            maximum_standard_deviation=0.01,
-            maximum_coefficient_of_variation=0.01,
-            quantile_level=0.2,
-        ),
+        OT_IS_NA_Settings(maximum_outer_sampling=900),
+        OT_IS_NA_Settings(maximum_outer_sampling=900, quantile_level=0.2),
+        OT_IS_SPCE_Settings(maximum_outer_sampling=900),
+        OT_IS_SPCE_Settings(maximum_outer_sampling=900, quantile_level=0.2),
         OT_IS_FORM_Settings(
             maximum_outer_sampling=900,
             maximum_standard_deviation=0.01,
@@ -74,6 +56,15 @@ from gemseo.uncertainty.reliability.problem import ReliabilityProblem
             ),
             control=True,
         ),
+    ],
+    ids=[
+        "default",
+        "NA",
+        "NA-quantile",
+        "SPCE",
+        "SPCE-quantile",
+        "IS_FORM",
+        "IS_FORM-control",
     ],
 )
 @pytest.mark.parametrize(

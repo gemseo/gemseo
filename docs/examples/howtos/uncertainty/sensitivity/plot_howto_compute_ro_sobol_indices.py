@@ -28,8 +28,8 @@ when the event is rare.
 [ROSobolAnalysis][gemseo.uncertainty.sensitivity.ro_sobol.ROSobolAnalysis]
 estimates the Sobol' indices of [rare events][concept-rosobol-analysis]
 by combining the first-order reliability method (FORM)
-to locate the design point,
-an importance sampling auxiliary density centered on this design point
+to locate the [design point][concept-design-point],
+an [importance sampling][concept-importance-sampling] auxiliary density centered on this design point
 and importance sampling estimators of the Sobol' indices:
 
 1. [get_event_variables()][gemseo.uncertainty.sensitivity.ro_sobol.ROSobolAnalysis.get_event_variables]
@@ -87,11 +87,8 @@ events = {"too_heavy": Ww > 400.0}
 # ### 3. Draw the samples
 #
 # [compute_samples()][gemseo.uncertainty.sensitivity.ro_sobol.ROSobolAnalysis.compute_samples]
-# first runs FORM to locate the design point of the event,
-# i.e. the most probable way for the event to happen:
-# the point of the event domain closest to the origin
-# once the inputs are mapped to independent standard normal variables
-# (the standard space).
+# first runs FORM to locate the [design point][concept-design-point] of the event,
+# i.e. the most probable way for the event to happen in the standard space.
 # It then draws the samples from the importance sampling auxiliary density
 # and evaluates the model at these samples.
 #

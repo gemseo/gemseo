@@ -12,3 +12,4 @@
 Estimate probabilities for output events,
 such as probabilities of failure,
 using techniques such as FORM (first-order reliability method).
+The notions behind these techniques are explained in [Reliability analysis][concept-reliability-analysis].

@@ -48,9 +48,7 @@ class BaseOTImportanceSampling(BaseOTReliabilityAlgorithm):  # noqa: N801
         args = (getattr(settings, name) for name in settings.instantiation_arguments)
         algo = self._algo_class(ot_event, *args)
         algo.setConvergenceStrategy(Null())
-        algo.setMaximumCoefficientOfVariation(settings.maximum_coefficient_of_variation)
         algo.setMaximumOuterSampling(settings.maximum_outer_sampling)
-        algo.setMaximumStandardDeviation(settings.maximum_standard_deviation)
         algo.run()
 
         result = algo.getResult()

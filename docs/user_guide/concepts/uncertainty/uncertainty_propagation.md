@@ -29,6 +29,21 @@ an [EvaluationScenario][gemseo.scenario.evaluation.EvaluationScenario]
 evaluates the model at each sample,
 and statistics are computed on the resulting output [IODataset][gemseo.dataset.io_dataset.IODataset].
 
+Sampling is not the only way to propagate uncertainties,
+although it is the one this page describes.
+A first-order [Taylor polynomial][gemseo.discipline.taylor.TaylorDiscipline] of the model
+approximates the output statistics
+from the value and the derivatives of the model at the mean input.
+A [surrogate model](../machine_learning.md),
+such as a [polynomial chaos expansion][gemseo.machine_learning.regression.model.pce.PCERegressor],
+can be sampled instead of the model,
+or give some statistics directly from its coefficients.
+Control variates reduce the variance of a Monte Carlo estimator
+with a cheap approximation of the model whose statistics are known.
+The plugin `gemseo-umdo` uses these approaches
+to estimate the statistics of an MDO problem under uncertainty
+(see [its documentation](https://gemseo.gitlab.io/dev/gemseo-umdo/latest/)).
+
 ## Sampling { #concept-sampling-uncertain-inputs }
 
 Input samples are drawn from the joint probability distribution defined in the [RandomSpace][gemseo.space.random.RandomSpace]
@@ -69,6 +84,9 @@ For a model output $Y = f(X)$, typical quantities of interest include:
 the mean $\mathbb{E}[Y]$, the variance $\mathbb{V}[Y]$, the standard deviation $\sqrt{\mathbb{V}[Y]}$,
 a quantile $q_\alpha$ such that $\mathbb{P}[Y \leq q_\alpha] = \alpha$,
 and the probability of exceeding a threshold $y_0$, i.e., $\mathbb{P}[Y > y_0]$.
+When this probability is small,
+an empirical estimate needs many samples,
+and [reliability analysis][concept-reliability-analysis] offers dedicated methods.
 
 Two modes are available:
 
@@ -93,6 +111,7 @@ Two modes are available:
 !!! explanations
     - [Uncertainty characterization][concept-uncertainty-characterization]
     - [Sensitivity analysis][concept-sensitivity-analysis]
+    - [Reliability analysis][concept-reliability-analysis]
 
 !!! how-to
     - [Propagate uncertainty through a discipline][propagate-uncertainty-through-a-discipline]

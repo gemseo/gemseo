@@ -79,6 +79,16 @@ GEMSEO provides several methods:
 - Morris screening (one-at-a-time)
 - Correlation-based methods
 
+### Reliability analysis { #usecases-reliability-analysis }
+
+Reliability analysis estimates the probability of an event,
+e.g. a quantity of interest exceeding a threshold.
+When this event is rare,
+GEMSEO provides methods requiring far fewer evaluations than crude Monte Carlo:
+
+- Variance reduction techniques (importance sampling, directional sampling, subset sampling, via OpenTURNS)
+- Approximation methods (FORM, SORM)
+
 ### Towards robust MDO { #usecases-towards-robust-mdo }
 
 The UQ capabilities are a building block

@@ -50,13 +50,13 @@ class FORMAnalysisMethod(StrEnum):
     """A FORM analysis method."""
 
     CLASSICAL = auto()
-    """The squares of the co-factors of the design point in the physical space."""
-
-    ELLIPTICAL = auto()
     """The squares of the co-factors of the design point in the standard space."""
 
+    ELLIPTICAL = auto()
+    """The squares of the co-factors of the design point in the elliptical space."""
+
     PHYSICAL = auto()
-    """The squares of the physical sensitivities of the reliability index."""
+    """The normalized squares of the physical sensitivities of the reliability index."""
 
 
 class FORMAnalysis(BaseROSensitivityAnalysis[FORMAnalysisMethod]):
@@ -78,12 +78,13 @@ class FORMAnalysis(BaseROSensitivityAnalysis[FORMAnalysisMethod]):
     [ImportanceFactors][gemseo.uncertainty.reliability.openturns.form_result.ImportanceFactors]):
 
     - `classical`: the squares of the co-factors of the design point
-      in the physical space,
-    - `elliptical`: the squares of the co-factors of the design point
       in the standard space,
-    - `physical`: the squares of the physical sensitivities,
+    - `elliptical`: the squares of the co-factors of the design point
+      in the elliptical space of the isoprobabilistic transformation,
+    - `physical`: the normalized squares of the physical sensitivities,
       i.e. the partial derivatives of the Hasofer-Lind reliability index
-      with respect to the inputs in the physical space.
+      with respect to the inputs in the physical space,
+      which depend on the units of the inputs.
     """
 
     @dataclass(frozen=True)
@@ -118,8 +119,9 @@ class FORMAnalysis(BaseROSensitivityAnalysis[FORMAnalysisMethod]):
 
         Unlike a sampling-based sensitivity analysis,
         FORM/SORM is an optimization method
-        searching the standard normal space
-        for the most probable failure point (MPFP).
+        searching the standard space
+        for the design point,
+        a.k.a. most probable failure point (MPFP).
         The returned dataset therefore contains
         the model evaluations performed during this optimization
         (the optimizer iterates),

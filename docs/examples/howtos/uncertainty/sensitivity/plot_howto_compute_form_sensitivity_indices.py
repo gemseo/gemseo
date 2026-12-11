@@ -24,7 +24,7 @@ rather than to the variability of the raw output.
 ## Solution
 
 [FORMAnalysis][gemseo.uncertainty.sensitivity.form.FORMAnalysis]
-turns the *importance factors*
+turns the [importance factors][concept-importance-factors]
 of the first-order or second-order reliability method (FORM/SORM)
 into sensitivity indices with respect to the events:
 
@@ -86,8 +86,9 @@ events = {"too_heavy": Ww > 400}
 # [compute_samples()][gemseo.uncertainty.sensitivity.form.FORMAnalysis.compute_samples]
 # runs the first-order reliability method (FORM) by default.
 # Unlike a sampling-based sensitivity analysis,
-# FORM/SORM is an optimization method searching the standard normal space
-# for the most probable failure point (MPFP),
+# FORM/SORM is an optimization method
+# searching the [standard space][concept-standard-space]
+# for the [design point][concept-design-point] of the event,
 # so the returned dataset contains the model evaluations performed during this
 # optimization (the optimizer iterates),
 # not points drawn from a sampling of the random space:

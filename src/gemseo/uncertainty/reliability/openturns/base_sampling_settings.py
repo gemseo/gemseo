@@ -17,7 +17,6 @@
 from __future__ import annotations
 
 from pydantic import Field
-from pydantic import NonNegativeFloat
 from pydantic import NonNegativeInt
 from pydantic import PositiveInt
 
@@ -29,19 +28,10 @@ from gemseo.uncertainty.reliability.core.base_settings import (
 class BaseOTSamplingSettings(BaseReliabilityAlgorithmSettings):  # noqa: N801
     """The base class for the settings of the sampling algorithm."""
 
-    maximum_coefficient_of_variation: NonNegativeFloat = Field(
-        default=0.1,
-        description="The maximum coefficient of variation of the simulated sample.",
-    )
-
     maximum_outer_sampling: PositiveInt = Field(
         default=1000,
         description="The maximum number of iterations, "
         "each iteration performing a block of evaluations.",
-    )
-
-    maximum_standard_deviation: NonNegativeFloat = Field(
-        default=0.0, description="The maximum standard deviation of the estimator."
     )
 
     seed: NonNegativeInt = Field(
