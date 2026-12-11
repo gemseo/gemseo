@@ -158,3 +158,4 @@ nav:
           - Workflow observer patterns: reference/workflow_observers/architecture_patterns.md
           - Directory manager: reference/directory_manager/directory_manager.md
           - Tracer: reference/tracer/tracer.md
+          - Tree of functions and masks: reference/function_tree/function_tree.md

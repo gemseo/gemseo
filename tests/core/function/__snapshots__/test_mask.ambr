@@ -1,0 +1,4 @@
+# serializer version: 1
+# name: test_get_mask_unknown_name
+  "The name 'c' of the kept variables ('a', 'c') is not in the names of the vector ('a', 'b')."
+# ---
