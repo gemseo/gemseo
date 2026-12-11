@@ -65,8 +65,8 @@ class BasePost(Generic[T], metaclass=ABCGoogleDocstringInheritanceMeta):
     settings_class: ClassVar[type[T]]
     """The Pydantic model for the settings."""
 
-    optimization_problem: OptimizationProblem
-    """The optimization problem."""
+    optimization_problem: OptimizationProblem | OptimizationDataset
+    """The optimization problem or the dataset of its history."""
 
     _dataset: OptimizationDataset
     """The optimization dataset."""
@@ -99,7 +99,8 @@ class BasePost(Generic[T], metaclass=ABCGoogleDocstringInheritanceMeta):
     ) -> None:
         """
         Args:
-            opt_problem: The optimization problem to be post-processed.
+            opt_problem: The optimization problem to be post-processed,
+                or the dataset of its history.
         """  # noqa: D205, D212, D415
         self.optimization_problem = opt_problem
 
