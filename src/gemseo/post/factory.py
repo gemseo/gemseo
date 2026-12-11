@@ -30,6 +30,7 @@ from gemseo.core.base_factory import BaseFactory
 from gemseo.post.core.base_post import BasePost
 
 if TYPE_CHECKING:
+    from gemseo.dataset.optimization_dataset import OptimizationDataset
     from gemseo.optimization.problem import OptimizationProblem
     from gemseo.post.core.base_post_settings import BasePostSettings
 
@@ -42,13 +43,15 @@ class PostFactory(BaseFactory[BasePost[Any]]):
 
     def execute(
         self,
-        opt_problem: OptimizationProblem,
+        opt_problem: OptimizationProblem | OptimizationDataset,
         settings: BasePostSettings,
     ) -> BasePost[Any]:
-        """Post-process an optimization problem.
+        """Post-process an optimization problem or an optimization dataset.
 
         Args:
-            opt_problem: The optimization problem to be post-processed.
+            opt_problem: The optimization problem
+                or the optimization dataset
+                to be post-processed.
             settings: The post-processor settings.
 
         Returns:

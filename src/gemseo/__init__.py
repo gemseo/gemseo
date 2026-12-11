@@ -1014,7 +1014,7 @@ def create_mda(
 
 
 def execute_post(
-    to_post_proc: MDOScenario | OptimizationProblem | StrPath,
+    to_post_proc: MDOScenario | OptimizationProblem | OptimizationDataset | StrPath,
     settings_model: BasePostSettings | None = None,
     **settings: Any,
 ) -> BasePost:
@@ -1023,7 +1023,8 @@ def execute_post(
     Args:
         to_post_proc: The result to be post-processed,
             either an MDO scenario,
-            an optimization problem
+            an optimization problem,
+            an optimization dataset
             or a path to an HDF file containing a saved optimization problem.
         settings_model: The post-processor settings as a Pydantic model.
             If `None`, use `**settings`.
@@ -1037,14 +1038,13 @@ def execute_post(
     from gemseo.optimization.problem import OptimizationProblem
     from gemseo.post.factory import post_factory
 
+    data: OptimizationProblem | OptimizationDataset
     if isinstance(to_post_proc, MDOScenario):
-        opt_problem = to_post_proc.formulation.problem
-    elif isinstance(to_post_proc, OptimizationProblem):
-        opt_problem = to_post_proc
+        data = to_post_proc.formulation.problem
+    elif isinstance(to_post_proc, (OptimizationProblem, OptimizationDataset)):
+        data = to_post_proc
     elif isinstance(to_post_proc, (str, PathLike)):
-        opt_problem = OptimizationProblem.from_hdf(to_post_proc)
-    elif isinstance(to_post_proc, OptimizationDataset):
-        opt_problem = to_post_proc
+        data = OptimizationProblem.from_hdf(to_post_proc)
     else:
         msg = f"Cannot post process type: {type(to_post_proc)}"
         raise TypeError(msg)
@@ -1054,7 +1054,7 @@ def execute_post(
         settings = post_factory.get_class(post_name).settings_class(**settings)
     else:
         settings = settings_model
-    return post_factory.execute(opt_problem, settings)
+    return post_factory.execute(data, settings)
 
 
 def execute_algo(

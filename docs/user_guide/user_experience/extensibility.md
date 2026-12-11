@@ -66,6 +66,14 @@ and make it available through the standard interfaces.
 For example,
 scenarios use the MDO formulation factory and the evaluation algorithm factory.
 
+When the feature has settings,
+its settings model is named `<ClassName>_Settings`,
+`<ClassName>` being the name of the feature class,
+since the factory selects the feature from the name of its settings model.
+For example,
+the factory creates a `MyAwesomeFormulation`
+from a `MyAwesomeFormulation_Settings`.
+
 !!! tip
 
     You can add a factory to a base class that does not have one
