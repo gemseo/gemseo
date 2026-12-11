@@ -86,3 +86,11 @@
 # name: test_ot_stratified_levels_value_error[out-of-range-scalar-OTFactorialDOE]
   'The levels must be in ]0,1]; got 1.5.'
 # ---
+# name: test_sobol_multidigit_scrambling_unavailable
+  '''
+  1 validation error for OT_SOBOL_Settings
+  scrambling
+    Value error, The scrambling MULTIDIGIT of the Sobol' sequence requires OpenTURNS 1.28 or later; got OpenTURNS 1.27. [type=value_error, input_value=<SobolScrambling.MULTIDIGIT: 'MULTIDIGIT'>, input_type=SobolScrambling]
+      For further information visit https://errors.pydantic.dev/X.Y/v/value_error
+  '''
+# ---

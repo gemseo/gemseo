@@ -16,8 +16,28 @@
 
 from __future__ import annotations
 
-from gemseo.doe.openturns.settings.base_openturns_settings import BaseOpenTURNSSettings
+from pydantic import Field
+
+from gemseo.doe.openturns.settings.base_ot_low_discrepancy_sequence import (
+    BaseOTLowDiscrepancySequenceSettings,
+)
+from gemseo.enum._halton_scrambling import HaltonScrambling
 
 
-class OT_HALTON_Settings(BaseOpenTURNSSettings):  # noqa: N801
+class OT_HALTON_Settings(BaseOTLowDiscrepancySequenceSettings):  # noqa: N801
     """The settings for the Halton sequence DOE from the OpenTURNS library."""
+
+    scrambling: HaltonScrambling = Field(
+        default=HaltonScrambling.NONE,
+        description="""The scrambling of the sequence.
+
+`RANDOM` applies random permutations to the nonzero digits,
+drawn with `seed`.
+As it keeps the digit 0 in place,
+the first coordinate, in base 2, is the same for every seed,
+so that the quasi-Monte Carlo estimator is not unbiased.
+Use `random_shift`, alone or with `RANDOM`,
+to make it unbiased and estimate its error by repetition.
+`REVERSE` gives the points of `OT_REVERSE_HALTON`.
+""",
+    )

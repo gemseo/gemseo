@@ -56,6 +56,12 @@ and returns 0 from dimension 5.
 openturns 1.28 evaluates it by a quasi-Monte Carlo method (Genz algorithm).
 """
 
+sobol_sequence_has_scrambling: Final[bool] = ot_version >= _ot_1_28
+"""Whether `ot.SobolSequence` has the `setScrambling()` method (multi-digit scrambling).
+
+openturns 1.28 adds the scrambling `"MULTIDIGIT"` to the Sobol' sequence.
+"""
+
 if ot_version >= _ot_1_28:
     from openturns import UniVariateDistributionPolynomialFactory
 

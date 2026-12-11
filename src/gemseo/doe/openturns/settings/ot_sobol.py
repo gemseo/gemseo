@@ -16,8 +16,50 @@
 
 from __future__ import annotations
 
-from gemseo.doe.openturns.settings.base_openturns_settings import BaseOpenTURNSSettings
+from pydantic import Field
+from pydantic import field_validator
+
+from gemseo.doe.openturns.settings.base_ot_low_discrepancy_sequence import (
+    BaseOTLowDiscrepancySequenceSettings,
+)
+from gemseo.enum._sobol_scrambling import SobolScrambling
+from gemseo.util._compatibility import openturns as ot_compatibility
 
 
-class OT_SOBOL_Settings(BaseOpenTURNSSettings):  # noqa: N801
+class OT_SOBOL_Settings(BaseOTLowDiscrepancySequenceSettings):  # noqa: N801
     """The settings for the Sobol sequence DOE from the OpenTURNS library."""
+
+    scrambling: SobolScrambling = Field(
+        default=SobolScrambling.NONE,
+        description="""The scrambling of the sequence.
+
+`MULTIDIGIT` applies the deterministic multi-digit scrambling;
+it requires OpenTURNS 1.28 or later.
+""",
+    )
+
+    @field_validator("scrambling")
+    @classmethod
+    def __check_scrambling(cls, scrambling: SobolScrambling) -> SobolScrambling:
+        """Check that the scrambling is available with the installed OpenTURNS.
+
+        Args:
+            scrambling: The scrambling of the sequence.
+
+        Returns:
+            The scrambling of the sequence.
+
+        Raises:
+            ValueError: When the scrambling requires a more recent OpenTURNS.
+        """
+        if (
+            scrambling == SobolScrambling.MULTIDIGIT
+            and not ot_compatibility.sobol_sequence_has_scrambling
+        ):
+            msg = (
+                f"The scrambling {scrambling} of the Sobol' sequence "
+                "requires OpenTURNS 1.28 or later; "
+                f"got OpenTURNS {ot_compatibility.ot_version}."
+            )
+            raise ValueError(msg)
+        return scrambling
