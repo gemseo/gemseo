@@ -182,7 +182,8 @@ class BaseGenericSensitivityAnalysis(
             self.dataset = samples
         elif samples:
             with Path(samples).open("rb") as f:
-                samples = self.dataset = pickle.load(f)
+                # The pickle file is given by the user.
+                samples = self.dataset = pickle.load(f)  # noqa: S301
         else:
             self.dataset = None
 
