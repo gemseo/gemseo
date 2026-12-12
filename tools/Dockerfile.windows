@@ -6,7 +6,7 @@
 # 4. Be on windows
 # 5. Build the image
 
-FROM mcr.microsoft.com/windows/servercore:ltsc2019@sha256:e28961e71bb2c01ea01b1bb2832e9cd41dd8907a7a92f1ccfb85d6c4697f09c6
+FROM mcr.microsoft.com/windows/servercore:ltsc2019@sha256:087a7b0f6dcb6b0338bfa21a745bc648f7794372c911913e0c90b41eb76e1a20
 
 SHELL ["powershell", "-Command", "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue';"]
 
