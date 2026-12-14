@@ -249,7 +249,7 @@ def test_parallel_sub_driver(objective, caplog) -> None:
         n_processes=2,
     )
     settings = create_settings(
-        [(StaticAdditivePenalty_Settings(coefficient=1.0), ("P",))],
+        strategy_settings=StaticAdditivePenalty_Settings(coefficient=1.0),
         max_iter=1,
         sub_algorithm_settings=sub_settings,
     )
@@ -340,7 +340,7 @@ def test_nan_at_the_starting_point() -> None:
     problem.objective = ArrayFunction(
         lambda x: x * float("nan"), name="f", jac=lambda x: array([[1.0]])
     )
-    result = PenaltyOptimizationForTest().execute(problem, settings=create_settings([]))
+    result = PenaltyOptimizationForTest().execute(problem, settings=create_settings(()))
     assert result.message.startswith("Found a NaN in the output data of the function f")
 
 
@@ -353,5 +353,5 @@ def test_stop_if_nan_false() -> None:
         jac=compute_objective_jacobian,
     )
     problem.stop_if_nan = False
-    result = PenaltyOptimizationForTest().execute(problem, settings=create_settings([]))
+    result = PenaltyOptimizationForTest().execute(problem, settings=create_settings(()))
     assert_allclose(result.x_opt, 1.0, atol=1e-6)

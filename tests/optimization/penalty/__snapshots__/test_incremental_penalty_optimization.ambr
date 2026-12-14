@@ -1,0 +1,4 @@
+# serializer version: 1
+# name: test_infinite_integer_bound
+  'SpaceIncrementalEncoding cannot encode an integer variable with an infinite bound, since its admissible values are the integers between its bounds: n.'
+# ---

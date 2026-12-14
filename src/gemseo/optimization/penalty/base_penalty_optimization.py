@@ -220,10 +220,13 @@ class BasePenaltyOptimization(BaseOptimizationLibrary[T]):
     A penalty $P_i$ is a non-negative function
     that the driver wants to be small at the solution,
     e.g. to drive relaxed integer variables to integer values.
-    The derived class creates the penalties and their strategies
-    in `_create_penalties()`,
-    so that the user declares no penalty,
-    may make the driver iterate on an encoded space
+    The derived class creates the penalties of the variables
+    in `_create_variable_penalties()`,
+    so that the user declares no penalty;
+    a single strategy, set by `strategy_settings`, handles them all,
+    except for the variables named in `variable_strategy_settings`,
+    each of which has its own strategy.
+    The derived class may also make the driver iterate on an encoded space
     in `_create_encoding()`,
     and may change the projection onto the domain the user declared
     in `_project_onto_declared_domain()`.
@@ -256,6 +259,7 @@ class BasePenaltyOptimization(BaseOptimizationLibrary[T]):
     The outer iterate is unchanged
     when each of its components changes within `xtol_abs` and `xtol_rel`,
     from the second sub-problem on,
+    which stops the run unless `xtol_abs` is `None`,
     and `max_time` is checked between two sub-problems
     and before the re-optimization of the real variables.
 
@@ -288,7 +292,8 @@ class BasePenaltyOptimization(BaseOptimizationLibrary[T]):
     a strategy without tolerance is not expected to converge.
     When the run stops because the outer iterate no longer changes,
     the warning suggests that the coefficients may be too small
-    or increase too slowly.
+    or increase too slowly,
+    and that `xtol_abs=None` disables this stop.
 
     A penalty may leave the real variables optimal
     for relaxed values of the other variables,
@@ -384,10 +389,10 @@ class BasePenaltyOptimization(BaseOptimizationLibrary[T]):
         self.__sub_algorithm_settings = None
 
     @abstractmethod
-    def _create_penalties(
+    def _create_variable_penalties(
         self, problem: OptimizationProblem
-    ) -> Sequence[tuple[BaseAdditivePenaltySettings, Sequence[ArrayFunction]]]:
-        """Create the penalties and the settings of their strategies.
+    ) -> Mapping[str, Sequence[ArrayFunction]]:
+        """Create the penalties of the variables.
 
         Args:
             problem: The problem the user built,
@@ -396,7 +401,10 @@ class BasePenaltyOptimization(BaseOptimizationLibrary[T]):
                 or in the encoded space with an encoding (see `_create_encoding()`).
 
         Returns:
-            The settings of each strategy with the penalties it handles.
+            The penalties bound to the names of the variables they penalize,
+            which `variable_strategy_settings` refers to,
+            empty when no variable is penalized;
+            the penalties of several variables may be bound to another name.
             A penalty must not be a function bound to the problem,
             e.g. got without `get_original=True`,
             whose hooks would count each evaluation of a sub-driver as an iteration,
@@ -404,12 +412,73 @@ class BasePenaltyOptimization(BaseOptimizationLibrary[T]):
             and of the functions of the problem.
         """
 
+    def __create_penalties(
+        self, problem: OptimizationProblem
+    ) -> list[tuple[BaseAdditivePenaltySettings, Sequence[ArrayFunction]]]:
+        """Create the penalties and the settings of their strategies.
+
+        The strategy set by `strategy_settings`, first,
+        handles the penalties of the variables
+        that `variable_strategy_settings` does not name,
+        and each variable it names has its own strategy, in the order of the names.
+
+        Args:
+            problem: The problem the user built.
+
+        Returns:
+            The settings of each strategy with the penalties it handles,
+            empty when no variable is penalized.
+
+        Raises:
+            ValueError: When `variable_strategy_settings` names a variable
+                that the driver does not penalize.
+        """
+        name_to_penalties = self._create_variable_penalties(problem)
+        settings = self._settings
+        variable_strategy_settings = settings.variable_strategy_settings
+        unknown_names = sorted(variable_strategy_settings.keys() - name_to_penalties)
+        if unknown_names:
+            expected = (
+                f"the variables it penalizes are {', '.join(sorted(name_to_penalties))}"
+                if name_to_penalties
+                else "it penalizes no variable"
+            )
+            msg = (
+                "The variable strategy settings name variables "
+                f"that {self._algo_name} does not penalize: "
+                f"{', '.join(unknown_names)}; {expected}."
+            )
+            raise ValueError(msg)
+
+        if not name_to_penalties:
+            logger.warning(
+                "The problem has no variable to penalize; "
+                "%s runs its sub-driver once, without penalty.",
+                self._algo_name,
+            )
+            return []
+
+        shared_penalties = [
+            penalty
+            for name, penalties in name_to_penalties.items()
+            if name not in variable_strategy_settings
+            for penalty in penalties
+        ]
+        strategies = [
+            (strategy_settings, name_to_penalties[name])
+            for name, strategy_settings in variable_strategy_settings.items()
+        ]
+        if shared_penalties:
+            strategies.insert(0, (settings.strategy_settings, shared_penalties))
+
+        return strategies
+
     def _create_encoding(
         self, problem: OptimizationProblem
     ) -> tuple[BaseSpaceEncoding, ArrayFunction] | None:
         """Create the encoding of the space the driver iterates on, if any.
 
-        It is called before `_create_penalties()`.
+        It is called before `_create_variable_penalties()`.
 
         Args:
             problem: The problem the user built,
@@ -481,7 +550,7 @@ class BasePenaltyOptimization(BaseOptimizationLibrary[T]):
 
         self.__check_sub_driver(problem)
         self.__strategies, self.__penalties = self.__create_strategies(
-            problem, self._create_penalties(problem)
+            problem, self.__create_penalties(problem)
         )
         if self.__encoding is not None:
             self.__check_penalties_of_encoded_space(problem)
@@ -870,8 +939,13 @@ class BasePenaltyOptimization(BaseOptimizationLibrary[T]):
             # starting from its solution would stop the run before any penalty.
             # The components are compared one by one,
             # so that a large one does not hide the changes of a small one.
-            if iteration > 1 and allclose(
-                x_new, x, rtol=settings.xtol_rel, atol=settings.xtol_abs
+            # Without `xtol_abs`,
+            # the run goes on when a sub-problem returns its starting point,
+            # since the next ones, with other coefficients, may move it.
+            if (
+                iteration > 1
+                and settings.xtol_abs is not None
+                and allclose(x_new, x, rtol=settings.xtol_rel, atol=settings.xtol_abs)
             ):
                 message = "The outer iterate no longer changes."
                 is_outer_iterate_unchanged = True
@@ -988,7 +1062,8 @@ class BasePenaltyOptimization(BaseOptimizationLibrary[T]):
                     "at the last outer iterate of the continuation, "
                     "which no longer changes; "
                     "the coefficients of the penalties may be too small "
-                    "or increase too slowly."
+                    "or increase too slowly; "
+                    "xtol_abs=None disables the stop on an unchanged outer iterate."
                 )
             else:
                 logger.warning(

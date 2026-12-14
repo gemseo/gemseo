@@ -17,7 +17,6 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from numpy import array
@@ -26,7 +25,6 @@ from numpy import pi
 from numpy import sin
 
 from gemseo.core.function.array_function import ArrayFunction
-from gemseo.optimization import JoinesHouckAdditivePenalty_Settings
 from gemseo.optimization import OptimizationProblem
 from gemseo.optimization import SLSQP_Settings
 from gemseo.optimization.core.base_optimization_library import (
@@ -38,14 +36,12 @@ from gemseo.optimization.penalty.base_penalty_optimization import (
 from gemseo.optimization.penalty.settings.base_penalty_optimization import (
     BasePenaltyOptimizationSettings,
 )
-from gemseo.optimization.penalty.strategy.settings.base_additive import (
-    BaseAdditivePenaltySettings,
-)
 from gemseo.space import DesignSpace
 from gemseo.util.testing.helper import assert_exception
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from collections.abc import Sequence
     from typing import ClassVar
     from typing import Final
 
@@ -69,7 +65,8 @@ not_converged_unchanged_message: Final[str] = (
     "at the last outer iterate of the continuation, "
     "which no longer changes; "
     "the coefficients of the penalties may be too small "
-    "or increase too slowly."
+    "or increase too slowly; "
+    "xtol_abs=None disables the stop on an unchanged outer iterate."
 )
 """The warning when a penalty misses its tolerance at an unchanged outer iterate."""
 
@@ -77,10 +74,11 @@ not_converged_unchanged_message: Final[str] = (
 class PenaltyOptimizationForTest_Settings(BasePenaltyOptimizationSettings):  # noqa: N801
     """The settings of the penalty driver of the tests."""
 
-    penalties: Sequence[tuple[BaseAdditivePenaltySettings, tuple[str, ...]]] = ()
-    """The settings of each strategy with the names of its penalties.
+    penalties: tuple[str, ...] = ()
+    """The names of the penalties, which are observables of the problem.
 
-    The penalties are observables of the problem.
+    Each penalty is bound to its own name,
+    which `variable_strategy_settings` refers to.
     """
 
 
@@ -102,17 +100,11 @@ class PenaltyOptimizationForTest(
     def __init__(self, algo_name: str = "PenaltyOptimizationForTest") -> None:  # noqa: D107
         super().__init__(algo_name)
 
-    def _create_penalties(self, problem):
-        return [
-            (
-                settings,
-                [
-                    problem.observables.get_from_name(name, get_original=True)
-                    for name in names
-                ],
-            )
-            for settings, names in self._settings.penalties
-        ]
+    def _create_variable_penalties(self, problem):
+        return {
+            name: [problem.observables.get_from_name(name, get_original=True)]
+            for name in self._settings.penalties
+        }
 
 
 class Recorder:
@@ -263,24 +255,15 @@ def create_problem(
     return problem
 
 
-default_penalties: Final[
-    tuple[tuple[BaseAdditivePenaltySettings, tuple[str, ...]], ...]
-] = ((JoinesHouckAdditivePenalty_Settings(), ("P",)),)
-"""The settings of the dynamic strategy penalizing P."""
-
-
 def create_settings(
-    penalties: Sequence[
-        tuple[BaseAdditivePenaltySettings, tuple[str, ...]]
-    ] = default_penalties,
+    penalties: Sequence[str] = ("P",),
     sub_settings: Mapping[str, float] | None = None,
     **settings,
 ) -> PenaltyOptimizationForTest_Settings:
     """Create the settings of the driver.
 
     Args:
-        penalties: The settings of the penalty strategies
-            with the names of their penalties.
+        penalties: The names of the penalties, which are observables of the problem.
         sub_settings: The settings of the SLSQP sub-driver,
             besides its maximum number of iterations, 50.
         **settings: The other settings of the driver.

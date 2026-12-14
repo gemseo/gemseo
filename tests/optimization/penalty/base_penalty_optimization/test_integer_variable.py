@@ -95,7 +95,7 @@ def test_no_relaxed_variable_in_the_database(
     result = driver_class().execute(
         problem,
         settings=create_settings(
-            [(JoinesHouckAdditivePenalty_Settings(tolerance=1e-6), ("P",))],
+            strategy_settings=JoinesHouckAdditivePenalty_Settings(tolerance=1e-6),
             relax_integer_variables=relax_integer_variables,
         ),
     )
@@ -146,13 +146,13 @@ def test_create_penalties_from_the_problem_of_the_user() -> None:
     problem = create_integer_problem()
     problems = []
     driver = PenaltyOptimizationForTest()
-    create_penalties = driver._create_penalties
+    create_penalties = driver._create_variable_penalties
 
     def spy_create_penalties(problem):
         problems.append(problem)
         return create_penalties(problem)
 
-    driver._create_penalties = spy_create_penalties
+    driver._create_variable_penalties = spy_create_penalties
     driver.execute(problem, settings=create_settings(relax_integer_variables=True))
     assert problems == [problem]
     assert problems[0].design_space.variables["x"].type == "integer"
@@ -200,7 +200,7 @@ def test_relaxed_integer_variable_with_approximated_jacobian(
     result = PenaltyOptimizationForTest().execute(
         problem,
         settings=create_settings(
-            [(JoinesHouckAdditivePenalty_Settings(tolerance=1e-6), ("P",))],
+            strategy_settings=JoinesHouckAdditivePenalty_Settings(tolerance=1e-6),
             sub_algorithm_settings=SLSQP_Settings(max_iter=100),
             max_iter=10,
             relax_integer_variables=True,
@@ -241,7 +241,8 @@ def test_power2_without_equality(caplog) -> None:
     result = PenaltyOptimizationForTest().execute(
         problem,
         settings=create_settings(
-            [(JoinesHouckAdditivePenalty_Settings(tolerance=1e-3), ("integrality",))],
+            ("integrality",),
+            strategy_settings=JoinesHouckAdditivePenalty_Settings(tolerance=1e-3),
             sub_algorithm_settings=SLSQP_Settings(max_iter=100),
             max_iter=20,
         ),
@@ -274,9 +275,9 @@ def test_missing_starting_value() -> None:
     )
     result = IntegerPenaltyOptimizationForTest().execute(
         problem,
-        settings=create_settings([
-            (JoinesHouckAdditivePenalty_Settings(tolerance=1e-6), ("P",))
-        ]),
+        settings=create_settings(
+            strategy_settings=JoinesHouckAdditivePenalty_Settings(tolerance=1e-6)
+        ),
     )
     assert result.x_opt[0] in (1.0, 2.0)
     for x in problem.database.get_x_vect_history():

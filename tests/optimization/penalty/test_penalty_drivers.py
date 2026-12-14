@@ -37,6 +37,7 @@ from gemseo.space import DesignSpace
 from gemseo.util.testing.helper import assert_exception
 
 from .helper import choices
+from .helper import encoded_value
 
 if TYPE_CHECKING:
     from gemseo.util.typing import RealArray
@@ -89,13 +90,15 @@ def test_execute(penalty_driver, mixed_problem, settings) -> None:
 
 outer_iterations_with_a_large_tolerance: Final[dict[str, int]] = {
     "sine": 2,
+    "incremental": 1,
 }
 """The numbers of outer iterations with a tolerance of 0.9, bound to the drivers.
 
 The first sub-problem of the sine driver is unpenalized
 and the penalties of its solution $(3.4, 1.4, 6.7, 3.6)$
 are not all lower than 0.9,
-unlike those of the second one.
+unlike those of the second one,
+while those of the first solution of the incremental driver are already lower.
 """
 
 
@@ -119,6 +122,7 @@ def test_strategy_settings(penalty_driver, mixed_problem) -> None:
 
 x_without_reoptimization: Final[dict[str, float]] = {
     "sine": 0.42913001,
+    "incremental": 0.37586543,
 }
 """The values of the float variable without re-optimization, bound to the drivers."""
 
@@ -147,16 +151,6 @@ def test_reoptimize_continuous_variables(
     assert result.is_feasible is reoptimize
 
 
-no_penalty_messages: Final[dict[str, str]] = {
-    "sine": (
-        "The problem has no integer variable "
-        "and no discrete variable with several choices; "
-        "SinePenaltyOptimization runs its sub-driver once, without penalty."
-    ),
-}
-"""The messages logged without variable to penalize, bound to the drivers."""
-
-
 @pytest.mark.parametrize(
     "with_single_choice", [False, True], ids=["float_only", "single_choice_discrete"]
 )
@@ -177,7 +171,11 @@ def test_no_variable_to_penalize(penalty_driver, with_single_choice, caplog) -> 
         jac=lambda x: array([[2 * (x[0] - 0.3)] + [0.0] * (x.size - 1)]),
     )
     result = penalty_driver.execute(problem)
-    assert no_penalty_messages[penalty_driver.name] in caplog.messages
+    assert (
+        "The problem has no variable to penalize; "
+        f"{penalty_driver.driver_class.__name__} runs its sub-driver once, "
+        "without penalty."
+    ) in caplog.messages
     assert result.message == "Every penalty strategy has converged."
     assert result.x_opt[0] == pytest.approx(0.3, abs=1e-6)
 
@@ -229,6 +227,7 @@ def test_variable_strategy_settings(
 
 penalty_evaluation_points: Final[dict[str, RealArray]] = {
     "sine": array([2.3, 1.2, 6.6, 3.3, 0.0]),
+    "incremental": encoded_value,
 }
 """The points at which the penalties are evaluated, bound to the drivers.
 

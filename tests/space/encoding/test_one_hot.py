@@ -121,9 +121,9 @@ def test_encoded_space_leaves_the_original_space_untouched(space, encoding) -> N
 @pytest.mark.parametrize(
     ("encode_discrete", "encode_catalog", "encoded_names", "dimension"),
     [
-        pytest.param(True, True, {"d", "c", "u"}, 11, id="both"),
-        pytest.param(False, True, {"c", "u"}, 9, id="catalog only"),
-        pytest.param(True, False, {"d"}, 8, id="discrete only"),
+        pytest.param(True, True, ("d", "c", "u"), 11, id="both"),
+        pytest.param(False, True, ("c", "u"), 9, id="catalog only"),
+        pytest.param(True, False, ("d",), 8, id="discrete only"),
     ],
 )
 def test_encoded_kinds(
@@ -188,7 +188,7 @@ def test_nothing_encoded(space, options) -> None:
     """Check that the encoded space is the original one when nothing is encoded."""
     encoding = SpaceOneHotEncoding(space, **options)
 
-    assert encoding.encoded_names == frozenset()
+    assert encoding.encoded_names == ()
     assert encoding.encoded_space is space
 
 

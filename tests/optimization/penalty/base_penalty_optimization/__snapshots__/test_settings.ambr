@@ -2,3 +2,6 @@
 # name: test_scaling_threshold
   'PenaltyOptimizationForTest does not support scaling_threshold, since its sub-problems are built on the original functions.'
 # ---
+# name: test_variable_strategy_settings_unknown_names
+  'The variable strategy settings name variables that PenaltyOptimizationForTest does not penalize: x, z; the variables it penalizes are P.'
+# ---

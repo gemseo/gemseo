@@ -16,7 +16,6 @@
 
 from __future__ import annotations
 
-import logging
 from typing import TYPE_CHECKING
 from typing import ClassVar
 
@@ -46,16 +45,9 @@ from gemseo.optimization.penalty.settings.sine_penalty_optimization import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
-    from gemseo.optimization.penalty.strategy.settings.base_additive import (
-        BaseAdditivePenaltySettings,
-    )
     from gemseo.optimization.problem import OptimizationProblem
     from gemseo.util.typing import NumberArray
     from gemseo.util.typing import RealArray
-
-logger = logging.getLogger(__name__)
 
 
 class _ContinuousIndex:
@@ -296,9 +288,9 @@ class SinePenaltyOptimization(
         super()._reset()
         self.__discrete_components = {}
 
-    def _create_penalties(
+    def _create_variable_penalties(
         self, problem: OptimizationProblem
-    ) -> Sequence[tuple[BaseAdditivePenaltySettings, Sequence[ArrayFunction]]]:
+    ) -> dict[str, list[ArrayFunction]]:
         design_space = problem.design_space
         dimension = design_space.dimension
         name_to_penalties: dict[str, list[ArrayFunction]] = {}
@@ -335,41 +327,7 @@ class SinePenaltyOptimization(
                     )
                 )
 
-        settings = self._settings
-        variable_strategy_settings = settings.variable_strategy_settings
-        unknown_names = sorted(variable_strategy_settings.keys() - name_to_penalties)
-        if unknown_names:
-            msg = (
-                "The variable strategy settings name variables "
-                "that are neither integer variables "
-                "nor discrete variables with several choices: "
-                f"{', '.join(unknown_names)}."
-            )
-            raise ValueError(msg)
-
-        if not name_to_penalties:
-            logger.warning(
-                "The problem has no integer variable "
-                "and no discrete variable with several choices; "
-                "%s runs its sub-driver once, without penalty.",
-                self._algo_name,
-            )
-            return []
-
-        shared_penalties = [
-            penalty
-            for name, penalties in name_to_penalties.items()
-            if name not in variable_strategy_settings
-            for penalty in penalties
-        ]
-        strategies = [
-            (strategy_settings, name_to_penalties[name])
-            for name, strategy_settings in variable_strategy_settings.items()
-        ]
-        if shared_penalties:
-            strategies.insert(0, (settings.strategy_settings, shared_penalties))
-
-        return strategies
+        return name_to_penalties
 
     def _project_onto_declared_domain(self, x: NumberArray) -> NumberArray:
         # The sine penalty of a component of a discrete variable

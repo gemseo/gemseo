@@ -29,16 +29,8 @@ from gemseo.optimization.penalty.base_penalty_optimization import (
 from gemseo.optimization.penalty.settings.base_penalty_optimization import (
     BasePenaltyOptimizationSettings,
 )
-from gemseo.optimization.penalty.strategy.settings.joines_houck_additive import (
-    JoinesHouckAdditivePenalty_Settings,
-)
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
-    from gemseo.optimization.penalty.strategy.settings.base_additive import (
-        BaseAdditivePenaltySettings,
-    )
     from gemseo.optimization.problem import OptimizationProblem
 
 
@@ -64,12 +56,13 @@ class SquarePenaltyOptimization(
     def __init__(self, algo_name: str = "SquarePenaltyOptimization") -> None:  # noqa: D107
         super().__init__(algo_name)
 
-    def _create_penalties(
+    def _create_variable_penalties(
         self, problem: OptimizationProblem
-    ) -> Sequence[tuple[BaseAdditivePenaltySettings, Sequence[ArrayFunction]]]:
+    ) -> dict[str, list[ArrayFunction]]:
+        # The penalty of the whole design vector is bound to a name of its own.
         penalty = ArrayFunction(
             lambda x: (x**2).sum(keepdims=True),
             name="P",
             jac=lambda x: 2 * x[None, :],
         )
-        return [(JoinesHouckAdditivePenalty_Settings(), [penalty])]
+        return {"design_vector": [penalty]}

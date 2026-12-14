@@ -117,7 +117,7 @@ def create_mixed_settings(**settings):
         The settings of the driver.
     """
     return create_settings(
-        [(JoinesHouckAdditivePenalty_Settings(tolerance=1e-4), ("P",))],
+        strategy_settings=JoinesHouckAdditivePenalty_Settings(tolerance=1e-4),
         relax_integer_variables=True,
         **settings,
     )
@@ -172,7 +172,7 @@ def test_reoptimization_skipped(create, settings, recorder):
     PenaltyOptimizationForTest().execute(
         problem,
         settings=create_settings(
-            [(JoinesHouckAdditivePenalty_Settings(tolerance=1e-4), ("P",))],
+            strategy_settings=JoinesHouckAdditivePenalty_Settings(tolerance=1e-4),
             reoptimize_continuous_variables=True,
             **settings,
         ),

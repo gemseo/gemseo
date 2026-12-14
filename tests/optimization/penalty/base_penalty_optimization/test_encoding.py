@@ -29,6 +29,7 @@ from numpy import asarray
 from numpy import nan
 from numpy.testing import assert_allclose
 from numpy.testing import assert_array_equal
+from pydantic import Field
 from scipy.sparse import csr_array
 
 from gemseo.core.function.array_function import ArrayFunction
@@ -48,6 +49,9 @@ from gemseo.optimization.penalty.base_penalty_optimization import (
 from gemseo.optimization.penalty.base_penalty_optimization import _DecodedFunction
 from gemseo.optimization.penalty.settings.base_penalty_optimization import (
     BasePenaltyOptimizationSettings,
+)
+from gemseo.optimization.penalty.strategy.settings.base_additive import (
+    BaseAdditivePenaltySettings,
 )
 from gemseo.optimization.scipy_local.scipy_local import ScipyOpt
 from gemseo.space import DesignSpace
@@ -150,6 +154,11 @@ def compute_increment_penalty_jacobian(value: NumberArray) -> NumberArray:
 class EncodedPenaltyOptimizationForTest_Settings(BasePenaltyOptimizationSettings):  # noqa: N801
     """The settings of the penalty driver of the tests iterating on an encoding."""
 
+    strategy_settings: BaseAdditivePenaltySettings = Field(
+        default_factory=lambda: JoinesHouckAdditivePenalty_Settings(tolerance=1e-6),
+        description="The settings of the penalty strategy of the increments.",
+    )
+
 
 class EncodedPenaltyOptimizationForTest(
     BasePenaltyOptimization[EncodedPenaltyOptimizationForTest_Settings]
@@ -176,19 +185,16 @@ class EncodedPenaltyOptimizationForTest(
             decoding_matrix, "decoding", value_at_zero=decoding_offset
         )
 
-    def _create_penalties(self, problem):
-        return [
-            (
-                JoinesHouckAdditivePenalty_Settings(tolerance=1e-6),
-                [
-                    ArrayFunction(
-                        compute_increment_penalty,
-                        "increment_penalty",
-                        jac=compute_increment_penalty_jacobian,
-                    )
-                ],
-            )
-        ]
+    def _create_variable_penalties(self, problem):
+        return {
+            "d": [
+                ArrayFunction(
+                    compute_increment_penalty,
+                    "increment_penalty",
+                    jac=compute_increment_penalty_jacobian,
+                )
+            ]
+        }
 
 
 def compute_encoded_objective(x: NumberArray) -> NumberArray:
@@ -420,23 +426,20 @@ class SquaredPenaltyOptimizationForTest(EncodedPenaltyOptimizationForTest):
     so that the increments of the outer iterates are not binary.
     """
 
-    def _create_penalties(self, problem):
-        return [
-            (
-                JoinesHouckAdditivePenalty_Settings(tolerance=1e-6),
-                [
-                    ArrayFunction(
-                        lambda value: compute_increment_penalty(value) ** 2,
-                        "increment_penalty",
-                        jac=lambda value: (
-                            2
-                            * compute_increment_penalty(value)
-                            * compute_increment_penalty_jacobian(value)
-                        ),
-                    )
-                ],
-            )
-        ]
+    def _create_variable_penalties(self, problem):
+        return {
+            "d": [
+                ArrayFunction(
+                    lambda value: compute_increment_penalty(value) ** 2,
+                    "increment_penalty",
+                    jac=lambda value: (
+                        2
+                        * compute_increment_penalty(value)
+                        * compute_increment_penalty_jacobian(value)
+                    ),
+                )
+            ]
+        }
 
 
 def test_encoding_and_nan_in_reoptimization(monkeypatch) -> None:
@@ -623,13 +626,8 @@ def test_encoding_and_decoding_without_jacobian(snapshot) -> None:
 class ProblemPenaltyOptimizationForTest(EncodedPenaltyOptimizationForTest):
     """A penalty driver iterating on an encoding with a penalty of the problem."""
 
-    def _create_penalties(self, problem):
-        return [
-            (
-                JoinesHouckAdditivePenalty_Settings(),
-                [problem.observables.get_from_name("g", get_original=True)],
-            )
-        ]
+    def _create_variable_penalties(self, problem):
+        return {"d": [problem.observables.get_from_name("g", get_original=True)]}
 
 
 def test_encoding_and_penalty_of_the_problem(snapshot) -> None:
