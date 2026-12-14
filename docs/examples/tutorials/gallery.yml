@@ -1,0 +1,30 @@
+# Copyright 2021 IRT Saint Exupéry, https://www.irt-saintexupery.com
+#
+# This work is licensed under the Creative Commons Attribution-ShareAlike 4.0
+# International License. To view a copy of this license, visit
+# http://creativecommons.org/licenses/by-sa/4.0/ or send a letter to Creative
+# Commons, PO Box 1866, Mountain View, CA 94042, USA.
+
+# The settings of the gallery of the tutorials, read by the docs-tools prebuild.
+# The tutorials, from the most basic to the most advanced.
+reading_order:
+  - plot_gemseo_in_10_minutes.py
+  - plot_tutorial_first_discipline.py
+  - plot_tutorial_discipline_executable.py
+  - plot_tutorial_design_space.py
+  - plot_tutorial_create_mda.py
+  - plot_tutorial_study_analysis.py
+  - plot_tutorial_evaluations.py
+  - plot_tutorial_mdo.py
+  - plot_tutorial_dataset.py
+  - plot_tutorial_mixed_optimization.py
+  - plot_tutorial_catalog_variables.py
+  - plot_tutorial_namespace.py
+  - plot_tutorial_mdo_advanced.py
+  - plot_tutorial_bilevel_multi_objective.py
+  - plot_tutorial_make_monodisciplinary_optimization_problem_multidisciplinary.py
+  - plot_tutorial_quality.py
+  - plot_tutorial_topology_optimization_L_shape.py
+  - plot_tutorial_harmonic_oscillator.py
+  - plot_tutorial_springs_discipline.py
+  - plot_tutorial_van_der_pol.py

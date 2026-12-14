@@ -107,7 +107,7 @@ The algorithm also declares the types of [variables][concept-variable-types] it 
     - [How to aggregate constraints][]
 
 !!! tutorial
-    - [Tutorial - Solve a mixed optimization problem][]
+    - [Solve a mixed optimization problem][]
 
 ## Multiple objectives { #concept-optimizer-multiple-objectives }
 

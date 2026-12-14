@@ -68,4 +68,4 @@ as a linear operator.
     `LGMRES` by default.
 
 !!! tutorial
-    - [Tutorial - Execute your first Multi-Disciplinary Optimization][]
+    - [Execute your first multidisciplinary optimization][]

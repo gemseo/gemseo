@@ -19,7 +19,7 @@ example introductions, thumbnails) and adds its style resetter
 before loading this file, so this file only holds what is specific to GEMSEO.
 
 All the directories that must be run are gathered into 2 categories:
-*tutorials* and *how-tos*.
+*tutorials*, a single gallery, and *how-tos*, a gallery per subdirectory.
 
 A third category has been added (*bulk*) to gather all the examples that have not been modified yet.
 """
@@ -46,13 +46,16 @@ def _has_leaky_example(subdir: Path) -> bool:
 
 
 examples_subdirs = []
-for category_name in ["bulk", "howtos", "tutorials"]:
+for category_name in ["bulk", "howtos"]:
     directory_path = examples_dir / category_name
     examples_subdirs += [
         subdir
         for subdir in directory_path.iterdir()
         if subdir.is_dir() and (subdir / "README.md").is_file()
     ]
+
+# The tutorials form a single gallery.
+examples_subdirs.append(examples_dir / "tutorials")
 
 # Push subsections containing leaky examples to the end so they do not pollute
 # later subsections via global state.

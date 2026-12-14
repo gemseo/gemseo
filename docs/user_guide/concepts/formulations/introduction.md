@@ -25,8 +25,8 @@ Contributors:
 # MDO formulations { #concept-mdo-formulations }
 
 !!! tutorial
-    - [Execute your first Multi-Disciplinary Optimization][tutorial-execute-your-first-multi-disciplinary-optimization]
-    - [Solve a bi-level MDO problem][tutorial-solve-a-bi-level-mdo-problem]
+    - [Execute your first multidisciplinary optimization][execute-your-first-multidisciplinary-optimization]
+    - [Solve a bi-level MDO problem][solve-a-bi-level-mdo-problem]
 
 !!! how-to
     - [Generate an XDSM chart][generate-an-xdsm-chart]

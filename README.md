@@ -79,7 +79,7 @@ python -c "import gemseo"
 ## Quickstart
 
 See the "GEMSEO in 10 minutes" tutorial in the
-[documentation](https://gemseo.gitlab.io/dev/gemseo/develop/generated/examples/tutorials/basic/plot_gemseo_in_10_minutes/) for a step-by-step example.
+[documentation](https://gemseo.gitlab.io/dev/gemseo/develop/generated/examples/tutorials/plot_gemseo_in_10_minutes/) for a step-by-step example.
 
 ## Documentation and examples
 

@@ -56,7 +56,7 @@ from gemseo.discipline import ODEDiscipline
 # You reuse the harmonic oscillator RHS from the ODE tutorial.
 #
 # !!! tutorial
-#     - [tutorial - Solving an ODE with GEMSEO][tutorial-solving-an-ode-with-gemseo]
+#     - [Solve an ODE with an ODEDiscipline][solve-an-ode-with-an-odediscipline]
 _time = array([0.0])
 initial_position = array([1.5])
 initial_velocity = array([0.0])
