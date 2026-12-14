@@ -21,12 +21,15 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from typing import TYPE_CHECKING
 from typing import ClassVar
 
 from gemseo.core.function.discipline_adapter import DisciplineAdapter
 from gemseo.space._catalog_input import get_fed_input_names
+from gemseo.space.catalog._input import raise_errors
 from gemseo.util.constant import read_only_empty_dict
+from gemseo.util.string import pretty_str
 
 if TYPE_CHECKING:
     from collections.abc import Collection
@@ -38,6 +41,7 @@ if TYPE_CHECKING:
 
     from gemseo.core.discipline import Discipline
     from gemseo.core.grammar.base import BaseGrammar
+    from gemseo.space.catalog.catalog import Catalog
     from gemseo.space.variable.base_categorical import BaseCategoricalVariable
 
 
@@ -62,6 +66,9 @@ class DisciplineAdapterGenerator:
     __name_to_categorical_variable: Mapping[str, BaseCategoricalVariable]
     """The map from the name of a categorical input to its variable."""
 
+    __name_to_weighted_catalog: Mapping[str, Catalog]
+    """The map from the name of a weights input to its catalog."""
+
     def __init__(
         self,
         discipline: Discipline,
@@ -69,6 +76,7 @@ class DisciplineAdapterGenerator:
         name_to_categorical_variable: Mapping[
             str, BaseCategoricalVariable
         ] = read_only_empty_dict,
+        name_to_weighted_catalog: Mapping[str, Catalog] = read_only_empty_dict,
     ) -> None:
         """
         Args:
@@ -81,12 +89,25 @@ class DisciplineAdapterGenerator:
                 the discipline receives its label
                 instead of its position in the input vector.
                 If empty, no input is categorical.
+                A name cannot be both in this map and in `name_to_weighted_catalog`.
                 A catalog input that is not a discipline input is accepted
                 when the numerical properties of its catalog feed the discipline.
+            name_to_weighted_catalog: The map
+                from the name of a weights input, which is not a discipline input,
+                to a catalog;
+                such an input has one component per alternative of the catalog,
+                its weight,
+                and feeds the discipline
+                with the numerical properties of the catalog that are discipline inputs,
+                combined from these weights.
+                A name cannot be both in this map
+                and in `name_to_categorical_variable`.
+                If empty, no input is a weights input.
         """  # noqa: D205, D212, D415
         self.discipline = discipline
         self.__name_to_size = name_to_size or {}
         self.__name_to_categorical_variable = dict(name_to_categorical_variable)
+        self.__name_to_weighted_catalog = dict(name_to_weighted_catalog)
 
     def get_function(
         self,
@@ -121,9 +142,13 @@ class DisciplineAdapterGenerator:
 
         Raises:
             ValueError: When either
-                an input name is neither a discipline input name
+                an input name is neither a discipline input name,
                 nor the name of a catalog variable feeding the discipline,
-                a differentiated input name is not a discipline input name
+                nor the name of a weights input,
+                a weights input cannot feed the discipline,
+                a weights input is also a categorical input,
+                a differentiated input name is neither a discipline input name
+                nor the name of a weights input
                 or an output name is not a discipline output name.
         """
         input_grammar = self.discipline.io.input_grammar
@@ -131,11 +156,17 @@ class DisciplineAdapterGenerator:
             "inputs",
             input_names,
             input_grammar,
-            accepted_names=tuple(
-                name
-                for name, variable in self.__name_to_categorical_variable.items()
-                if get_fed_input_names(name, variable, input_grammar)
+            accepted_names=(
+                *(
+                    name
+                    for name, variable in self.__name_to_categorical_variable.items()
+                    if get_fed_input_names(name, variable, input_grammar)
+                ),
+                *self.__name_to_weighted_catalog,
             ),
+        )
+        name_to_weighted_property_names = self.__get_weighted_property_names(
+            input_names
         )
         output_names = self.__get_names(
             "outputs",
@@ -147,6 +178,7 @@ class DisciplineAdapterGenerator:
                 "inputs",
                 differentiated_input_names_substitute,
                 input_grammar,
+                accepted_names=tuple(name_to_weighted_property_names),
             )
         else:
             # A categorical input is not differentiable,
@@ -161,10 +193,15 @@ class DisciplineAdapterGenerator:
         if is_differentiable:
             # An empty list would mean all the inputs: when all of them are
             # categorical, no input is differentiated.
-            if differentiated_input_names_substitute:
-                self.discipline.add_differentiated_inputs(
-                    differentiated_input_names_substitute
-                )
+            # The discipline is differentiated with respect to the properties
+            # combined from the weights, not the weights.
+            differentiated_input_names = [
+                property_name
+                for name in differentiated_input_names_substitute
+                for property_name in name_to_weighted_property_names.get(name, (name,))
+            ]
+            if differentiated_input_names:
+                self.discipline.add_differentiated_inputs(differentiated_input_names)
 
             self.discipline.add_differentiated_outputs(output_names)
 
@@ -176,7 +213,115 @@ class DisciplineAdapterGenerator:
             self.__name_to_size,
             differentiated_input_names_substitute=differentiated_input_names_substitute,
             name_to_categorical_variable=self.__name_to_categorical_variable,
+            name_to_weighted_catalog=self.__name_to_weighted_catalog,
         )
+
+    def __get_weighted_property_names(
+        self, input_names: Sequence[str]
+    ) -> dict[str, tuple[str, ...]]:
+        """Return the names of the properties fed by the weights inputs.
+
+        Args:
+            input_names: The names of the inputs of the function.
+
+        Returns:
+            The names of the numerical properties of the catalog
+            that are discipline inputs,
+            for each weights input of the function.
+
+        Raises:
+            ValueError: When a weights input is a discipline input,
+                or a categorical input,
+                or feeds no discipline input,
+                or feeds a discipline input that is not continuous
+                or that another input of the function feeds.
+        """
+        input_grammar = self.discipline.io.input_grammar
+        name_to_property_names = {
+            name: tuple(
+                property_name
+                for property_name in catalog.numerical_property_names
+                if property_name in input_grammar
+            )
+            for name, catalog in self.__name_to_weighted_catalog.items()
+            if name in input_names
+        }
+        if not name_to_property_names:
+            return name_to_property_names
+
+        # The inputs of the function feeding each discipline input.
+        input_name_to_feeders = defaultdict(list)
+        for name in input_names:
+            if name in name_to_property_names:
+                feeder = f"the weights input {name}"
+                fed_input_names = name_to_property_names[name]
+            elif name in self.__name_to_categorical_variable:
+                feeder = f"the categorical input {name}"
+                fed_input_names = get_fed_input_names(
+                    name, self.__name_to_categorical_variable[name], input_grammar
+                )
+            else:
+                feeder = f"the input {name}"
+                fed_input_names = (name,)
+
+            for fed_input_name in fed_input_names:
+                input_name_to_feeders[fed_input_name].append(feeder)
+
+        is_continuous = input_grammar.data_converter.is_continuous
+        discipline_name = self.discipline.name
+        error_messages = []
+        for name, property_names in name_to_property_names.items():
+            if name in input_grammar:
+                error_messages.append(
+                    f"The weights input {name} must not be an input "
+                    f"of the discipline {discipline_name}."
+                )
+
+            if name in self.__name_to_categorical_variable:
+                error_messages.append(
+                    f"The weights input {name} must not also be a categorical input."
+                )
+
+            if not property_names:
+                error_messages.append(
+                    f"The catalog of the weights input {name} "
+                    "must have at least one numerical property "
+                    f"among the inputs of the discipline {discipline_name}."
+                )
+
+            if names := [name_ for name_ in property_names if not is_continuous(name_)]:
+                error_messages.append(
+                    f"The catalog of the weights input {name} feeds inputs "
+                    f"of the discipline {discipline_name} that are not continuous: "
+                    f"{pretty_str(names, sort=False)}; "
+                    "a weights input can feed only continuous inputs."
+                )
+
+            feeder = f"the weights input {name}"
+            property_name_to_other_feeders = {
+                property_name: [
+                    feeder_
+                    for feeder_ in input_name_to_feeders[property_name]
+                    if feeder_ != feeder
+                ]
+                for property_name in property_names
+            }
+            error_messages.extend(
+                f"The property {property_name} "
+                f"of the catalog of the weights input {name} "
+                f"is also fed by {pretty_str(other_feeders, sort=False)}; "
+                "a property can be fed by only one input."
+                for property_name, other_feeders in (
+                    property_name_to_other_feeders.items()
+                )
+                if other_feeders
+            )
+
+        raise_errors(
+            f"The weights inputs cannot feed the discipline {discipline_name}:",
+            error_messages,
+        )
+        return name_to_property_names
 
     def __get_names(
         self,

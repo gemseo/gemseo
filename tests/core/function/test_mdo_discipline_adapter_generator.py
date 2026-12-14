@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from typing import Final
 
 import numpy as np
 import pytest
@@ -30,6 +31,7 @@ from numpy.testing import assert_equal
 from gemseo.core.function.discipline_adapter_generator import DisciplineAdapterGenerator
 from gemseo.core.function.function_from_discipline import FunctionFromDiscipline
 from gemseo.discipline.analytic import AnalyticDiscipline
+from gemseo.discipline.auto_py import AutoPyDiscipline
 from gemseo.formulation.disciplinary_opt import DisciplinaryOpt
 from gemseo.optimization.problem import OptimizationProblem
 from gemseo.problem.mdo.sobieski.discipline import SobieskiMission
@@ -199,3 +201,121 @@ def test_get_function_of_wrong_catalog_input(
     generator = _create_catalog_generator(property_name)
     with assert_exception(ValueError, snapshot):
         generator.get_function([input_name, "x"], ["y"])
+
+
+_young_modulus_catalog: Final[Catalog] = Catalog(
+    properties={"young_modulus": [200.0, 70.0]}
+)
+"""A catalog feeding the disciplines."""
+
+
+@pytest.mark.parametrize(
+    ("input_names", "differentiated_input_names", "expected", "expected_discipline"),
+    [
+        pytest.param(
+            ["material_weights", "x"],
+            (),
+            ["material_weights", "x"],
+            ["x", "young_modulus"],
+            id="default",
+        ),
+        pytest.param(
+            ["material_weights", "x"],
+            ["material_weights"],
+            ["material_weights"],
+            ["young_modulus"],
+            id="weights",
+        ),
+        pytest.param(["x"], (), ["x"], ["x"], id="no-weights-input"),
+    ],
+)
+def test_get_function_of_weights_input(
+    input_names, differentiated_input_names, expected, expected_discipline
+) -> None:
+    """Check that the discipline is differentiated with respect to the properties."""
+    generator = DisciplineAdapterGenerator(
+        AnalyticDiscipline({"y": "young_modulus*x"}),
+        name_to_weighted_catalog={"material_weights": _young_modulus_catalog},
+    )
+    function = generator.get_function(
+        input_names,
+        ["y"],
+        differentiated_input_names_substitute=differentiated_input_names,
+    )
+    assert function.differentiated_input_names_substitute == expected
+    assert sorted(generator.discipline._differentiated_input_names) == (
+        expected_discipline
+    )
+
+
+def _compute_y(young_modulus: float = 200.0, x: float = 1.0, n: int = 1) -> float:
+    """Compute an output from a continuous property and a discrete one.
+
+    Args:
+        young_modulus: The continuous property.
+        x: The design variable.
+        n: The discrete property.
+
+    Returns:
+        The output.
+    """
+    y = young_modulus * x * n
+    return y  # noqa: RET504
+
+
+@pytest.mark.parametrize(
+    ("input_names", "name_to_weighted_catalog", "name_to_categorical_variable"),
+    [
+        pytest.param(["x"], {"x": _young_modulus_catalog}, {}, id="discipline-input"),
+        pytest.param(
+            ["material_weights"],
+            {"material_weights": Catalog(properties={"density": [7.8, 2.7]})},
+            {},
+            id="feeding-nothing",
+        ),
+        pytest.param(
+            ["material_weights"],
+            {"material_weights": Catalog(properties={"n": [1, 2]})},
+            {},
+            id="not-continuous",
+        ),
+        pytest.param(
+            ["material_weights", "young_modulus"],
+            {"material_weights": _young_modulus_catalog},
+            {},
+            id="fed-by-input",
+        ),
+        pytest.param(
+            ["material_weights", "material"],
+            {"material_weights": _young_modulus_catalog},
+            {"material": CatalogVariable(catalog=_young_modulus_catalog)},
+            id="fed-by-position",
+        ),
+        pytest.param(
+            ["material_weights", "other_weights"],
+            {
+                "material_weights": _young_modulus_catalog,
+                "other_weights": _young_modulus_catalog,
+            },
+            {},
+            id="fed-by-weights",
+        ),
+        pytest.param(
+            ["material_weights"],
+            {"material_weights": _young_modulus_catalog},
+            {"material_weights": CatalogVariable(catalog=_young_modulus_catalog)},
+            id="also-categorical",
+        ),
+    ],
+)
+def test_get_function_of_wrong_weights_input(
+    input_names, name_to_weighted_catalog, name_to_categorical_variable, snapshot
+) -> None:
+    """Check that a weights input must feed continuous inputs no other input feeds."""
+    generator = DisciplineAdapterGenerator(
+        AutoPyDiscipline(_compute_y),
+        name_to_categorical_variable=name_to_categorical_variable,
+        name_to_weighted_catalog=name_to_weighted_catalog,
+    )
+    with assert_exception(ValueError, snapshot):
+        generator.get_function(input_names, ["y"])
