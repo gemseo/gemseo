@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import operator
+import pickle
 from functools import partial
 from typing import TYPE_CHECKING
 from typing import ClassVar
@@ -27,9 +28,12 @@ from typing import Final
 
 import pytest
 from numpy import array
+from numpy import delete
 from numpy import dtype
 from numpy import int64
+from numpy import nan
 from numpy import ndarray
+from numpy import zeros
 from numpy.testing import assert_allclose
 from numpy.testing import assert_array_equal
 from numpy.testing import assert_equal
@@ -41,15 +45,19 @@ from gemseo.core.function.discipline_adapter import DisciplineAdapter
 from gemseo.core.function.discipline_adapter_generator import DisciplineAdapterGenerator
 from gemseo.discipline.analytic import AnalyticDiscipline
 from gemseo.discipline.auto_py import AutoPyDiscipline
+from gemseo.space import Catalog
 from gemseo.space.variable import CatalogVariable
 from gemseo.space.variable import CategoricalVariable
 from gemseo.util.constant import read_only_empty_dict
+from gemseo.util.derivative.approximation_mode import ApproximationMode
+from gemseo.util.derivative.approximator.factory import GradientApproximatorFactory
 from gemseo.util.testing.helper import assert_exception
 from tests.space.catalog._material_catalog import integer_material_catalog
 from tests.space.catalog._material_catalog import material_catalog
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from collections.abc import Sequence
 
     from gemseo.core.function.array_function import ArrayFunction
     from gemseo.core.grammar.properties import GrammarProperties
@@ -760,11 +768,34 @@ def test_input_dimension_without_sizes(default_input_data, expected) -> None:
     assert function.input_dimension == expected
 
 
-def test_shared_sizes_without_catalog_input() -> None:
+@pytest.mark.parametrize(
+    ("kwargs", "x_vect"),
+    [
+        pytest.param(
+            {
+                "name_to_categorical_variable": {
+                    "material": CatalogVariable(catalog=material_catalog)
+                }
+            },
+            array([2.0, 0.5]),
+            id="position",
+        ),
+        pytest.param(
+            {"name_to_weighted_catalog": {"material": material_catalog}},
+            array([0.0, 0.0, 1.0, 0.5]),
+            id="weights",
+        ),
+    ],
+)
+def test_shared_sizes_without_catalog_input(kwargs, x_vect) -> None:
     """Check that the size of a catalog input is not written into a shared mapping."""
     name_to_size = {"x": 1}
-    function = _create_catalog_function(_CatalogDiscipline(), name_to_size)
-    function.evaluate(array([2.0, 0.5]))
+    function = DisciplineAdapter(
+        ["material", "x"], ["y"], {}, _CatalogDiscipline(), name_to_size, **kwargs
+    )
+    assert_allclose(
+        function.evaluate(x_vect), array([110.0 * 0.5]), rtol=0.0, atol=1e-12
+    )
     assert name_to_size == {"x": 1}
 
 
@@ -812,29 +843,282 @@ def test_jacobian_wrt_catalog_input() -> None:
 
 
 @pytest.mark.parametrize(
-    ("create_discipline", "variable"),
+    ("create_discipline", "kwargs"),
     [
         pytest.param(
             partial(MaterialDiscipline, False),
-            CategoricalVariable(labels=("steel", "aluminium", "titanium")),
+            {
+                "name_to_categorical_variable": {
+                    "material": CategoricalVariable(
+                        labels=("steel", "aluminium", "titanium")
+                    )
+                }
+            },
             id="label",
         ),
         pytest.param(
             _CatalogDiscipline,
-            CatalogVariable(catalog=material_catalog),
+            {
+                "name_to_categorical_variable": {
+                    "material": CatalogVariable(catalog=material_catalog)
+                }
+            },
             id="properties",
+        ),
+        pytest.param(
+            _CatalogDiscipline,
+            {"name_to_weighted_catalog": {"material": material_catalog}},
+            id="weights",
         ),
     ],
 )
-def test_categorical_input_is_not_linear(create_discipline, variable) -> None:
-    """Check that a function of a categorical input is not linear."""
+def test_categorical_input_is_not_linear(create_discipline, kwargs) -> None:
+    """Check that a function of a categorical or weights input is not linear."""
     discipline = create_discipline()
     discipline.io.set_linear_relationships()
+    function = DisciplineAdapter(["material", "x"], ["y"], {}, discipline, **kwargs)
+    assert not function.is_linear
+
+
+_thickness_catalog: Final[Catalog] = Catalog(properties={"thickness": [1.0, 2.0, 5.0]})
+"""The catalog of the values of a discrete variable."""
+
+
+def _create_weighted_function(
+    expressions: Mapping[str, str],
+    input_names: Sequence[str],
+    name_to_weighted_catalog: Mapping[str, Catalog],
+    name_to_categorical_variable: Mapping[str, CatalogVariable] = read_only_empty_dict,
+    differentiated_input_names_substitute: Sequence[str] = (),
+) -> DisciplineAdapter:
+    """Create a function of weights inputs from an analytic discipline.
+
+    Args:
+        expressions: The expressions of the outputs of the discipline.
+        input_names: The names of the inputs of the function.
+        name_to_weighted_catalog: The catalogs of the weights inputs.
+        name_to_categorical_variable: The variables of the categorical inputs.
+        differentiated_input_names_substitute: The names of the inputs
+            with respect to which to differentiate the function.
+            If empty, use all the inputs but the categorical ones.
+
+    Returns:
+        The function of the weights inputs.
+    """
+    generator = DisciplineAdapterGenerator(
+        AnalyticDiscipline(expressions),
+        name_to_categorical_variable=name_to_categorical_variable,
+        name_to_weighted_catalog=name_to_weighted_catalog,
+    )
+    return generator.get_function(
+        input_names,
+        tuple(expressions),
+        differentiated_input_names_substitute=differentiated_input_names_substitute,
+    )
+
+
+@pytest.mark.parametrize(
+    ("approximation_mode", "step", "tolerance"),
+    [
+        pytest.param(
+            ApproximationMode.CENTERED_DIFFERENCES, 1e-6, 1e-6, id="finite-differences"
+        ),
+        pytest.param(ApproximationMode.COMPLEX_STEP, 1e-30, 1e-12, id="complex-step"),
+    ],
+)
+@pytest.mark.parametrize(
+    (
+        "expressions",
+        "input_names",
+        "name_to_weighted_catalog",
+        "name_to_categorical_variable",
+        "x_vect",
+        "expected",
+    ),
+    [
+        pytest.param(
+            {"y": "young_modulus*x**2", "z": "x"},
+            ("material_weights", "x"),
+            {"material_weights": material_catalog},
+            {},
+            array([0.2, 0.3, 0.5, 2.0]),
+            # young_modulus = 0.2*200 + 0.3*70 + 0.5*110 = 116.
+            array([116.0 * 2.0**2, 2.0]),
+            id="weights-first",
+        ),
+        pytest.param(
+            {"y": "young_modulus*x**2", "z": "x"},
+            ("x", "material_weights"),
+            {"material_weights": material_catalog},
+            {},
+            array([2.0, 1.0, 1.0, 2.0]),
+            # young_modulus = (200 + 70 + 2*110) / 4 = 122.5.
+            array([122.5 * 2.0**2, 2.0]),
+            id="weights-last-not-normalized",
+        ),
+        pytest.param(
+            {"y": "young_modulus*thickness*x"},
+            ("material_weights", "x", "thickness_weights"),
+            {
+                "material_weights": material_catalog,
+                "thickness_weights": _thickness_catalog,
+            },
+            {},
+            array([0.2, 0.3, 0.5, 2.0, 0.5, 0.25, 0.25]),
+            # thickness = 0.5*1 + 0.25*2 + 0.25*5 = 2.25.
+            array([116.0 * 2.25 * 2.0]),
+            id="two-catalogs",
+        ),
+        pytest.param(
+            {"y": "thickness**2*x"},
+            ("thickness_weights", "x"),
+            {"thickness_weights": _thickness_catalog},
+            {},
+            array([0.5, 0.25, 0.25, 2.0]),
+            array([2.25**2 * 2.0]),
+            id="discrete-variable",
+        ),
+        pytest.param(
+            {"y": "young_modulus*thickness*x"},
+            ("material", "thickness_weights", "x"),
+            # The weights of the material are not an input of the function.
+            {
+                "material_weights": material_catalog,
+                "thickness_weights": _thickness_catalog,
+            },
+            {"material": CatalogVariable(catalog=material_catalog)},
+            array([2.0, 0.5, 0.25, 0.25, 2.0]),
+            array([110.0 * 2.25 * 2.0]),
+            id="with-position",
+        ),
+    ],
+)
+@pytest.mark.parametrize("pickled", [False, True], ids=["original", "pickled"])
+def test_weighted_catalog(
+    expressions,
+    input_names,
+    name_to_weighted_catalog,
+    name_to_categorical_variable,
+    x_vect,
+    expected,
+    approximation_mode,
+    step,
+    tolerance,
+    pickled,
+) -> None:
+    """Check the values and the Jacobian of a function of weights inputs.
+
+    The Jacobian is checked against an approximation,
+    whose columns of the positions of alternatives, which have no derivative,
+    are removed.
+    """
+    function = _create_weighted_function(
+        expressions,
+        input_names,
+        name_to_weighted_catalog,
+        name_to_categorical_variable,
+    )
+    if pickled:
+        function = pickle.loads(pickle.dumps(function))
+    assert_allclose(function.evaluate(x_vect), expected, rtol=1e-12, atol=0.0)
+    approximation = (
+        GradientApproximatorFactory()
+        .create(approximation_mode, function.evaluate, step=step)
+        .f_gradient(x_vect)
+    )
+    approximation = delete(
+        approximation,
+        [
+            index
+            for index, name in enumerate(input_names)
+            if name in name_to_categorical_variable
+        ],
+        axis=-1,
+    )
+    assert_allclose(
+        function.jac(x_vect),
+        approximation,
+        rtol=tolerance,
+        atol=tolerance,
+    )
+
+
+def test_weights_jacobian_follows_substitute_order() -> None:
+    """Check that the columns of the Jacobian follow the order of the substitute."""
+    function = _create_weighted_function(
+        {"y": "young_modulus*x**2", "z": "x"},
+        ("material_weights", "x"),
+        {"material_weights": material_catalog},
+        {},
+        ("x", "material_weights"),
+    )
+    x_vect = array([0.2, 0.3, 0.5, 2.0])
+    approximation = (
+        GradientApproximatorFactory()
+        .create(ApproximationMode.COMPLEX_STEP, function.evaluate, step=1e-30)
+        .f_gradient(x_vect)
+    )
+    assert_allclose(
+        function.jac(x_vect),
+        approximation[:, [3, 0, 1, 2]],
+        rtol=1e-12,
+        atol=1e-12,
+    )
+
+
+@pytest.mark.parametrize("position", [0, 1, 2], ids=["steel", "aluminium", "titanium"])
+def test_weights_of_a_vertex(position) -> None:
+    """Check that the weights of a vertex give the properties of this alternative."""
+    weights = zeros(3)
+    weights[position] = 2.0
     function = DisciplineAdapter(
         ["material", "x"],
         ["y"],
         {},
-        discipline,
-        name_to_categorical_variable={"material": variable},
+        _CatalogDiscipline(),
+        name_to_weighted_catalog={"material": material_catalog},
     )
-    assert not function.is_linear
+    assert_allclose(
+        function.evaluate(array([*weights, 0.5])),
+        _create_catalog_function(_CatalogDiscipline()).evaluate(array([position, 0.5])),
+        rtol=1e-12,
+        atol=0.0,
+    )
+
+
+@pytest.mark.parametrize(
+    "x_vect",
+    [
+        pytest.param(array([-1.0, 1.0, 1.0, 0.5]), id="negative"),
+        pytest.param(array([0.0, 0.0, 0.0, 0.5]), id="zero-sum"),
+        pytest.param(array([nan, 1.0, 1.0, 0.5]), id="not-finite"),
+        pytest.param(array([[0.0, 0.0, 1.0, 0.5]]), id="several-samples"),
+    ],
+)
+def test_wrong_weights(x_vect, snapshot) -> None:
+    """Check the error when the weights cannot be combined."""
+    function = DisciplineAdapter(
+        ["material", "x"],
+        ["y"],
+        {},
+        _CatalogDiscipline(),
+        name_to_weighted_catalog={"material": material_catalog},
+    )
+    with assert_exception(ValueError, snapshot):
+        function.evaluate(x_vect)
+
+
+def test_weights_feeding_nothing(snapshot) -> None:
+    """Check that weights feeding no discipline input are not weights inputs.
+
+    Their size is then unknown.
+    """
+    function = DisciplineAdapter(
+        ["material", "x"],
+        ["y"],
+        {},
+        _CatalogDiscipline(),
+        name_to_weighted_catalog={"material": Catalog(properties={"density": [7.8]})},
+    )
+    with assert_exception(ValueError, snapshot):
+        function.evaluate(array([1.0, 0.5]))

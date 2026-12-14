@@ -17,3 +17,18 @@
 # name: test_input_fed_twice[variable-and-property]
   "A discipline input must be fed by a single design variable; the input 'young_modulus' is fed by the variables 'material' and 'young_modulus'."
 # ---
+# name: test_weights_feeding_nothing
+  'The size of the input material cannot be guessed from the discipline _CatalogDiscipline, nor from its default inputs or from its local data.'
+# ---
+# name: test_wrong_weights[negative]
+  'The weights must be non-negative.'
+# ---
+# name: test_wrong_weights[not-finite]
+  'The weights must be finite.'
+# ---
+# name: test_wrong_weights[several-samples]
+  'The function y cannot be evaluated at several samples at once as it has weights inputs: material.'
+# ---
+# name: test_wrong_weights[zero-sum]
+  'The sum of the weights is zero.'
+# ---

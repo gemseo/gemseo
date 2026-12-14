@@ -11,3 +11,28 @@
 # name: test_get_function_of_wrong_catalog_input[unknown-name]
   "['toto'] are not names of inputs in the discipline AnalyticDiscipline; expected names among ['material', 'x', 'young_modulus']."
 # ---
+# name: test_get_function_of_wrong_weights_input[also-categorical]
+  'The weights input material_weights must not also be a categorical input.'
+# ---
+# name: test_get_function_of_wrong_weights_input[discipline-input]
+  'The weights input x must not be an input of the discipline _compute_y.'
+# ---
+# name: test_get_function_of_wrong_weights_input[fed-by-input]
+  'The property young_modulus of the catalog of the weights input material_weights is also fed by the input young_modulus; a property can be fed by only one input.'
+# ---
+# name: test_get_function_of_wrong_weights_input[fed-by-position]
+  'The property young_modulus of the catalog of the weights input material_weights is also fed by the categorical input material; a property can be fed by only one input.'
+# ---
+# name: test_get_function_of_wrong_weights_input[fed-by-weights]
+  '''
+  The weights inputs cannot feed the discipline _compute_y:
+  - The property young_modulus of the catalog of the weights input material_weights is also fed by the weights input other_weights; a property can be fed by only one input.
+  - The property young_modulus of the catalog of the weights input other_weights is also fed by the weights input material_weights; a property can be fed by only one input.
+  '''
+# ---
+# name: test_get_function_of_wrong_weights_input[feeding-nothing]
+  'The catalog of the weights input material_weights must have at least one numerical property among the inputs of the discipline _compute_y.'
+# ---
+# name: test_get_function_of_wrong_weights_input[not-continuous]
+  'The catalog of the weights input material_weights feeds inputs of the discipline _compute_y that are not continuous: n; a weights input can feed only continuous inputs.'
+# ---

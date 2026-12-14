@@ -27,6 +27,7 @@ from typing import Any
 
 from numpy import array
 from numpy import empty
+from numpy import iscomplexobj
 from numpy import ndarray
 from numpy import rint
 from numpy import zeros
@@ -52,6 +53,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from gemseo.core.discipline import Discipline
+    from gemseo.space.catalog.catalog import Catalog
     from gemseo.space.variable.base_categorical import BaseCategoricalVariable
     from gemseo.util.typing import JacobianData
     from gemseo.util.typing import NumberArray
@@ -91,6 +93,12 @@ class DisciplineAdapter(ArrayFunction):
     __catalog_input_name_to_size: Mapping[str, int]
     """The sizes of the catalog inputs that are not discipline inputs."""
 
+    __name_to_weighted_catalog: Mapping[str, Catalog]
+    """The catalogs of the weights inputs feeding the discipline."""
+
+    __name_to_weighted_property_names: Mapping[str, tuple[str, ...]]
+    """The names of the discipline inputs fed by each weights input."""
+
     differentiated_input_names_substitute: Sequence[str]
     """The names of the inputs with respect to which to differentiate the functions.
 
@@ -110,6 +118,7 @@ class DisciplineAdapter(ArrayFunction):
         name_to_categorical_variable: Mapping[
             str, BaseCategoricalVariable
         ] = read_only_empty_dict,
+        name_to_weighted_catalog: Mapping[str, Catalog] = read_only_empty_dict,
     ) -> None:
         """
         Args:
@@ -137,6 +146,16 @@ class DisciplineAdapter(ArrayFunction):
                 If empty, no input is categorical.
                 A catalog input may be absent from the discipline inputs
                 when its numerical properties feed the discipline.
+                A name cannot be both in this map and in `name_to_weighted_catalog`.
+            name_to_weighted_catalog: The map
+                from the name of a weights input, which is not a discipline input,
+                to a catalog;
+                the discipline receives the numerical properties of the catalog
+                combined from the weights of the alternatives.
+                Several samples at once are not supported.
+                A name cannot be both in this map
+                and in `name_to_categorical_variable`.
+                If empty, no input is a weights input.
         """  # noqa: D205, D212, D415
         super().__init__(
             self._func_to_wrap,
@@ -188,19 +207,42 @@ class DisciplineAdapter(ArrayFunction):
                     if property_name != name
                 }
 
+        self.__name_to_weighted_property_names = {}
+        for name, catalog in name_to_weighted_catalog.items():
+            if name not in input_names:
+                continue
+
+            property_names = tuple(
+                property_name
+                for property_name in catalog.numerical_property_names
+                if property_name in input_grammar
+            )
+            if property_names:
+                self.__name_to_weighted_property_names[name] = property_names
+
+        self.__name_to_weighted_catalog = {
+            name: name_to_weighted_catalog[name]
+            for name in self.__name_to_weighted_property_names
+        }
         self.__catalog_input_name_to_size = {
             name: self.__name_to_categorical_variable[name].size
             for name, property_values in self.__name_to_property_values.items()
             if property_values and name not in input_grammar
         }
+        self.__catalog_input_name_to_size.update({
+            name: len(catalog)
+            for name, catalog in self.__name_to_weighted_catalog.items()
+        })
         self.__given_input_names = frozenset(name_to_size)
         self.__differentiated_input_name_to_slice = {}
         self.__grammar_input_name_to_slice = {}
         input_names = set(self.input_names)
         # A categorical input has no derivative:
         # a linear approximation would drop the dependence on it.
+        # The properties combined from weights are not linear in the weights.
         self.__is_linear = (
             not self.__name_to_categorical_variable
+            and not self.__name_to_weighted_catalog
             and self.__discipline.io.have_linear_relationships(
                 input_names, output_names
             )
@@ -330,7 +372,51 @@ class DisciplineAdapter(ArrayFunction):
 
         input_data = self._create_discipline_input_data(x_vect)
         jacobian_data = self.__discipline.linearize(input_data)
+        if self.__name_to_weighted_catalog:
+            jacobian_data = self.__compute_weights_jacobian(jacobian_data, x_vect)
+
         return self._convert_jacobian_to_array(jacobian_data, n_samples=n_samples)
+
+    def __compute_weights_jacobian(
+        self, jacobian_data: JacobianData, x_vect: NumberArray
+    ) -> JacobianData:
+        """Compute the Jacobian with respect to the differentiated inputs.
+
+        The Jacobian with respect to a weights input is derived by the chain rule
+        from the Jacobians with respect to the properties combined from its weights.
+
+        Args:
+            jacobian_data: The Jacobian of the discipline,
+                which is not modified.
+            x_vect: The input vector, of a single sample.
+
+        Returns:
+            The Jacobian with respect to the differentiated inputs.
+        """
+        name_to_property_jacobian = {
+            name: catalog.compute_weighted_properties(
+                x_vect[self.__input_name_to_slice[name]].real, compute_jacobian=True
+            )[1]
+            for name, catalog in self.__name_to_weighted_catalog.items()
+        }
+        jacobian: dict[str, dict[str, NumberArray]] = {}
+        for output_name in self.output_names:
+            output_jacobian = jacobian_data[output_name]
+            jacobian[output_name] = output_jacobian_ = {}
+            for input_name in self.differentiated_input_names_substitute:
+                property_jacobian = name_to_property_jacobian.get(input_name)
+                if property_jacobian is None:
+                    output_jacobian_[input_name] = output_jacobian[input_name]
+                else:
+                    output_jacobian_[input_name] = sum(
+                        output_jacobian[property_name]
+                        @ property_jacobian[property_name][None, :]
+                        for property_name in self.__name_to_weighted_property_names[
+                            input_name
+                        ]
+                    )
+
+        return jacobian
 
     def __compute_null_jacobian(
         self, x_vect: NumberArray, n_samples: int
@@ -567,7 +653,7 @@ class DisciplineAdapter(ArrayFunction):
         ) = self.__discipline.io.input_grammar.data_converter.compute_name_to_slice(
             self.differentiated_input_names_substitute,
             input_data,
-            self.__input_name_to_size,
+            name_to_size,
         )
 
     def _create_discipline_input_data(
@@ -582,6 +668,8 @@ class DisciplineAdapter(ArrayFunction):
 
         The categorical variables are given as labels
         and the catalog variables also as the numerical properties of their catalogs.
+        The weights inputs are given as the numerical properties of their catalogs
+        combined from their weights.
 
         Args:
             x_vect: The input vector of the function.
@@ -613,6 +701,7 @@ class DisciplineAdapter(ArrayFunction):
             input_data[name] = data_converter.convert_array_to_value(name, value)
 
         self.__decode_categorical_inputs(input_data, x_vect)
+        self.__combine_weighted_properties(input_data, x_vect)
 
         if x_vect.ndim == 2:
             return {k: v.ravel() for k, v in input_data.items()}
@@ -654,4 +743,52 @@ class DisciplineAdapter(ArrayFunction):
                 # The values of several samples are given as such to the discipline.
                 input_data[name_] = (
                     value if x_vect.ndim == 2 else convert_array_to_value(name_, value)
+                )
+
+    def __combine_weighted_properties(
+        self, input_data: MutableMapping[str, ndarray], x_vect: ndarray
+    ) -> None:
+        """Set the catalog properties combined from the weights inputs.
+
+        The properties are combined from the real parts of the weights.
+        For complex weights, e.g. perturbed by a complex step,
+        their imaginary parts are propagated through the Jacobian of the combination,
+        so that the imaginary parts of the properties are those of a complex step.
+
+        Args:
+            input_data: The input data of the discipline.
+            x_vect: The input vector of the function,
+                whose weights components are the weights of the alternatives.
+
+        Raises:
+            ValueError: When the input vector has several samples
+                or when the weights are invalid.
+        """
+        if not self.__name_to_weighted_catalog:
+            return
+
+        if x_vect.ndim == 2:
+            msg = (
+                f"The function {self.name} cannot be evaluated at several samples "
+                "at once as it has weights inputs: "
+                f"{pretty_str(self.__name_to_weighted_catalog.keys(), sort=False)}."
+            )
+            raise ValueError(msg)
+
+        convert_array_to_value = (
+            self.__discipline.io.input_grammar.data_converter.convert_array_to_value
+        )
+        for name, catalog in self.__name_to_weighted_catalog.items():
+            weights = x_vect[self.__input_name_to_slice[name]]
+            is_complex = iscomplexobj(weights)
+            properties, jacobian = catalog.compute_weighted_properties(
+                weights.real, compute_jacobian=is_complex
+            )
+            for property_name in self.__name_to_weighted_property_names[name]:
+                value = properties[property_name]
+                if is_complex:
+                    value += 1j * (jacobian[property_name] @ weights.imag)
+
+                input_data[property_name] = convert_array_to_value(
+                    property_name, array([value])
                 )
