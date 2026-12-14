@@ -24,7 +24,7 @@ that is when inputs of disciplines are outputs of others.
 Such variables are referred to as the coupling variables.
 
 !!! tutorial
-    - [Tutorial - The Multi-Disciplinary Analysis][tutorial-the-multidisciplinary-design-analysis]
+    - [Solve the couplings with an MDA][solve-the-couplings-with-an-mda]
 
 For a given set of coupled disciplines,
 the MDA solves for the coupling variables.

@@ -34,10 +34,10 @@ resources:
     path: user_guide/needs/data_validation_persistence/
   - type: tutorial
     desc: Wrap an analytic model step by step, up to its derivatives.
-    path: generated/examples/tutorials/basic/plot_tutorial_first_discipline/
+    path: generated/examples/tutorials/plot_tutorial_first_discipline/
   - type: tutorial
     desc: Drive a black-box solver through its input and output files.
-    path: generated/examples/tutorials/basic/plot_tutorial_discipline_executable/
+    path: generated/examples/tutorials/plot_tutorial_discipline_executable/
   - type: howto
     desc: Turn a function computing the outputs into an AutoPyDiscipline.
     path: generated/examples/howtos/disciplines/types/plot_howto_auto_py/

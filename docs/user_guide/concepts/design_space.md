@@ -50,7 +50,7 @@ It also includes a table view
 that allows you to see all the variables at a glance.
 
 !!! tutorial
-    - [Tutorial - The design space][tutorial-the-design-space]
+    - [Create a design space][create-a-design-space]
 
 ## Variable types { #concept-variable-types }
 
@@ -436,7 +436,7 @@ except those holding non-finite values, e.g. missing values.
     and still counts as a design variable.
 
 !!! tutorial
-    - [Tutorial - Choose among alternatives with catalog variables][]
+    - [Choose among alternatives with catalog variables][]
 
 ??? abstract "API"
 

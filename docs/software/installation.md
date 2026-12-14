@@ -157,8 +157,7 @@ see [Dependencies][dependencies].
 
 ### Test with examples
 
-The [basic tutorials](../generated/examples/tutorials/basic/index.md),
-the [advanced tutorials](../generated/examples/tutorials/advanced/index.md)
+The [tutorials](../generated/examples/tutorials/index.md)
 and the [how-to guides][disciplines-examples] illustrate the main features of GEMSEO.
 Each example can be downloaded as a Python script or a Jupyter notebook,
 which you can run and modify to test the installation.

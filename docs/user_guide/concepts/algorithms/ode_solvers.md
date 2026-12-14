@@ -38,9 +38,9 @@ The [plugin catalog](https://gemseo.org/plugins/catalog/) lists the GEMSEO plugi
     Otherwise, it is approximated.
 
 !!! tutorial
-    - [Tutorial - Solving an ODE with ODEProblem][]
-    - [Tutorial - Solving an ODE with GEMSEO][]
-    - [Tutorial - Solving a system of coupled ODEs][]
+    - [Solve an ODE with an ODEProblem][]
+    - [Solve an ODE with an ODEDiscipline][]
+    - [Solve a system of coupled ODEs][]
 
 ## Result { #concept-ode-result }
 

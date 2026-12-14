@@ -100,7 +100,7 @@ using the previous expressions of $h_1,\ldots,h_N$ and $L$.
 More advanced disciplines could be imagined,
 using the arguments `coupling_equations` and `link_discipline`.
 
-[Tutorial - From a monodisciplinary problem to an MDO problem][]
+The tutorial [Turn a monodisciplinary problem into an MDO problem][]
 from the documentation
 illustrates this feature.
 

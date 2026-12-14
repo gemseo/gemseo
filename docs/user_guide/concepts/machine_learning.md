@@ -245,7 +245,7 @@ The available quality measures are:
 
 !!! tutorial
 
-    - [Assessing the quality of an ML model][tutorial-assessing-the-quality-of-an-ml-model].
+    - [Assess the quality of an ML model][assess-the-quality-of-an-ml-model].
 
 !!! how-to
 

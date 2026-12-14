@@ -27,8 +27,8 @@ search:
 ![Discipline representation](figs/wrapper.png)
 
 !!! tutorial
-    - [Tutorial - Your first discipline][]
-    - [Tutorial - Wrap an executable][]
+    - [Create your first discipline][]
+    - [Wrap an executable][]
 
 ## Grammar { #concept-grammars}
 

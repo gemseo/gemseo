@@ -283,8 +283,8 @@ which covers:
 - the reset of the iteration counters before each execution.
 
 !!! tutorial
-    - [Tutorial - Execute your first Multi-Disciplinary Optimization][tutorial-execute-your-first-multi-disciplinary-optimization]
-    - [Tutorial - Execute your first Design of Experiment (DOE)][tutorial-execute-your-first-design-of-experiment-doe]
+    - [Execute your first multidisciplinary optimization][execute-your-first-multidisciplinary-optimization]
+    - [Execute your first design of experiments (DOE)][execute-your-first-design-of-experiments-doe]
 
 !!! how-to
     - [Define and solve an optimization problem][]

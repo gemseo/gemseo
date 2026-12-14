@@ -88,7 +88,7 @@ scenario.execute(SLSQP_Settings(max_iter=10))
     </div>
     <div class="gh-card__foot">
       <a href="software/installation/">Installation</a>
-      <a href="generated/examples/tutorials/basic/plot_gemseo_in_10_minutes/">GEMSEO in 10 minutes</a>
+      <a href="generated/examples/tutorials/plot_gemseo_in_10_minutes/">GEMSEO in 10 minutes</a>
     </div>
   </div>
 </section>

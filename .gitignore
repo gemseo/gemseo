@@ -21,6 +21,7 @@ tags
 /docs/examples/**/*.*
 !/docs/examples/**/*.py
 !/docs/examples/**/README.md
+!/docs/examples/**/gallery.yml
 !/docs/examples/howtos/design_space/design_space.csv
 !/docs/examples/disciplines/grammars/grammar_1.json
 !/docs/examples/disciplines/grammars/grammar_2.json

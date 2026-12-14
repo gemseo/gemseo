@@ -8,7 +8,7 @@
 columns:
   - links:
       - { title: Installation, page: software/installation/ }
-      - { title: GEMSEO in 10 minutes, page: generated/examples/tutorials/basic/plot_gemseo_in_10_minutes/ }
+      - { title: GEMSEO in 10 minutes, page: generated/examples/tutorials/plot_gemseo_in_10_minutes/ }
       - { title: FAQ, page: faq/ }
   - links:
       - { title: Discussion forum, href: https://gemseo.discourse.group/ }

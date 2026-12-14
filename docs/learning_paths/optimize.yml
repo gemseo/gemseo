@@ -59,16 +59,16 @@ resources:
     path: user_guide/concepts/data_persistence/database/
   - type: tutorial
     desc: Declare variables, their bounds, their type and their current value.
-    path: generated/examples/tutorials/basic/plot_tutorial_design_space/
+    path: generated/examples/tutorials/plot_tutorial_design_space/
   - type: tutorial
     desc: Sample a design space instead of minimizing over it.
-    path: generated/examples/tutorials/basic/plot_tutorial_evaluations/
+    path: generated/examples/tutorials/plot_tutorial_evaluations/
   - type: tutorial
     desc: Objective, constraints and execution, end to end.
-    path: generated/examples/tutorials/basic/plot_tutorial_mdo/
+    path: generated/examples/tutorials/plot_tutorial_mdo/
   - type: tutorial
     desc: Handle integer and continuous design variables together.
-    path: generated/examples/tutorials/advanced/plot_tutorial_mixed_optimization/
+    path: generated/examples/tutorials/plot_tutorial_mixed_optimization/
   - type: howto
     desc: Set the algorithm, its iteration budget and its tolerances.
     path: generated/examples/howtos/formulations/plot_howto_execute_scenario/

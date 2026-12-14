@@ -54,7 +54,7 @@ as the model is deterministic and may be strongly non-linear.
 A DOE algorithm is selected and configured by its [settings][settings-user-guide].
 
 !!! tutorial
-    - [Tutorial - Execute your first Design of Experiment (DOE)][tutorial-execute-your-first-design-of-experiment-doe]
+    - [Execute your first design of experiments (DOE)][execute-your-first-design-of-experiments-doe]
 
 !!! warning "Number of samples"
     The setting `n_samples` of most DOE algorithms,
