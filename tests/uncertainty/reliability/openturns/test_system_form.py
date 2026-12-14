@@ -37,7 +37,7 @@ from gemseo.uncertainty.distribution.openturns.uniform_settings import (
     OTUniformDistribution_Settings,
 )
 from gemseo.uncertainty.reliability.elementary_event import ElementaryEvent
-from gemseo.uncertainty.reliability.openturns.form import OT_FORM
+from gemseo.uncertainty.reliability.openturns.base_form import BaseOTFORM
 from gemseo.uncertainty.reliability.openturns.optimizer import BaseOTOptimizer
 from gemseo.uncertainty.reliability.openturns.optimizer import OTNLopt
 from gemseo.uncertainty.reliability.openturns.system_form import OT_SystemFORM
@@ -446,7 +446,7 @@ def test_execute_translates_singular_correlation_error(
     def raise_type_error(*args, **kwargs):
         raise TypeError(message)
 
-    monkeypatch.setattr(OT_FORM, method_name, raise_type_error)
+    monkeypatch.setattr(BaseOTFORM, method_name, raise_type_error)
     problem = _create_problem(
         normal_random_space, compare_first_h=gt, compare_second_h=gt
     )

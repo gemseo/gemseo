@@ -19,11 +19,13 @@ from __future__ import annotations
 from pydantic import Field
 from pydantic import PositiveInt
 
-from gemseo.uncertainty.reliability.openturns.form_settings import OT_FORM_Settings
+from gemseo.uncertainty.reliability.openturns.base_form_settings import (
+    BaseOTFORMSettings,
+)
 
 
-class OT_MultiFORM_Settings(OT_FORM_Settings):  # noqa: N801
-    """The base class for the settings of the MultiFORM algorithm."""
+class OT_MultiFORM_Settings(BaseOTFORMSettings):  # noqa: N801
+    """The settings of the MultiFORM algorithm."""
 
     max_design_points: PositiveInt = Field(
         default=4, description="The maximum number of design points to use."

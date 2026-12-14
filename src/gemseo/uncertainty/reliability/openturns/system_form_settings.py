@@ -16,8 +16,10 @@
 
 from __future__ import annotations
 
-from gemseo.uncertainty.reliability.openturns.form_settings import OT_FORM_Settings
+from gemseo.uncertainty.reliability.openturns.base_form_settings import (
+    BaseOTFORMSettings,
+)
 
 
-class OT_SystemFORM_Settings(OT_FORM_Settings):  # noqa: N801
-    """The base class for the settings of the SystemFORM algorithm."""
+class OT_SystemFORM_Settings(BaseOTFORMSettings):  # noqa: N801
+    """The settings of the SystemFORM algorithm."""

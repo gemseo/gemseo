@@ -16,8 +16,6 @@
 
 from __future__ import annotations
 
-from typing import ClassVar
-
 from pydantic import Field
 from pydantic import PositiveFloat
 from pydantic import PositiveInt
@@ -29,9 +27,6 @@ from gemseo.uncertainty.reliability.openturns.base_sampling_settings import (
 
 class BaseOTISSettings(BaseOTSamplingSettings):  # noqa: N801
     """The base class for the settings of adaptive importance sampling algorithms."""
-
-    instantiation_arguments: ClassVar[tuple[str, ...]] = ("quantile_level",)
-    """The arguments used to instantiate the algorithm."""
 
     maximum_outer_sampling: PositiveInt = Field(
         default=1000, description="The number of samples per level."

@@ -21,7 +21,7 @@ from typing import ClassVar
 
 from openturns import MultiFORM
 
-from gemseo.uncertainty.reliability.openturns.form import OT_FORM
+from gemseo.uncertainty.reliability.openturns.base_form import BaseOTFORM
 from gemseo.uncertainty.reliability.openturns.multi_form_result import MultiFORMResult
 from gemseo.uncertainty.reliability.openturns.multi_form_settings import (
     OT_MultiFORM_Settings,
@@ -30,11 +30,10 @@ from gemseo.uncertainty.reliability.openturns.multi_form_settings import (
 if TYPE_CHECKING:
     from openturns import MultiFORMResult as OTMultiFORMResult
 
-    from gemseo.uncertainty.reliability.openturns.form_settings import OT_FORM_Settings
     from gemseo.uncertainty.reliability.problem import ReliabilityProblem
 
 
-class OT_MultiFORM(OT_FORM):  # noqa: N801
+class OT_MultiFORM(BaseOTFORM):  # noqa: N801
     """The first-order reliability method (FORM) with multiple design points.
 
     When OpenTURNS finds a single design point,
@@ -58,18 +57,16 @@ class OT_MultiFORM(OT_FORM):  # noqa: N801
 
     _algo_class: ClassVar[type[MultiFORM]] = MultiFORM
 
-    _use_multiform_result: ClassVar[bool] = True
-
     @staticmethod
     def _set_algo_options(algo: MultiFORM, settings: OT_MultiFORM_Settings) -> None:
         algo.setMaximumDesignPointsNumber(settings.max_design_points)
 
-    def _create_multi_form_result(
+    def _create_result(
         self,
         event_name: str,
         problem: ReliabilityProblem,
         result: OTMultiFORMResult,
-        settings: OT_FORM_Settings,
+        settings: OT_MultiFORM_Settings,
     ) -> MultiFORMResult:
         """Create a MultiFORMResult from an OpenTURNS MultiFORMResult.
 
@@ -131,4 +128,4 @@ class OT_MultiFORM(OT_FORM):  # noqa: N801
             )
             raise ValueError(msg)
 
-        return super()._create_multi_form_result(event_name, problem, result, settings)
+        return self._create_multi_form_result(event_name, problem, result, settings)

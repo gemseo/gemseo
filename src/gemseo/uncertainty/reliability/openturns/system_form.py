@@ -21,6 +21,7 @@ from itertools import combinations
 from typing import TYPE_CHECKING
 from typing import ClassVar
 from typing import Final
+from typing import cast
 
 from numpy import array
 from numpy import linalg
@@ -32,7 +33,7 @@ from gemseo.uncertainty.reliability.openturns._event_normalization import (
 from gemseo.uncertainty.reliability.openturns._event_normalization import (
     normalize_intersections,
 )
-from gemseo.uncertainty.reliability.openturns.form import OT_FORM
+from gemseo.uncertainty.reliability.openturns.base_form import BaseOTFORM
 from gemseo.uncertainty.reliability.openturns.system_form_settings import (
     OT_SystemFORM_Settings,
 )
@@ -45,7 +46,6 @@ if TYPE_CHECKING:
     from openturns import MultiFORMResult as OTMultiFORMResult
 
     from gemseo.uncertainty.reliability.event import Event
-    from gemseo.uncertainty.reliability.openturns.form_result import FORMResult
     from gemseo.uncertainty.reliability.openturns.multi_form_result import (
         MultiFORMResult,
     )
@@ -96,7 +96,7 @@ which is the order of the numerical error on the design points.
 """
 
 
-class OT_SystemFORM(OT_FORM):  # noqa: N801
+class OT_SystemFORM(BaseOTFORM):  # noqa: N801
     """The first-order reliability method (FORM) for a combination of events.
 
     With openturns 1.28,
@@ -116,7 +116,14 @@ class OT_SystemFORM(OT_FORM):  # noqa: N801
 
     support_elementary_event_combinations: ClassVar[bool] = True
 
-    _use_multiform_result: ClassVar[bool] = True
+    def _create_result(  # noqa: D102
+        self,
+        event_name: str,
+        problem: ReliabilityProblem,
+        result: OTMultiFORMResult,
+        settings: OT_SystemFORM_Settings,
+    ) -> MultiFORMResult:
+        return self._create_multi_form_result(event_name, problem, result, settings)
 
     def _run_ot_algo(self, algo: Analytical, event_name: str) -> None:
         """Run the OpenTURNS algorithm.
@@ -151,7 +158,7 @@ class OT_SystemFORM(OT_FORM):  # noqa: N801
         event_name: str,
         problem: ReliabilityProblem,
         settings: OT_SystemFORM_Settings,
-    ) -> FORMResult | MultiFORMResult:
+    ) -> MultiFORMResult:
         """Estimate the probability of an event.
 
         Args:
@@ -168,7 +175,9 @@ class OT_SystemFORM(OT_FORM):  # noqa: N801
                 and one of them is correlated with another elementary event
                 or used more than once.
         """
-        result = super()._execute(event_name, problem, settings)
+        result = cast(
+            "MultiFORMResult", super()._execute(event_name, problem, settings)
+        )
         event = problem.name_to_event[event_name]
         if (
             system_form_ignores_non_positive_indices

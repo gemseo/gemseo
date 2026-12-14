@@ -16,19 +16,10 @@
 
 from __future__ import annotations
 
-from pydantic import Field
-
-from gemseo.uncertainty.reliability.core.base_settings import (
-    BaseReliabilityAlgorithmSettings,
+from gemseo.uncertainty.reliability.openturns.base_form_settings import (
+    BaseOTFORMSettings,
 )
-from gemseo.uncertainty.reliability.openturns.optimizer import BaseOTOptimizer
-from gemseo.uncertainty.reliability.openturns.optimizer import OTCobyla
 
 
-class OT_FORM_Settings(BaseReliabilityAlgorithmSettings):  # noqa: N801
-    """The base class for the settings of the FORM algorithm."""
-
-    optimizer: BaseOTOptimizer = Field(
-        default_factory=OTCobyla,
-        description="The settings of an OpenTURNS optimization algorithm.",
-    )
+class OT_FORM_Settings(BaseOTFORMSettings):  # noqa: N801
+    """The settings of the FORM algorithm."""

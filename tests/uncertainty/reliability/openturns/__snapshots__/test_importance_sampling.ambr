@@ -1,0 +1,17 @@
+# serializer version: 1
+# name: test_is_form_rejects_multi_form_settings[multi_form]
+  '''
+  1 validation error for OT_IS_FORM_Settings
+  form_settings
+    Input should be a valid dictionary or instance of OT_FORM_Settings [type=model_type, input_value=OT_MultiFORM_Settings(use...1), max_design_points=4), input_type=OT_MultiFORM_Settings]
+      For further information visit https://errors.pydantic.dev/X.Y/v/model_type
+  '''
+# ---
+# name: test_is_form_rejects_multi_form_settings[system_form]
+  '''
+  1 validation error for OT_IS_FORM_Settings
+  form_settings
+    Input should be a valid dictionary or instance of OT_FORM_Settings [type=model_type, input_value=OT_SystemFORM_Settings(us...uration=-1, rhoBeg=0.1)), input_type=OT_SystemFORM_Settings]
+      For further information visit https://errors.pydantic.dev/X.Y/v/model_type
+  '''
+# ---
