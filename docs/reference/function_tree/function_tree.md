@@ -23,13 +23,29 @@ Both are internal:
 they live in a protected attribute and in protected modules,
 and may change without notice.
 
+This page writes the protected names short;
+their full paths are:
+
+| Short name | Full path |
+|---|---|
+| `_operands` | `gemseo.core.function.array_function.ArrayFunction._operands` |
+| `_operation` | `gemseo.core.function._operation` |
+| `_OperationFunctionMaker` | `gemseo.core.function._operation._OperationFunctionMaker` |
+| `_tree` | `gemseo.core.function._tree` |
+| `_get_nodes` | `gemseo.core.function._tree._get_nodes` |
+| `_get_leaves` | `gemseo.core.function._tree._get_leaves` |
+| `_mask` | `gemseo.core.function._mask` |
+| `get_name_to_indices` | `gemseo.core.function._mask.get_name_to_indices` |
+| `get_mask` | `gemseo.core.function._mask.get_mask` |
+| `unmask` | `gemseo.core.function._mask.unmask` |
+
 ## The operands of a function
 
 An [ArrayFunction][gemseo.core.function.array_function.ArrayFunction]
-has a protected attribute `gemseo.core.function.array_function.ArrayFunction._operands`,
+has a protected attribute `_operands`,
 which takes one of three forms:
 
-| `gemseo.core.function.array_function.ArrayFunction._operands` | The function is | Example |
+| `_operands` | The function is | Example |
 |---|---|---|
 | `None` | an unknown node: its structure is not known | the default value |
 | `()` | a leaf: it is not built from other functions | a function evaluating a discipline |
@@ -40,9 +56,9 @@ A number operand is not a function:
 
 The default value is `None`,
 so a class that sets nothing is an unknown node.
-The table below lists what sets `gemseo.core.function.array_function.ArrayFunction._operands`.
+The table below lists what sets `_operands`.
 
-| Function | `gemseo.core.function.array_function.ArrayFunction._operands` |
+| Function | `_operands` |
 |---|---|
 | `-f` | `(f,)` |
 | `f + g`, `f - g`, `f * g`, `f / g` | `(f, g)` |
@@ -52,8 +68,8 @@ The table below lists what sets `gemseo.core.function.array_function.ArrayFuncti
 | [FunctionFromDiscipline][gemseo.core.function.function_from_discipline.FunctionFromDiscipline] | `()` |
 | any other class | `None` |
 
-The operators set `gemseo.core.function.array_function.ArrayFunction._operands` in `gemseo.core.function._operation`,
-where `gemseo.core.function._operation._OperationFunctionMaker` builds the result of `+`, `-`, `*` and `/`.
+The operators set `_operands` in `_operation`,
+where `_OperationFunctionMaker` builds the result of `+`, `-`, `*` and `/`.
 
 ```mermaid
 classDiagram
@@ -87,31 +103,31 @@ as they may hold a database in the coordinates of the user.
 
 Replacing the callable of a function once built,
 through the setter of `func`,
-sets `gemseo.core.function.array_function.ArrayFunction._operands` to `None`:
+sets `_operands` to `None`:
 the function no longer computes what its operands say.
 [set_pt_from_database()][gemseo.core.function.array_function.ArrayFunction.set_pt_from_database]
 replaces the callable this way.
 
 ## Walking the tree
 
-The module `gemseo.core.function._tree` walks the tree of a function
-through the `gemseo.core.function.array_function.ArrayFunction._operands` of its nodes.
+The module `_tree` walks the tree of a function
+through the `_operands` of its nodes.
 
-- `gemseo.core.function._tree._get_nodes` returns the functions of the tree,
+- `_get_nodes` returns the functions of the tree,
   the function itself included.
   The walk is depth first,
   the operands of a node being walked in their order.
   Each function comes once, compared by identity,
   in the order of its first visit.
-- `gemseo.core.function._tree._get_leaves` returns the nodes whose `gemseo.core.function.array_function.ArrayFunction._operands` is `()`,
+- `_get_leaves` returns the nodes whose `_operands` is `()`,
   in the same order.
 
 Both return `None` as soon as they meet an unknown node.
 
 The following tree is the one of `Concatenate((f + (-g), g))`,
 where `f` and `g` are leaves.
-The numbers give the order of `gemseo.core.function._tree._get_nodes`;
-`gemseo.core.function._tree._get_leaves` returns `f` then `g`.
+The numbers give the order of `_get_nodes`;
+`_get_leaves` returns `f` then `g`.
 
 ```mermaid
 graph TD
@@ -140,17 +156,17 @@ must look at the nodes of the tree, not only at its leaves.
 ## Masks of a vector
 
 A vector of a design space concatenates the components of named variables.
-The module `gemseo.core.function._mask` computes masks of such a vector
+The module `_mask` computes masks of such a vector
 from the names of its variables, in their order,
 and a mapping from these names to the sizes of the variables.
 
-- `gemseo.core.function._mask.get_name_to_indices` gives, for each variable,
+- `get_name_to_indices` gives, for each variable,
   its first and last indices in the vector and its size.
-- `gemseo.core.function._mask.get_mask` gives the indices of the components of some variables,
+- `get_mask` gives the indices of the components of some variables,
   in the order of their names,
   which can differ from the one of the vector.
   It raises a `ValueError` for a name that is not in the vector.
-- `gemseo.core.function._mask.unmask` puts the components of some variables back into a full vector,
+- `unmask` puts the components of some variables back into a full vector,
   in the order of the vector,
   the components of the other variables being zero.
   It returns a NumPy array for one sample
@@ -176,5 +192,5 @@ the functions also apply to a vector that is not the one of the formulation.
 
 !!! note "Known limit"
     With several samples and a mask that leaves out some variables,
-    `gemseo.core.function._mask.unmask` returns an array without the columns of these variables;
+    `unmask` returns an array without the columns of these variables;
     see [issue 2143](https://gitlab.com/gemseo/dev/gemseo/-/issues/2143).
