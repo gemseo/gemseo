@@ -16,12 +16,20 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
 from typing import ClassVar
 
 from openturns import NAIS
 
 from gemseo.uncertainty.reliability.openturns.base_is import BaseOTImportanceSampling
 from gemseo.uncertainty.reliability.openturns.is_na_settings import OT_IS_NA_Settings
+
+if TYPE_CHECKING:
+    from openturns import RandomVector
+
+    from gemseo.uncertainty.reliability.openturns.base_is_settings import (
+        BaseOTISSettings,
+    )
 
 
 class OT_IS_NA(BaseOTImportanceSampling):  # noqa: N801
@@ -30,3 +38,8 @@ class OT_IS_NA(BaseOTImportanceSampling):  # noqa: N801
     settings_class: ClassVar[type[OT_IS_NA_Settings]] = OT_IS_NA_Settings
 
     _algo_class: ClassVar[type[NAIS]] = NAIS
+
+    def _create_ot_algorithm(  # noqa: D102
+        self, ot_event: RandomVector, settings: BaseOTISSettings
+    ) -> NAIS:
+        return self._algo_class(ot_event, settings.quantile_level)

@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+from abc import abstractmethod
 from typing import TYPE_CHECKING
 from typing import ClassVar
 
@@ -25,6 +26,9 @@ from gemseo.uncertainty.reliability.openturns.base import BaseOTReliabilityAlgor
 from gemseo.uncertainty.reliability.result import ReliabilityResult
 
 if TYPE_CHECKING:
+    from openturns import EventSimulationImplementation
+    from openturns import RandomVector
+
     from gemseo.uncertainty.reliability.openturns.base_is_settings import (
         BaseOTISSettings,
     )
@@ -45,8 +49,7 @@ class BaseOTImportanceSampling(BaseOTReliabilityAlgorithm):  # noqa: N801
         self._set_seed(settings.seed)
 
         ot_event = self._create_ot_event(event_name, problem)
-        args = (getattr(settings, name) for name in settings.instantiation_arguments)
-        algo = self._algo_class(ot_event, *args)
+        algo = self._create_ot_algorithm(ot_event, settings)
         algo.setConvergenceStrategy(Null())
         algo.setMaximumOuterSampling(settings.maximum_outer_sampling)
         algo.run()
@@ -57,3 +60,17 @@ class BaseOTImportanceSampling(BaseOTReliabilityAlgorithm):  # noqa: N801
             probability=result.getProbabilityEstimate(),
             raw_result=result,
         )
+
+    @abstractmethod
+    def _create_ot_algorithm(
+        self, ot_event: RandomVector, settings: BaseOTISSettings
+    ) -> EventSimulationImplementation:
+        """Create the OpenTURNS algorithm from the event and the settings.
+
+        Args:
+            ot_event: The OpenTURNS event.
+            settings: The settings of the reliability algorithm.
+
+        Returns:
+            The OpenTURNS algorithm.
+        """

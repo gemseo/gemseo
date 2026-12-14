@@ -67,7 +67,6 @@ def random_space() -> RandomSpace:
 def test_multi_form(function, random_space, settings):
     """Test OT_MultiFORM."""
     multi_form = OT_MultiFORM()
-    assert multi_form._use_multiform_result
     kwargs = {}
     if settings is not None:
         kwargs["settings"] = OT_MultiFORM_Settings(optimizer=settings())
@@ -223,12 +222,12 @@ def test_execute_error(random_space, function, settings, snapshot):
         OT_MultiFORM().execute(problem, settings=settings)
 
 
-def test_create_multi_form_result_no_design_point(random_space, snapshot):
+def test_create_result_no_design_point(random_space, snapshot):
     """Check the error raised when the OpenTURNS result has no FORM result."""
     result = Mock(spec=MultiFORMResult)
     result.getFORMResultCollection.return_value = []
 
     with assert_exception(ValueError, snapshot):
-        OT_MultiFORM()._create_multi_form_result(
+        OT_MultiFORM()._create_result(
             "e", ReliabilityProblem(random_space), result, OT_MultiFORM_Settings()
         )

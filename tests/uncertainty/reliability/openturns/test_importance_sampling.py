@@ -14,9 +14,12 @@
 # Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 from openturns import ProbabilitySimulationResult
 from openturns import SimulationResult
+from pydantic import ValidationError
 
 from gemseo.uncertainty.reliability.factory import reliability_algorithm_factory
 from gemseo.uncertainty.reliability.openturns.form_settings import OT_FORM_Settings
@@ -27,8 +30,20 @@ from gemseo.uncertainty.reliability.openturns.is_na_settings import OT_IS_NA_Set
 from gemseo.uncertainty.reliability.openturns.is_spce_settings import (
     OT_IS_SPCE_Settings,
 )
+from gemseo.uncertainty.reliability.openturns.multi_form_settings import (
+    OT_MultiFORM_Settings,
+)
 from gemseo.uncertainty.reliability.openturns.optimizer import OTCobyla
+from gemseo.uncertainty.reliability.openturns.system_form_settings import (
+    OT_SystemFORM_Settings,
+)
 from gemseo.uncertainty.reliability.problem import ReliabilityProblem
+from gemseo.util.testing.helper import assert_exception
+
+if TYPE_CHECKING:
+    from gemseo.uncertainty.reliability.openturns.base_form_settings import (
+        BaseOTFORMSettings,
+    )
 
 
 @pytest.mark.parametrize(
@@ -95,3 +110,26 @@ def test_importance_sampling(
     assert probability == pytest.approx(expected, abs=1e-1)
     assert isinstance(raw_result, (ProbabilitySimulationResult, SimulationResult))
     assert raw_result.getProbabilityEstimate() == probability
+
+
+@pytest.mark.parametrize(
+    "class_name",
+    ["BaseOTImportanceSampling", "BaseOTFORM"],
+    ids=["importance_sampling", "form"],
+)
+def test_factory_excludes_base_class(class_name: str) -> None:
+    """Check that the factory does not list the abstract base classes."""
+    assert class_name not in reliability_algorithm_factory.class_names
+
+
+@pytest.mark.parametrize(
+    "form_settings_class",
+    [OT_MultiFORM_Settings, OT_SystemFORM_Settings],
+    ids=["multi_form", "system_form"],
+)
+def test_is_form_rejects_multi_form_settings(
+    form_settings_class: type[BaseOTFORMSettings], snapshot
+) -> None:
+    """Check that the FORM-based importance sampling rejects multi-FORM settings."""
+    with assert_exception(ValidationError, snapshot):
+        OT_IS_FORM_Settings(form_settings=form_settings_class())

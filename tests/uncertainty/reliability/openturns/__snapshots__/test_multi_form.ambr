@@ -1,5 +1,5 @@
 # serializer version: 1
-# name: test_create_multi_form_result_no_design_point
+# name: test_create_result_no_design_point
   "The probability of the event 'e' cannot be computed with OT_MultiFORM because no design point was found; use a sampling algorithm instead."
 # ---
 # name: test_execute_error[no_design_point]
