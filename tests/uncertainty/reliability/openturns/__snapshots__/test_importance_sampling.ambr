@@ -1,5 +1,5 @@
 # serializer version: 1
-# name: test_is_form_rejects_multi_form_settings[multi_form]
+# name: test_is_form_rejects_unsupported_form_settings[multi_form]
   '''
   1 validation error for OT_IS_FORM_Settings
   form_settings
@@ -7,7 +7,15 @@
       For further information visit https://errors.pydantic.dev/X.Y/v/model_type
   '''
 # ---
-# name: test_is_form_rejects_multi_form_settings[system_form]
+# name: test_is_form_rejects_unsupported_form_settings[sorm]
+  '''
+  1 validation error for OT_IS_FORM_Settings
+  form_settings
+    Value error, The settings of the first-step algorithm must be exactly OT_FORM_Settings, not one of its subclasses, as the importance sampling uses only the design point; got an instance of OT_SORM_Settings. [type=value_error, input_value=OT_SORM_Settings(use_data...n.BREITUNG: 'Breitung'>), input_type=OT_SORM_Settings]
+      For further information visit https://errors.pydantic.dev/X.Y/v/value_error
+  '''
+# ---
+# name: test_is_form_rejects_unsupported_form_settings[system_form]
   '''
   1 validation error for OT_IS_FORM_Settings
   form_settings
