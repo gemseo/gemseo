@@ -49,10 +49,10 @@ if TYPE_CHECKING:
 
 
 @pytest.mark.parametrize(
-    ("penalties", "x_0", "xtol_abs", "n_sub_problems", "message"),
+    ("settings", "x_0", "xtol_abs", "n_sub_problems", "message"),
     [
         pytest.param(
-            [(JoinesHouckAdditivePenalty_Settings(tolerance=0.05), ("P",))],
+            {"strategy_settings": JoinesHouckAdditivePenalty_Settings(tolerance=0.05)},
             1.5,
             0.0,
             3,
@@ -60,7 +60,7 @@ if TYPE_CHECKING:
             id="convergence",
         ),
         pytest.param(
-            [(JoinesHouckAdditivePenalty_Settings(tolerance=0.05), ("P",))],
+            {"strategy_settings": JoinesHouckAdditivePenalty_Settings(tolerance=0.05)},
             1.0,
             0.0,
             3,
@@ -68,7 +68,7 @@ if TYPE_CHECKING:
             id="start_at_the_unpenalized_solution",
         ),
         pytest.param(
-            [(JoinesHouckAdditivePenalty_Settings(), ("P",))],
+            {},
             1.5,
             1.0,
             2,
@@ -76,7 +76,7 @@ if TYPE_CHECKING:
             id="stagnation_within_xtol_abs",
         ),
         pytest.param(
-            [(JoinesHouckAdditivePenalty_Settings(), ("Z",))],
+            {"penalties": ("Z",)},
             1.5,
             0.0,
             2,
@@ -84,7 +84,15 @@ if TYPE_CHECKING:
             id="unchanged_outer_iterate",
         ),
         pytest.param(
-            [],
+            {"penalties": ("Z",)},
+            1.5,
+            None,
+            max_iter,
+            "The maximum number of outer iterations is reached.",
+            id="unchanged_outer_iterate_without_xtol_abs",
+        ),
+        pytest.param(
+            {"penalties": ()},
             1.5,
             0.0,
             1,
@@ -92,7 +100,7 @@ if TYPE_CHECKING:
             id="no_penalty",
         ),
         pytest.param(
-            [(StaticAdditivePenalty_Settings(), ("P",))],
+            {"strategy_settings": StaticAdditivePenalty_Settings()},
             1.5,
             0.0,
             1,
@@ -100,10 +108,13 @@ if TYPE_CHECKING:
             id="static",
         ),
         pytest.param(
-            [
-                (StaticAdditivePenalty_Settings(), ("R",)),
-                (JoinesHouckAdditivePenalty_Settings(tolerance=0.05), ("P",)),
-            ],
+            {
+                "penalties": ("R", "P"),
+                "strategy_settings": StaticAdditivePenalty_Settings(),
+                "variable_strategy_settings": {
+                    "P": JoinesHouckAdditivePenalty_Settings(tolerance=0.05)
+                },
+            },
             1.5,
             0.0,
             3,
@@ -113,7 +124,7 @@ if TYPE_CHECKING:
     ],
 )
 def test_stopping_criteria(
-    penalties, x_0, xtol_abs, n_sub_problems, message, recorder
+    settings, x_0, xtol_abs, n_sub_problems, message, recorder
 ) -> None:
     r"""Check the number of sub-problems and the message of each stopping criterion.
 
@@ -121,20 +132,24 @@ def test_stopping_criteria(
     so $P = x^2 \le 0.05$ first holds for $k=3$,
     whatever the starting point,
     and the outer iterate moves by $0.5$ from the first sub-problem to the second.
-    The penalty $Z$ is zero, so the outer iterate does not move after the first one.
+    The penalty $Z$ is zero, so the outer iterate does not move after the first one,
+    which stops the run,
+    unless `xtol_abs` is `None`.
     The first outer iterate is not compared with the starting point,
     since the first sub-problem is unpenalized.
     The penalty $R = 10^{-3} x^2$ of a static strategy,
     converged from the start,
     shifts the solutions slightly,
-    so that the run stops when the dynamic strategy has converged too.
+    so that the run stops when the dynamic strategy of $P$,
+    named in `variable_strategy_settings`,
+    has converged too.
     """
     problem = create_problem()
     problem.design_space.set_current_value(array([x_0]))
     add_penalty(problem, "Z", lambda x: 0 * x, lambda x: 0 * x)
     add_penalty(problem, "R", lambda x: 1e-3 * x**2, lambda x: 2e-3 * x)
     result = PenaltyOptimizationForTest().execute(
-        problem, settings=create_settings(penalties, xtol_abs=xtol_abs)
+        problem, settings=create_settings(xtol_abs=xtol_abs, **settings)
     )
     assert len(recorder.sub_problems) == n_sub_problems
     assert result.message == message
@@ -201,7 +216,7 @@ def test_max_time(monkeypatch, recorder) -> None:
     result = PenaltyOptimizationForTest().execute(
         problem,
         settings=create_settings(
-            [(JoinesHouckAdditivePenalty_Settings(), ("S",))],
+            ("S",),
             sub_algorithm_settings=NELDER_MEAD_Settings(max_iter=9),
             max_time=0.05,
         ),
@@ -339,9 +354,10 @@ def test_warning_of_strategies_not_converged(
     add_penalty(problem, "C", lambda x: 0 * x + 1, lambda x: 0 * x)
     PenaltyOptimizationForTest().execute(
         problem,
-        settings=create_settings([
-            (JoinesHouckAdditivePenalty_Settings(tolerance=tolerance), (penalty,))
-        ]),
+        settings=create_settings(
+            (penalty,),
+            strategy_settings=JoinesHouckAdditivePenalty_Settings(tolerance=tolerance),
+        ),
     )
     assert_allclose(get_last_outer_iterate(problem), last_outer_iterate, atol=1e-6)
     assert {

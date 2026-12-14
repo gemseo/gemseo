@@ -1,7 +1,13 @@
 # serializer version: 1
+# name: test_variable_strategy_settings_unknown_names[incremental-with_penalties]
+  'The variable strategy settings name variables that IncrementalPenaltyOptimization does not penalize: c, e, x, z; the variables it penalizes are d, m, n.'
+# ---
+# name: test_variable_strategy_settings_unknown_names[incremental-without_penalty]
+  'The variable strategy settings name variables that IncrementalPenaltyOptimization does not penalize: c, x, z; it penalizes no variable.'
+# ---
 # name: test_variable_strategy_settings_unknown_names[sine-with_penalties]
-  'The variable strategy settings name variables that are neither integer variables nor discrete variables with several choices: c, x, z.'
+  'The variable strategy settings name variables that SinePenaltyOptimization does not penalize: c, x, z; the variables it penalizes are d, e, m, n.'
 # ---
 # name: test_variable_strategy_settings_unknown_names[sine-without_penalty]
-  'The variable strategy settings name variables that are neither integer variables nor discrete variables with several choices: c, x, z.'
+  'The variable strategy settings name variables that SinePenaltyOptimization does not penalize: c, x, z; it penalizes no variable.'
 # ---

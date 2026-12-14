@@ -27,10 +27,12 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     # static visibility for mypy / IDEs
+    from gemseo.space.encoding.incremental import SpaceIncrementalEncoding  # noqa: F401
     from gemseo.space.encoding.one_hot import SpaceOneHotEncoding  # noqa: F401
 
 # Class name -> defining submodule (lazy-loaded on attribute access).
 _name_to_location: Final[Mapping[str, str]] = MappingProxyType({
+    "SpaceIncrementalEncoding": "incremental",
     "SpaceOneHotEncoding": "one_hot",
 })
 

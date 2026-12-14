@@ -57,6 +57,9 @@ if TYPE_CHECKING:
     from gemseo.optimization.nlopt.settings.nlopt_slsqp_settings import (  # noqa: F401
         NLOPT_SLSQP_Settings,
     )
+    from gemseo.optimization.penalty.settings.incremental_penalty_optimization import (  # noqa: F401
+        IncrementalPenaltyOptimization_Settings,
+    )
     from gemseo.optimization.penalty.settings.sine_penalty_optimization import (  # noqa: F401
         SinePenaltyOptimization_Settings,
     )
@@ -122,6 +125,10 @@ _name_to_location: Final[Mapping[str, str]] = MappingProxyType({
     ),
     "INTERIOR_POINT_Settings": (
         "scipy_linprog.settings.highs_interior_point:INTERIOR_POINT_Settings"
+    ),
+    "IncrementalPenaltyOptimization_Settings": (
+        "penalty.settings.incremental_penalty_optimization:"
+        "IncrementalPenaltyOptimization_Settings"
     ),
     "JoinesHouckAdditivePenalty_Settings": (
         "penalty.strategy.settings.joines_houck_additive:"

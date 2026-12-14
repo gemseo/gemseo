@@ -21,6 +21,7 @@ from numpy.testing import assert_allclose
 
 from gemseo.optimization import COBYQA_Settings
 from gemseo.optimization import SLSQP_Settings
+from gemseo.optimization import StaticAdditivePenalty_Settings
 from gemseo.optimization.penalty.settings.base_penalty_optimization import (
     BasePenaltyOptimizationSettings,
 )
@@ -60,6 +61,21 @@ def test_default_settings() -> None:
     result = PenaltyOptimizationForTest().execute(problem)
     assert result.is_feasible
     assert result.optimizer_name == "PenaltyOptimizationForTest"
+
+
+def test_variable_strategy_settings_unknown_names(snapshot) -> None:
+    """Check that a run is refused when a named variable has no penalty.
+
+    The base class checks the names of `variable_strategy_settings`
+    against the ones its derived class binds the penalties to.
+    """
+    problem = create_problem()
+    settings = create_settings(
+        variable_strategy_settings=dict.fromkeys(
+            ("P", "x", "z"), StaticAdditivePenalty_Settings()
+        )
+    )
+    assert_run_refused(PenaltyOptimizationForTest(), problem, settings, snapshot)
 
 
 def test_scaling_threshold(snapshot) -> None:

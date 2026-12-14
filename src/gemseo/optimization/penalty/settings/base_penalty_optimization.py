@@ -19,8 +19,15 @@ from __future__ import annotations
 from typing import ClassVar
 
 from pydantic import Field
+from pydantic import NonNegativeFloat
 
 from gemseo.optimization.core.base_optimizer_settings import BaseOptimizerSettings
+from gemseo.optimization.penalty.strategy.settings.base_additive import (
+    BaseAdditivePenaltySettings,
+)
+from gemseo.optimization.penalty.strategy.settings.joines_houck_additive import (
+    JoinesHouckAdditivePenalty_Settings,
+)
 from gemseo.optimization.scipy_local.settings.slsqp import SLSQP_Settings
 from gemseo.util.typing import StrKeyMapping  # noqa: TC001
 
@@ -41,7 +48,8 @@ class BasePenaltyOptimizationSettings(BaseOptimizerSettings):
       the driver stops when it no longer changes, component by component,
       from one sub-problem to the next,
       in the coordinates of the space the driver iterates on,
-      encoded or not;
+      encoded or not,
+      unless `xtol_abs` is `None`;
     - `max_time` is checked between two sub-problems,
       so a run may exceed it by the duration of one sub-problem;
     - `relax_integer_variables` and `relax_discrete_variables`
@@ -104,4 +112,32 @@ which the driver defines,
 and the real ones are re-optimized without penalty,
 so that the constraints hold despite this projection.
 This last sub-problem does not count towards `max_iter`.""",
+    )
+
+    strategy_settings: BaseAdditivePenaltySettings = Field(
+        default_factory=JoinesHouckAdditivePenalty_Settings,
+        description="""The settings of the penalty strategy of the variables
+that `variable_strategy_settings` does not name.
+
+Without tolerance, the default,
+the strategy never converges
+and the driver solves up to `max_iter` sub-problems.""",
+    )
+
+    variable_strategy_settings: dict[str, BaseAdditivePenaltySettings] = Field(
+        default_factory=dict,
+        description="""The settings of the penalty strategies of some variables,
+bound to their names,
+so that their coefficients can increase at different rates.""",
+    )
+
+    xtol_abs: NonNegativeFloat | None = Field(
+        default=0.0,
+        description="""The absolute tolerance on the outer iterate.
+
+If `None`,
+the driver does not stop when the outer iterate no longer changes,
+whatever `xtol_rel`.
+A sub-problem may return its starting point
+and the next ones, with other coefficients, move it.""",
     )

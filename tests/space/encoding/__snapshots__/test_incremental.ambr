@@ -1,0 +1,40 @@
+# serializer version: 1
+# name: test_decode_not_finite[batch]
+  'SpaceIncrementalEncoding cannot decode increments with a NaN or infinite component, since the increments must be finite: d: [inf, 0.0]; i: [nan, 0.0, 0.0], [0.0, 0.0, inf].'
+# ---
+# name: test_decode_not_finite[infinite]
+  'SpaceIncrementalEncoding cannot decode increments with a NaN or infinite component, since the increments must be finite: d: [inf, 0.0].'
+# ---
+# name: test_decode_not_finite[nan]
+  'SpaceIncrementalEncoding cannot decode increments with a NaN or infinite component, since the increments must be finite: i: [nan, 0.0, 0.0].'
+# ---
+# name: test_decode_not_finite[opposite_infinities]
+  'SpaceIncrementalEncoding cannot decode increments with a NaN or infinite component, since the increments must be finite: i: [inf, -inf, 0.0].'
+# ---
+# name: test_encode_not_admissible
+  'SpaceIncrementalEncoding cannot encode values that are not admissible: d: [3.0] not in [1.0, 2.0, 4.0]; i: [0.5] not in [0.0, 1.0, 2.0, 3.0].'
+# ---
+# name: test_increments_name_taken
+  'SpaceIncrementalEncoding cannot name the increments of the encoded variables, since the design space has other variables with these names: d_increments.'
+# ---
+# name: test_infinite_bound
+  'SpaceIncrementalEncoding cannot encode an integer variable with an infinite bound, since its admissible values are the integers between its bounds: i, j.'
+# ---
+# name: test_more_than_max_n_admissible_values[default]
+  'SpaceIncrementalEncoding cannot encode an integer variable with more than 1000000 admissible values summed over its components, since each of them but one per component needs an increment; the variables with their numbers of admissible values: i (100000004), k (1000001); increase SpaceIncrementalEncoding.max_n_admissible_values to encode them.'
+# ---
+# name: test_more_than_max_n_admissible_values[scalar]
+  'SpaceIncrementalEncoding cannot encode an integer variable with more than 4 admissible values summed over its components, since each of them but one per component needs an increment; the variables with their numbers of admissible values: i (5); increase SpaceIncrementalEncoding.max_n_admissible_values to encode them.'
+# ---
+# name: test_more_than_max_n_admissible_values[vector]
+  'SpaceIncrementalEncoding cannot encode an integer variable with more than 4 admissible values summed over its components, since each of them but one per component needs an increment; the variables with their numbers of admissible values: i (6); increase SpaceIncrementalEncoding.max_n_admissible_values to encode them.'
+# ---
+# name: test_read_only_offset
+  'assignment destination is read-only'
+# ---
+# name: test_read_only_values
+  'assignment destination is read-only'
+# ---
+# name: test_too_large_bound
+  'SpaceIncrementalEncoding cannot encode an integer variable with a bound larger than 2**53 in absolute value, since its admissible values would not all be floating-point numbers exactly: i, j.'
+# ---

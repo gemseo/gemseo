@@ -250,9 +250,12 @@ class SpaceOneHotEncoding(BaseSpaceEncoding):
             raise ValueError(msg)
 
     @property
-    def encoded_names(self) -> frozenset[str]:
-        """The names of the variables this encoding replaces by weights."""
-        return frozenset(self.__name_to_encoded_variable)
+    def encoded_names(self) -> tuple[str, ...]:
+        """The names of the variables this encoding replaces by weights.
+
+        They are in the order of the original design space.
+        """
+        return tuple(self.__name_to_encoded_variable)
 
     @staticmethod
     def __scatter_components(

@@ -16,35 +16,10 @@
 
 from __future__ import annotations
 
-from pydantic import Field
-
 from gemseo.optimization.penalty.settings.base_penalty_optimization import (
     BasePenaltyOptimizationSettings,
-)
-from gemseo.optimization.penalty.strategy.settings.base_additive import (
-    BaseAdditivePenaltySettings,
-)
-from gemseo.optimization.penalty.strategy.settings.joines_houck_additive import (
-    JoinesHouckAdditivePenalty_Settings,
 )
 
 
 class SinePenaltyOptimization_Settings(BasePenaltyOptimizationSettings):  # noqa: N801
     """The settings of the sine penalty optimization driver."""
-
-    strategy_settings: BaseAdditivePenaltySettings = Field(
-        default_factory=JoinesHouckAdditivePenalty_Settings,
-        description="""The settings of the penalty strategy of the variables
-that `variable_strategy_settings` does not name.
-
-Without tolerance, the default,
-the strategy never converges
-and the driver solves up to `max_iter` sub-problems.""",
-    )
-
-    variable_strategy_settings: dict[str, BaseAdditivePenaltySettings] = Field(
-        default_factory=dict,
-        description="""The settings of the penalty strategies of some variables,
-bound to their names,
-so that their coefficients can increase at different rates.""",
-    )

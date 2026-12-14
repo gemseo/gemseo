@@ -23,9 +23,6 @@ from numpy.testing import assert_allclose
 from gemseo.core.function.array_function import ArrayFunction
 from gemseo.optimization import L_BFGS_B_Settings
 from gemseo.optimization import OptimizationProblem
-from gemseo.optimization.penalty.strategy.settings.joines_houck_additive import (
-    JoinesHouckAdditivePenalty_Settings,
-)
 from gemseo.space import DesignSpace
 
 from .helper import PenaltyOptimizationForTest
@@ -44,8 +41,7 @@ def test_sub_driver_not_handling_constraints(constraint_type, snapshot) -> None:
     objective = problem.objective
     add_constraint(problem, constraint_type)
     settings = PenaltyOptimizationForTest_Settings(
-        sub_algorithm_settings=L_BFGS_B_Settings(),
-        penalties=[(JoinesHouckAdditivePenalty_Settings(), ("P",))],
+        sub_algorithm_settings=L_BFGS_B_Settings(), penalties=("P",)
     )
     assert_run_refused(PenaltyOptimizationForTest(), problem, settings, snapshot)
     assert not objective.calls
@@ -80,7 +76,7 @@ def test_no_feasible_point(caplog) -> None:
         constraint_type="ineq",
     )
     result = PenaltyOptimizationForTest().execute(
-        problem, settings=create_settings([], max_iter=1)
+        problem, settings=create_settings((), max_iter=1)
     )
     assert not result.is_feasible
     assert (
@@ -158,7 +154,7 @@ def test_default_tolerances_of_the_sub_driver() -> None:
         ),
         constraint_type="eq",
     )
-    result = PenaltyOptimizationForTest().execute(problem, settings=create_settings([]))
+    result = PenaltyOptimizationForTest().execute(problem, settings=create_settings(()))
     assert_allclose(result.f_opt, -(2**0.5), atol=1e-6)
     assert abs(result.constraint_values["h"][0]) < 1e-6
 
@@ -184,7 +180,7 @@ def test_tolerance_of_the_driver_passed_to_the_sub_driver() -> None:
         constraint_type="ineq",
     )
     result = PenaltyOptimizationForTest().execute(
-        problem, settings=create_settings([], ineq_tolerance=1e-14)
+        problem, settings=create_settings((), ineq_tolerance=1e-14)
     )
     assert result.is_feasible
 

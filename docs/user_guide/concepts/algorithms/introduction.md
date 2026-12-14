@@ -226,7 +226,7 @@ with respect to the encoded variables.
 | Jacobians              | mapped by the chain rule     | not mapped                   |
 | Constraints            | none                         | on the encoded variables     |
 | Chaining               | yes                          | no                           |
-| Applied by the drivers | relaxation and normalization | none                         |
+| Applied by the drivers | relaxation and normalization | by some penalty drivers      |
 
 The transformations are chained by
 [SpaceComposition][gemseo.space.transformation.SpaceComposition].
@@ -234,7 +234,17 @@ The encodings are defined in
 [`gemseo.space.encoding`][gemseo.space.encoding];
 [SpaceOneHotEncoding][gemseo.space.encoding.SpaceOneHotEncoding]
 replaces each discrete or catalog variable by weights,
-one per choice or alternative.
+one per choice or alternative,
+and [SpaceIncrementalEncoding][gemseo.space.encoding.SpaceIncrementalEncoding]
+replaces each component of an integer or discrete variable by increments,
+whose sum, weighted by the differences between consecutive admissible values,
+gives the value of the component
+when added to its lowest admissible value.
+A penalty driver may iterate on an encoded space,
+evaluating the functions at a relaxed value of the original space
+that a differentiable map, given by the driver, computes from the encoded variables,
+as [IncrementalPenaltyOptimization][gemseo.optimization.penalty.incremental_penalty_optimization.IncrementalPenaltyOptimization]
+does.
 
 ## Settings { #concept-algorithm-settings }
 

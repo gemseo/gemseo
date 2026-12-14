@@ -168,8 +168,9 @@ def test_starting_point_of_sub_problems(recorder) -> None:
 def test_several_strategies_and_penalties(recorder) -> None:
     r"""Check three strategies, one of them handling two penalties.
 
-    With $P = x^2$ and $Q = 0.5 x^2$ handled by a dynamic strategy
+    With $P = x^2$ and $Q = 0.5 x^2$ handled by the shared dynamic strategy
     with $\mu_k = (k-1)^2$,
+    and the penalties named in `variable_strategy_settings`,
     $S = x^2$ by a dynamic strategy with $\nu_k = 0.5 (k-1)$
     and $R = 10^{-3} x^2$ by a static strategy with the coefficient 2,
     the sub-problem $k$ minimizes
@@ -182,11 +183,13 @@ def test_several_strategies_and_penalties(recorder) -> None:
     add_penalty(problem, "R", lambda x: 1e-3 * x**2, lambda x: 2e-3 * x)
     PenaltyOptimizationForTest().execute(
         problem,
-        settings=create_settings([
-            (JoinesHouckAdditivePenalty_Settings(), ("P", "Q")),
-            (JoinesHouckAdditivePenalty_Settings(C=0.5, alpha=1.0), ("S",)),
-            (StaticAdditivePenalty_Settings(coefficient=2.0), ("R",)),
-        ]),
+        settings=create_settings(
+            ("P", "Q", "S", "R"),
+            variable_strategy_settings={
+                "S": JoinesHouckAdditivePenalty_Settings(C=0.5, alpha=1.0),
+                "R": StaticAdditivePenalty_Settings(coefficient=2.0),
+            },
+        ),
     )
     assert len(recorder.sub_problems) == max_iter
     history = recorder.coefficient_history
@@ -307,7 +310,7 @@ def test_penalty_of_a_previous_run_not_reused() -> None:
         lambda x: 2 * (x - reference[0]),
     )
     settings = create_settings(
-        [(StaticAdditivePenalty_Settings(), ("prox",))], max_iter=2
+        ("prox",), strategy_settings=StaticAdditivePenalty_Settings(), max_iter=2
     )
     result = PenaltyOptimizationForTest().execute(problem, settings=settings)
     assert_allclose(result.x_opt, [0.5], atol=1e-6)

@@ -24,9 +24,6 @@ from scipy.sparse import csr_matrix
 
 from gemseo.core.function.array_function import ArrayFunction
 from gemseo.optimization import OptimizationProblem
-from gemseo.optimization.penalty.strategy.settings.joines_houck_additive import (
-    JoinesHouckAdditivePenalty_Settings,
-)
 from gemseo.optimization.penalty.strategy.settings.static_additive import (
     StaticAdditivePenalty_Settings,
 )
@@ -85,9 +82,7 @@ def test_jacobian_of_a_penalty_created_by_the_driver(recorder) -> None:
     problem.differentiation_method = problem.DifferentiationMethod.FINITE_DIFFERENCES
     driver = PenaltyOptimizationForTest()
     penalty = CountingFunction(compute_penalty, "Q", jac=compute_penalty_jacobian)
-    driver._create_penalties = lambda problem: [
-        (JoinesHouckAdditivePenalty_Settings(), [penalty])
-    ]
+    driver._create_variable_penalties = lambda problem: {"x": [penalty]}
     driver.execute(problem, settings=create_settings())
     driver_points = get_points(recorder.database)
     assert len(objective.calls) > len(driver_points)
@@ -106,25 +101,28 @@ def test_penalty_named_as_a_function(names, snapshot) -> None:
     add_constraint(problem, "ineq")
     add_penalty(problem, "o", lambda x: 3 * x, lambda x: array([[3.0]]))
     driver = PenaltyOptimizationForTest()
-    driver._create_penalties = lambda problem: [
-        (
-            StaticAdditivePenalty_Settings(),
-            [ArrayFunction(compute_penalty, name=name) for name in names],
-        )
-    ]
-    assert_run_refused(driver, problem, create_settings([]), snapshot)
+    driver._create_variable_penalties = lambda problem: {
+        "x": [ArrayFunction(compute_penalty, name=name) for name in names]
+    }
+    assert_run_refused(driver, problem, create_settings(()), snapshot)
     assert not objective.calls
 
 
 def test_penalty_in_two_strategies(snapshot) -> None:
-    """Check that a penalty cannot be handled by two strategies."""
+    """Check that a penalty cannot be handled by two strategies.
+
+    The penalty is bound to two names,
+    one of them named in `variable_strategy_settings`.
+    """
     problem = create_problem()
     objective = problem.objective
-    settings = create_settings([
-        (JoinesHouckAdditivePenalty_Settings(), ("P",)),
-        (StaticAdditivePenalty_Settings(), ("P",)),
-    ])
-    assert_run_refused(PenaltyOptimizationForTest(), problem, settings, snapshot)
+    driver = PenaltyOptimizationForTest()
+    penalty = problem.observables.get_from_name("P", get_original=True)
+    driver._create_variable_penalties = lambda problem: {"x": [penalty], "y": [penalty]}
+    settings = create_settings(
+        (), variable_strategy_settings={"y": StaticAdditivePenalty_Settings()}
+    )
+    assert_run_refused(driver, problem, settings, snapshot)
     assert not objective.calls
 
 
@@ -136,7 +134,7 @@ def test_complex_step_with_force_real() -> None:
     problem.differentiation_method = problem.DifferentiationMethod.COMPLEX_STEP
     PenaltyOptimizationForTest().execute(
         problem,
-        settings=create_settings([(StaticAdditivePenalty_Settings(), ("P",))]),
+        settings=create_settings(strategy_settings=StaticAdditivePenalty_Settings()),
     )
     assert_allclose(get_last_outer_iterate(problem), 0.5, atol=1e-6)
 
@@ -162,7 +160,7 @@ def test_differentiation_step_relative_to_the_range() -> None:
     problem = OptimizationProblem(design_space)
     problem.objective = ArrayFunction(lambda x: (x / 1e-6 - 0.3) ** 2, name="f")
     problem.differentiation_method = problem.DifferentiationMethod.FINITE_DIFFERENCES
-    result = PenaltyOptimizationForTest().execute(problem, settings=create_settings([]))
+    result = PenaltyOptimizationForTest().execute(problem, settings=create_settings(()))
     assert_allclose(result.x_opt, 0.3e-6, rtol=1e-3)
 
 
@@ -228,7 +226,7 @@ def test_sparse_jacobian_of_a_penalty(sparse_class) -> None:
             compute_penalty,
             lambda x, create_jacobian=create_jacobian: create_jacobian(2 * x[None, :]),
         )
-        settings = create_settings([(JoinesHouckAdditivePenalty_Settings(), ("S",))])
+        settings = create_settings(("S",))
         results.append(PenaltyOptimizationForTest().execute(problem, settings=settings))
 
     assert_allclose(results[0].x_opt, results[1].x_opt)
