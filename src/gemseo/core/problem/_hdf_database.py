@@ -25,8 +25,11 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
+from dataclasses import dataclass
+from dataclasses import field
 from enum import StrEnum
 from enum import auto
+from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
 from typing import Final
@@ -44,14 +47,17 @@ from gemseo.space._design.constants import design_space_group
 from gemseo.space._design.io import check_catalogs_are_hdf_writable
 from gemseo.space._design.io import check_catalogs_are_unchanged
 from gemseo.space._design.io import check_stored_catalogs_are_unchanged
+from gemseo.util.hashable_ndarray import HashableNdarray
 from gemseo.util.hdf5 import get_hdf5_group
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+    from collections.abc import MutableMapping
+
     from numpy.typing import ArrayLike
 
     from gemseo.core.problem.database import Database
     from gemseo.core.problem.database import DatabaseValueType
-    from gemseo.util.hashable_ndarray import HashableNdarray
     from gemseo.util.typing import StringArray
     from gemseo.util.typing import StrKeyMapping
     from gemseo.util.typing import StrPath
@@ -70,6 +76,60 @@ logger = logging.getLogger(__name__)
 
 _relaxed_variable_names_attr: Final[str] = "relaxed_variable_names"
 """The name of the HDF attribute holding `Database.relaxed_variable_names`."""
+
+
+def _read_input_values(
+    design_vars_grp: h5py.Group,
+    indices: Iterable[int],
+    input_to_index: MutableMapping[HashableNdarray, int],
+) -> list[HashableNdarray]:
+    """Read the input values of HDF entries and record their index.
+
+    The first occurrence of an input value wins, as when reading the file.
+
+    Args:
+        design_vars_grp: The HDF group of the input values.
+        indices: The indices of the entries to read.
+        input_to_index: The map from the input values to their index in the group,
+            updated in place.
+
+    Returns:
+        The input values of the entries, in the order of `indices`.
+    """
+    input_values = []
+    for index in indices:
+        input_value = HashableNdarray(array(design_vars_grp[str(index)]))
+        input_to_index.setdefault(input_value, index)
+        input_values.append(input_value)
+
+    return input_values
+
+
+@dataclass
+class _GroupIndex:
+    """The cached index of an HDF group."""
+
+    group_id: tuple[str, str]
+    """The resolved absolute path of the file and the name of the group."""
+
+    input_to_index: dict[HashableNdarray, int] = field(default_factory=dict)
+    """The index in the HDF group of each input value."""
+
+    n_entries: int = 0
+    """The number of HDF entries of the group already read or written."""
+
+    next_index: int = 0
+    """The index at which the next new entry of the group is written.
+
+    This is `n_entries`, except for a group whose entry names have gaps.
+    """
+
+    pending_arrays: dict[int, HashableNdarray] = field(default_factory=dict)
+    """The input values stored since the last export to the group.
+
+    The keys are the hashes of the arrays.
+    They are used to check quickly whether an array is already stored.
+    """
 
 
 class HDFDatabase:
@@ -145,17 +205,6 @@ class HDFDatabase:
         ARR = auto()
         """A NumPy array."""
 
-    __pending_arrays: dict[int, HashableNdarray]
-    """A buffer of input values.
-
-    To temporary save the last input values that have been stored before calling
-    `to_group()`.
-    It is used to append the exported HDF file.
-    The keys are the arrays hashes, they are used to check whether an array is already
-    stored. This is way much faster than using a list of arrays when checking
-    membership.
-    """
-
     __non_design_space_warned: bool
     """Whether the warning about a non-design space input space has been emitted.
 
@@ -164,9 +213,165 @@ class HDFDatabase:
     make the warning fire on every call to `to_group()`.
     """
 
+    __group_index: _GroupIndex | None
+    """The index of the last HDF group appended to, if any.
+
+    Only the index of a group of a file on disk is cached,
+    and a new one evicts the previous one,
+    to bound the memory and the cost of `add_pending_array()`.
+    A full export to this group rebuilds it.
+    """
+
     def __init__(self) -> None:  # noqa:D107
-        self.__pending_arrays = {}
         self.__non_design_space_warned = False
+        self.__group_index = None
+
+    def __getstate__(self) -> dict[str, Any]:
+        # The cached index is bound to the file of this instance,
+        # a copy of the database must not use it.
+        state = self.__dict__.copy()
+        state["_HDFDatabase__group_index"] = None
+        return state
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        # The previous layout had no cached index
+        # but a dictionary of pending arrays bound to no file.
+        # Dropping it is safe:
+        # with no cached index, the next append reads the whole group.
+        state = state.copy()
+        state.pop("_HDFDatabase__pending_arrays", None)
+        state.setdefault("_HDFDatabase__group_index", None)
+        self.__dict__.update(state)
+
+    @staticmethod
+    def __get_group_id(group: h5py.Group) -> tuple[str, str]:
+        """Return the identifier of an HDF group.
+
+        Args:
+            group: The open HDF group.
+
+        Returns:
+            The resolved absolute path of the file and the name of the group.
+        """
+        return str(Path(group.file.filename).resolve()), group.name
+
+    def __index_group(
+        self,
+        database: Database,
+        group: h5py.Group,
+        design_vars_grp: h5py.Group,
+        keys_group: h5py.Group,
+    ) -> tuple[_GroupIndex, list[HashableNdarray]]:
+        """Index the input values of an HDF group and return those to export.
+
+        When the cached index is the one of the group
+        and the group holds at least as many entries as already read or written,
+        only the entries added to the group since the last call are read
+        and the input values to export are those stored since the last export
+        to the group.
+        If the names of these new entries are not the consecutive ones
+        following the last indexed one,
+        e.g. because another writer added entries,
+        all the entries of the group are read.
+
+        Otherwise,
+        e.g. when the cached index is not the one of the group
+        or when the group shrank because another database was exported to the file,
+        all the entries of the group are read
+        and the input values to export are those of the database,
+        in the order of the database,
+        that are not in the group,
+        or whose entry in the group lacks outputs of the database,
+        or that were stored since the last export to the group.
+
+        The new index is cached if the file is on disk,
+        otherwise it is only used for this call.
+        The cache is only updated once the entries are read.
+
+        Args:
+            database: The database to export.
+            group: The open HDF group.
+            design_vars_grp: The design variables group of `group`.
+            keys_group: The group of the output names of `group`.
+
+        Returns:
+            The index of the group and the input values to export.
+        """
+        group_id = self.__get_group_id(group)
+        n_entries = len(design_vars_grp)
+        group_index = self.__group_index
+        pending_arrays = {}
+        if group_index is not None and group_index.group_id == group_id:
+            # A pending array may outlive `Database.clear()`.
+            pending_arrays = group_index.pending_arrays
+            pending_input_values = [
+                array_ for array_ in pending_arrays.values() if array_ in database
+            ]
+            if n_entries >= group_index.n_entries:
+                # The entries added since the last call follow the last indexed one,
+                # so only their expected names are looked up,
+                # rather than scanning all the names of the group.
+                n_new = n_entries - group_index.n_entries
+                new_indices = range(
+                    group_index.next_index, group_index.next_index + n_new
+                )
+                if all(str(index) in design_vars_grp for index in new_indices):
+                    _read_input_values(
+                        design_vars_grp, new_indices, group_index.input_to_index
+                    )
+                    group_index.n_entries = n_entries
+                    group_index.next_index += n_new
+                    return group_index, pending_input_values
+        else:
+            pending_input_values = []
+
+        # Older versions of GEMSEO could leave gaps in the entry names.
+        indices = sorted(int(name) for name in design_vars_grp if name.isdecimal())
+        input_to_index = {}
+        _read_input_values(design_vars_grp, indices, input_to_index)
+        group_index = _GroupIndex(
+            group_id,
+            input_to_index,
+            n_entries,
+            indices[-1] + 1 if indices else 0,
+            pending_arrays,
+        )
+        if group.file.driver not in ("fileobj", "core"):
+            # The name of such a file is not an identifier of the file.
+            self.__group_index = group_index
+
+        # An entry of the file can lack outputs of the database
+        # that are no longer pending, e.g. after an export to another file.
+        pending_input_value_set = set(pending_input_values)
+        return group_index, [
+            input_value
+            for input_value, output_values in database.items()
+            if input_value in pending_input_value_set
+            or input_value not in input_to_index
+            or self.__lacks_outputs(
+                keys_group, input_to_index[input_value], output_values
+            )
+        ]
+
+    @staticmethod
+    def __lacks_outputs(
+        keys_group: h5py.Group, index: int, output_values: DatabaseValueType
+    ) -> bool:
+        """Check whether an HDF entry lacks some outputs.
+
+        Args:
+            keys_group: The HDF group of the output names.
+            index: The index of the HDF entry.
+            output_values: The output values expected in the HDF entry.
+
+        Returns:
+            Whether the HDF entry lacks some of the outputs.
+        """
+        output_names = keys_group.get(str(index))
+        if output_names is None:
+            return False
+
+        return not output_values.keys() <= {name.decode() for name in output_names}
 
     @staticmethod
     def __to_real(data: ArrayLike) -> ndarray:
@@ -572,30 +777,54 @@ class HDFDatabase:
         design_vars_grp = group.require_group("x")
         keys_group = group.require_group("k")
         values_group = group.require_group("v")
+        group_id = self.__get_group_id(group)
 
-        # The append mode loops over the last stored entries in order to
-        # check whether some new outputs have been added.
-        # However, if the hdf file has been re-written by a previous function
-        # (such as OptimizationProblem.to_file),
-        # there is no existing database inside the hdf file.
-        # In such case, we have to check whether the design
-        # variables group exists because otherwise the function tries to
-        # append something empty.
-        if append and len(design_vars_grp) != 0:
-            pending_arrays = tuple(self.__pending_arrays.values())
-            # The pending arrays are the latest entries of the database,
-            # except after loading a file, where they are all the entries,
-            # so find all the indices in a single pass over the entries.
-            for input_values, index_dataset in zip(
-                pending_arrays, database._get_indices(pending_arrays), strict=True
-            ):
-                output_values = database[input_values]
-
-                if str(index_dataset) in design_vars_grp:
-                    self.__append_hdf_output(
-                        index_dataset, keys_group, values_group, output_values
-                    )
-                else:
+        # A failed export leaves the group in an unknown state,
+        # so the next append must read the whole group again
+        # instead of trusting an index that counts entries never written.
+        try:
+            # The append mode loops over the input values returned by `__index_group()`:
+            # the entries stored since the last export to the group,
+            # or the entries of the database that the group lacks.
+            # Each one is matched by input value with the entries of the file:
+            # a known input value gets its missing outputs added,
+            # any other one is written after the last entry of the file.
+            # However, if the hdf file has been re-written by a previous function
+            # (such as OptimizationProblem.to_file),
+            # there is no existing database inside the hdf file.
+            # In such case, we have to check whether the design
+            # variables group exists because otherwise the function tries to
+            # append something empty.
+            if append and len(design_vars_grp) != 0:
+                group_index, input_values_to_export = self.__index_group(
+                    database, group, design_vars_grp, keys_group
+                )
+                for input_values in input_values_to_export:
+                    output_values = database[input_values]
+                    index_dataset = group_index.input_to_index.get(input_values)
+                    if index_dataset is None:
+                        index_dataset = group_index.next_index
+                        self.__create_hdf_input_output(
+                            index_dataset,
+                            design_vars_grp,
+                            keys_group,
+                            values_group,
+                            input_values,
+                            output_values,
+                        )
+                        group_index.input_to_index[input_values] = index_dataset
+                        group_index.n_entries += 1
+                        group_index.next_index += 1
+                    else:
+                        self.__append_hdf_output(
+                            index_dataset, keys_group, values_group, output_values
+                        )
+            else:
+                # A full export only rebuilds the cached index of this group.
+                input_to_index = {}
+                for index_dataset, (input_values, output_values) in enumerate(
+                    database.items()
+                ):
                     self.__create_hdf_input_output(
                         index_dataset,
                         design_vars_grp,
@@ -604,53 +833,52 @@ class HDFDatabase:
                         input_values,
                         output_values,
                     )
-        else:
-            for index_dataset, (input_values, output_values) in enumerate(
-                database.items()
-            ):
-                self.__create_hdf_input_output(
-                    index_dataset,
-                    design_vars_grp,
-                    keys_group,
-                    values_group,
-                    input_values,
-                    output_values,
+                    input_to_index.setdefault(input_values, index_dataset)
+
+                group_index = self.__group_index
+                if group_index is not None and group_index.group_id == group_id:
+                    group_index.input_to_index = input_to_index
+                    group_index.n_entries = group_index.next_index = len(database)
+
+            input_space = database.input_space
+            if input_space and (not append or design_space_group not in group):
+                try:
+                    input_space._to_hdf_group(group)
+                except NotImplementedError:
+                    if not self.__non_design_space_warned:
+                        # The design space group is never created in this case,
+                        # so this warning is emitted once and not on every append.
+                        logger.warning(
+                            "The %s cannot be written to the HDF file %s "
+                            "because it is not a design space; "
+                            "the database is written without it.",
+                            type(input_space).__name__,
+                            group.file.filename,
+                        )
+                        self.__non_design_space_warned = True
+
+            # Merged with whatever the file already holds,
+            # rather than overwritten, when appending,
+            # so that appending twice does not drop the names a first export
+            # wrote and this database does not carry in memory.
+            relaxed_variable_names = set(database.relaxed_variable_names)
+            if append:
+                relaxed_variable_names.update(
+                    name.decode() if isinstance(name, bytes) else name
+                    for name in group.attrs.get(_relaxed_variable_names_attr, ())
                 )
 
-        input_space = database.input_space
-        if input_space and (not append or design_space_group not in group):
-            try:
-                input_space._to_hdf_group(group)
-            except NotImplementedError:
-                if not self.__non_design_space_warned:
-                    # The design space group is never created in this case,
-                    # so this warning is emitted once and not on every append.
-                    logger.warning(
-                        "The %s cannot be written to the HDF file %s "
-                        "because it is not a design space; "
-                        "the database is written without it.",
-                        type(input_space).__name__,
-                        group.file.filename,
-                    )
-                    self.__non_design_space_warned = True
+            if relaxed_variable_names:
+                group.attrs[_relaxed_variable_names_attr] = array(
+                    sorted(relaxed_variable_names), dtype=bytes_
+                )
 
-        # Merged with whatever the file already holds,
-        # rather than overwritten, when appending,
-        # so that appending twice does not drop the names a first export
-        # wrote and this database does not carry in memory.
-        relaxed_variable_names = set(database.relaxed_variable_names)
-        if append:
-            relaxed_variable_names.update(
-                name.decode() if isinstance(name, bytes) else name
-                for name in group.attrs.get(_relaxed_variable_names_attr, ())
-            )
-
-        if relaxed_variable_names:
-            group.attrs[_relaxed_variable_names_attr] = array(
-                sorted(relaxed_variable_names), dtype=bytes_
-            )
-
-        self.__pending_arrays.clear()
+            group_index = self.__group_index
+            if group_index is not None and group_index.group_id == group_id:
+                group_index.pending_arrays.clear()
+        except BaseException:
+            self.__group_index = None
+            raise
 
     @staticmethod
     def update_from_file(
@@ -773,14 +1001,24 @@ class HDFDatabase:
 
         return {}
 
+    def clear_pending_arrays(self) -> None:
+        """Forget the arrays recorded for later exporting to disk."""
+        group_index = self.__group_index
+        if group_index is not None:
+            group_index.pending_arrays.clear()
+
     def add_pending_array(self, data: HashableNdarray) -> None:
         """Record an array for later exporting to disk.
 
         Args:
             data: The data to be exported.
         """
+        group_index = self.__group_index
+        if group_index is None:
+            return
+
         data_hash = hash(data)
-        existing_array = self.__pending_arrays.get(data_hash)
+        existing_array = group_index.pending_arrays.get(data_hash)
         if existing_array is None or not array_equal(
             data.wrapped_array, existing_array.wrapped_array
         ):
@@ -788,4 +1026,4 @@ class HDFDatabase:
             # (until the next to_group()), so it must not alias a caller-owned,
             # potentially mutable array.
             data.copy_wrapped_array()
-            self.__pending_arrays[data_hash] = data
+            group_index.pending_arrays[data_hash] = data

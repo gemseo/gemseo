@@ -1257,7 +1257,11 @@ class EvaluationProblem(BaseProblem, Generic[_SpaceT]):
         Args:
             file_path: The HDF file path.
             append: Whether to append the data to the file if not empty.
-                Otherwise,
+                If `True`,
+                an entry whose input value is already in the file
+                gets its missing output values added
+                and the other entries are added after the last entry of the file.
+                If `False`,
                 overwrite data.
             hdf_node_path: The path of the HDF node
                 in which the evaluation problem should be exported.
