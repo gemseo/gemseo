@@ -2654,9 +2654,9 @@ def test_reformulate_with_slack_variables(constrained_problem) -> None:
         + next(constrained_problem.constraints.get_inequality_constraints()).dim
     )
     assert len(
-        list(reformulated_problem.constraints.get_equality_constraints())
-    ) == len(tuple(reformulated_problem.constraints.get_equality_constraints())) + len(
-        list(reformulated_problem.constraints.get_inequality_constraints())
+        tuple(reformulated_problem.constraints.get_equality_constraints())
+    ) == len(tuple(constrained_problem.constraints.get_equality_constraints())) + len(
+        tuple(constrained_problem.constraints.get_inequality_constraints())
     )
 
 
@@ -2692,6 +2692,143 @@ def test_reformulate_with_slack_variables_substring_design_variable_name() -> No
         value_2
     )
     assert_array_equal(equality_constraint.jac(value_1), [0.0, 1.0, -1.0])
+
+
+@pytest.fixture
+def problem_with_slack_variables() -> OptimizationProblem:
+    """A problem with a vector and a scalar inequality constraint, with slack variables.
+
+    Its design vector is the concatenation of
+    `x`, `slack_variable_g` and `slack_variable_h`.
+    """
+    design_space = DesignSpace()
+    design_space.add_real_variable("x", size=2, value=0.5)
+    problem = OptimizationProblem(design_space)
+    problem.objective = ArrayFunction(lambda x: x @ x, "f", jac=lambda x: 2 * x)
+    problem.add_constraint(
+        ArrayFunction(lambda x: x - 0.2, "g", jac=lambda x: np.eye(2)),
+        constraint_type=problem.ConstraintType.INEQ,
+    )
+    problem.add_constraint(
+        ArrayFunction(lambda x: x.sum(), "h", jac=lambda x: ones(2)),
+        constraint_type=problem.ConstraintType.INEQ,
+    )
+    return problem.get_reformulated_problem_with_slack_variables()
+
+
+@pytest.mark.parametrize(
+    ("index", "expected"), [(0, [0.4, 0.8]), (1, 1.6)], ids=["vector", "scalar"]
+)
+def test_reformulate_with_slack_variables_constraint_value(
+    problem_with_slack_variables, index, expected
+) -> None:
+    """Check the value of a reformulated inequality constraint.
+
+    Each component of the constraint is offset
+    by the matching component of its slack variable.
+    """
+    constraint = problem_with_slack_variables.constraints[index]
+
+    value = constraint.evaluate(array([0.5, 0.7, -0.1, -0.3, -0.4]))
+
+    assert_allclose(value, expected)
+
+
+@pytest.mark.parametrize(
+    ("index", "expected"),
+    [
+        (0, [[1.0, 0.0, -1.0, 0.0, 0.0], [0.0, 1.0, 0.0, -1.0, 0.0]]),
+        (1, [1.0, 1.0, 0.0, 0.0, -1.0]),
+    ],
+    ids=["vector", "scalar"],
+)
+def test_reformulate_with_slack_variables_constraint_jacobian(
+    problem_with_slack_variables, index, expected
+) -> None:
+    """Check the Jacobian of a reformulated inequality constraint."""
+    constraint = problem_with_slack_variables.constraints[index]
+
+    jacobian = constraint.jac(array([0.5, 0.7, -0.1, -0.3, -0.4]))
+
+    assert_array_equal(jacobian, expected)
+
+
+def test_reformulate_with_slack_variables_objective_jacobian(
+    problem_with_slack_variables,
+) -> None:
+    """Check that the Jacobian of the objective is zero for the slack variables."""
+    objective = problem_with_slack_variables.objective
+
+    jacobian = objective.jac(array([0.5, 0.7, -0.1, -0.3, -0.4]))
+
+    assert_array_equal(jacobian, [1.0, 1.4, 0.0, 0.0, 0.0])
+
+
+@pytest.fixture
+def finite_difference_problem() -> OptimizationProblem:
+    """A problem approximating its derivatives by finite differences.
+
+    Its differentiation step and its constraint tolerances
+    differ from the default ones.
+    """
+    design_space = DesignSpace()
+    design_space.add_real_variable("x", lower_bound=-2.0, upper_bound=2.0, value=0.0)
+    problem = OptimizationProblem(
+        design_space,
+        differentiation_method=OptimizationProblem.DifferentiationMethod.FINITE_DIFFERENCES,
+        differentiation_step=1e-6,
+    )
+    problem.tolerances.equality = 1e-6
+    problem.tolerances.inequality = 1e-7
+    problem.objective = ArrayFunction(lambda x: (x[0] - 1.0) ** 2, "f")
+    problem.add_constraint(
+        ArrayFunction(lambda x: x - 0.5, "g"),
+        constraint_type=problem.ConstraintType.INEQ,
+    )
+    return problem
+
+
+def test_reformulate_with_slack_variables_settings(finite_difference_problem) -> None:
+    """Check that the reformulated problem keeps the settings of the original one."""
+    finite_difference_problem.parallel_differentiation = True
+    finite_difference_problem.parallel_differentiation_options = {"n_processes": 2}
+
+    problem = finite_difference_problem.get_reformulated_problem_with_slack_variables()
+
+    assert (
+        problem.differentiation_method
+        == OptimizationProblem.DifferentiationMethod.FINITE_DIFFERENCES
+    )
+    assert problem.differentiation_step == 1e-6
+    assert problem.parallel_differentiation
+    assert problem.parallel_differentiation_options == {"n_processes": 2}
+    assert problem.tolerances.equality == 1e-6
+    assert problem.tolerances.inequality == 1e-7
+
+
+def test_reformulate_with_slack_variables_finite_differences(
+    finite_difference_problem,
+) -> None:
+    """Check that a gradient-based algorithm solves a reformulated problem.
+
+    The original problem approximates its derivatives by finite differences.
+    """
+    problem = finite_difference_problem.get_reformulated_problem_with_slack_variables()
+
+    result = execute_algo(problem, algo_name="SLSQP", max_iter=50)
+
+    assert result.x_opt[0] == pytest.approx(0.5, abs=1e-6)
+
+
+def test_reformulate_with_slack_variables_without_current_value(snapshot) -> None:
+    """Check the error raised when the design space has no current value."""
+    design_space = DesignSpace()
+    design_space.add_real_variable("x")
+    problem = OptimizationProblem(design_space)
+    problem.objective = ArrayFunction(lambda x: x, "f")
+
+    with assert_exception(ValueError, snapshot):
+        problem.get_reformulated_problem_with_slack_variables()
 
 
 @pytest.mark.parametrize("value", [0.5, None])

@@ -24,10 +24,13 @@ from numpy import array
 from numpy import ones
 from numpy import zeros
 from scipy.optimize import rosen
+from scipy.optimize import rosen_der
+from scipy.sparse import csr_matrix
 
 from gemseo.core.function.array_function import ArrayFunction
 from gemseo.core.function.discipline_adapter_generator import DisciplineAdapterGenerator
 from gemseo.core.function.linear_composite_function import LinearCompositeFunction
+from gemseo.core.function.linear_function import LinearFunction
 from gemseo.core.function.restricted_function import RestrictedFunction
 from gemseo.problem.optimization.rosen_mf import RosenMF
 from gemseo.util.derivative.check.function import FunctionJacobianChecker
@@ -61,6 +64,43 @@ def test_linear_composition():
     f_1_2 = LinearCompositeFunction(f2, interp_op)
     assert FunctionJacobianChecker(f_1_1).check(ones(1), atol=1e-4, rtol=1e-4)
     assert FunctionJacobianChecker(f_1_2).check(ones(1), atol=1e-4, rtol=1e-4)
+
+
+@pytest.mark.parametrize(
+    ("function", "matrix", "x"),
+    [
+        (
+            ArrayFunction(rosen, "f", jac=rosen_der),
+            array([[0.3], [0.4], [0.5]]),
+            ones(1),
+        ),
+        (
+            ArrayFunction(
+                lambda x: array([x[0] * x[1], x[0] + 2 * x[1] ** 2, x[1]]),
+                "f",
+                jac=lambda x: array([[x[1], x[0]], [1.0, 4 * x[1]], [0.0, 1.0]]),
+            ),
+            array([[1.0, 2.0, 0.0], [0.0, 3.0, -1.0]]),
+            array([0.5, -1.0, 2.0]),
+        ),
+        (
+            ArrayFunction(lambda x: x[0] ** 2, "f", jac=lambda x: 2 * x[0]),
+            ones((1, 3)),
+            ones(3),
+        ),
+        (
+            LinearFunction(csr_matrix([[1.0, 2.0], [3.0, 4.0]]), "f"),
+            array([[1.0, 0.0, 2.0], [0.0, 1.0, -1.0]]),
+            array([0.5, -1.0, 2.0]),
+        ),
+    ],
+    ids=["scalar_output", "vector_output", "scalar_jacobian", "sparse_jacobian"],
+)
+def test_linear_composition_jacobian(function, matrix, x):
+    """Check the Jacobian of a LinearCompositeFunction."""
+    composition = LinearCompositeFunction(function, matrix)
+
+    assert FunctionJacobianChecker(composition).check(x, atol=1e-6, rtol=1e-6)
 
 
 def test_restricted_function(snapshot):
