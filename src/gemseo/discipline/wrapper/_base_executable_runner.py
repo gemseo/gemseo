@@ -44,17 +44,17 @@ class _BaseExecutableRunner(Serializable):
 
     The creation of directories where the data of the command line are stored can
     be automatically handled.
-    If the :attr:`gemseo.configuration._directory_manager.enable` is True,
-    then no particular setting should be provided.
-    (See :ref:`_directory_manager` for more info)
+    If `gemseo.configuration.directory_manager.enable` is `True`,
+    then no particular setting should be provided
+    (see the how-to on the directory manager).
     Otherwise,
     the method used to automatically create the data directory is defined
-    with the ``directory_naming_method`` argument.
+    with the `directory_naming_method` argument.
     This class also handles the copy of the files required for the execution.
 
     The working directory is the directory where the command line is executed,
     it can be different from the directory where the data are stored.
-    The working directory can be specified with the ``working_directory``
+    The working directory can be specified with the `working_directory`
     argument.
     Otherwise,
     the working directory is the same directory as the directory where the

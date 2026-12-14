@@ -26,6 +26,15 @@
 }
 
 /*
+ * Center the Mermaid diagrams in their container. The theme renders each one
+ * as an SVG narrower than the container, inside the closed shadow root of a
+ * div.mermaid, so only an inherited property set on that div reaches it.
+ */
+.md-typeset .mermaid {
+  text-align: center;
+}
+
+/*
  * Header logo bar: wordmark image + slash + suffix (see
  * docs/overrides/partials/header.html), the suffix naming the distribution the
  * site documents — "gemseo" here, the plugin name on a plugin documentation.
