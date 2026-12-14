@@ -72,7 +72,6 @@ from gemseo.util.string import repr_variable
 if TYPE_CHECKING:
     from collections.abc import Iterable
     from collections.abc import Iterator
-    from collections.abc import Sequence
 
     import h5py
 
@@ -327,6 +326,7 @@ class Database(Mapping):
         """Clear the database."""
         self.__data.clear()
         self.relaxed_variable_names.clear()
+        self.__hdf_database.clear_pending_arrays()
 
     def clear_from_iteration(self, iteration: int) -> None:
         """Delete the items after a given iteration.
@@ -523,43 +523,6 @@ class Database(Mapping):
                 return index + 1
 
         raise KeyError(x_vect)
-
-    def _get_indices(self, input_values: Sequence[HashableNdarray]) -> list[int]:
-        """Return the indices of input values in the database.
-
-        The keys of the database are scanned once, from the last one,
-        and the scan stops as soon as all the input values are found,
-        so the cost is proportional to the number of entries
-        between the last one and the earliest input value,
-        e.g. the number of input values when they are the latest entries.
-
-        Args:
-            input_values: The input values.
-
-        Returns:
-            The indices of the input values in the database,
-            in the order of the input values.
-
-        Raises:
-            KeyError: If an input value is not in the database;
-                the message mentions the first missing one.
-        """
-        missing = set(input_values)
-        value_to_index = {}
-        last_index = len(self.__data) - 1
-        for offset, key in enumerate(reversed(self.__data)):
-            if key in missing:
-                value_to_index[key] = last_index - offset
-                missing.remove(key)
-                if not missing:
-                    break
-
-        if missing:
-            value = next(value for value in input_values if value in missing)
-            msg = f"The input value {value.wrapped_array} is not in the database."
-            raise KeyError(msg)
-
-        return [value_to_index[input_value] for input_value in input_values]
 
     def get_x_vect(self, iteration: int) -> ndarray:
         """Return the input value at a specified iteration.
@@ -954,6 +917,12 @@ class Database(Mapping):
         Args:
             file_path: The path of the HDF file.
             append: Whether to append the data to the file.
+                If `True`,
+                an entry whose input value is already in the file
+                gets its missing output values added
+                and the other entries are added after the last entry of the file.
+                If `False`,
+                overwrite data.
             hdf_node_path: The path of the HDF node in which
                 the database should be exported.
                 If empty, the root node is considered.

@@ -31,6 +31,7 @@ from gemseo import create_discipline
 from gemseo import create_scenario
 from gemseo.core.discipline import Discipline
 from gemseo.core.grammar.error import InvalidDataError
+from gemseo.core.problem.database import Database
 from gemseo.discipline.analytic import AnalyticDiscipline
 from gemseo.doe.custom_doe.settings.custom_doe_settings import CustomDOE_Settings
 from gemseo.doe.scipy.settings.lhs import LHS_Settings
@@ -364,6 +365,20 @@ def test_partial_execution_from_backup(
         )
     )
     assert len(other_doe_scenario.formulation.problem.database) == expected
+
+
+def test_backup_with_database_cleared_before_execute(tmp_wd, doe_scenario) -> None:
+    """Check that the backup keeps the entries of the executions of a scenario."""
+    doe_scenario.set_backup_settings("backup.h5")
+    # EvaluationScenarioAdapter sets this option before executing its scenario,
+    # so the database no longer mirrors the backup file from the second execution.
+    doe_scenario.clear_database_before_execute = True
+    doe_scenario.execute(CustomDOE_Settings(samples=array([[0.1], [0.2]])))
+    doe_scenario.execute(CustomDOE_Settings(samples=array([[0.3]])))
+    database = Database.from_hdf("backup.h5")
+    assert len(database) == 3
+    for value in (0.1, 0.2, 0.3):
+        assert database[array([value])]["y"] == pytest.approx(2 * value)
 
 
 def test_backup_logs_once(tmp_wd, doe_scenario, caplog) -> None:

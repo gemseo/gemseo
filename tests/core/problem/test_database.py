@@ -20,9 +20,13 @@
 #        :author: Benoit Pauwels - stacked data ; docstrings
 from __future__ import annotations
 
+import pickle
+from copy import deepcopy
+from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import h5py
 import pytest
 from numpy import array
 from numpy import full
@@ -34,6 +38,7 @@ from pandas import NA
 from scipy.optimize import rosen
 from scipy.optimize import rosen_der
 
+from gemseo.core.problem import _hdf_database
 from gemseo.core.problem.database import Database
 from gemseo.core.problem.database import HashableNdarray
 from gemseo.dataset.dataset import Dataset
@@ -307,65 +312,607 @@ def test_append_export_after_reload(tmp_wd) -> None:
 
 
 @pytest.fixture
-def database_with_ten_entries() -> Database:
-    """A database with ten entries, whose input values are 0., ..., 9. in order."""
+def database_in_hdf_file(tmp_wd) -> Database:
+    """A database with the entries [0.]->{"f": 0.} and [1.]->{"f": 1.}.
+
+    It is exported to the HDF file `db.hdf5` of the working directory.
+    """
     database = Database()
-    for i in range(10):
-        database.store(full(1, i), {})
+    database.store(array([0.0]), {"f": 0.0})
+    database.store(array([1.0]), {"f": 1.0})
+    database.to_hdf("db.hdf5")
+    return database
+
+
+def _get_entries(database: Database) -> dict[float, dict[str, float]]:
+    """Return the entries of a database whose input values have size 1.
+
+    Args:
+        database: The database.
+
+    Returns:
+        The output values of the entries, by input value.
+    """
+    return {x.wrapped_array[0]: dict(outputs) for x, outputs in database.items()}
+
+
+def _assert_entries(
+    database: Database, expected: dict[float, dict[str, float]]
+) -> None:
+    """Assert that the entries of a database are the expected ones.
+
+    Args:
+        database: The database whose input values have size 1.
+        expected: The expected output values, by input value.
+    """
+    entries = _get_entries(database)
+    assert entries.keys() == expected.keys()
+    for input_value, output_values in expected.items():
+        assert entries[input_value] == pytest.approx(output_values)
+
+
+@pytest.mark.parametrize(
+    ("entries", "expected"),
+    [
+        (
+            {2.0: {"f": 2.0}},
+            {0.0: {"f": 0.0}, 1.0: {"f": 1.0}, 2.0: {"f": 2.0}},
+        ),
+        (
+            {0.0: {"g": 10.0}},
+            {0.0: {"f": 0.0, "g": 10.0}, 1.0: {"f": 1.0}},
+        ),
+    ],
+    ids=["new input", "new output"],
+)
+@pytest.mark.parametrize(
+    "use_file_database", [False, True], ids=["new database", "cleared database"]
+)
+def test_append_export_from_another_database(
+    database_in_hdf_file, use_file_database, entries, expected
+) -> None:
+    """Check that appending matches the entries by input value, not by index."""
+    file_path = "db.hdf5"
+    if use_file_database:
+        database = database_in_hdf_file
+        database.clear()
+    else:
+        database = Database()
+
+    for input_value, output_values in entries.items():
+        database.store(array([input_value]), output_values)
+
+    database.to_hdf(file_path, append=True)
+
+    _assert_entries(Database.from_hdf(file_path), expected)
+
+
+def test_append_export_to_same_relative_name_in_another_directory(
+    tmp_path, monkeypatch
+) -> None:
+    """Check that appending to a file with the relative name of another one works."""
+    dir_a = tmp_path / "a"
+    dir_b = tmp_path / "b"
+    dir_a.mkdir()
+    dir_b.mkdir()
+    monkeypatch.chdir(dir_b)
+    other_database = Database()
+    other_database.store(array([3.0]), {"f": 3.0})
+    other_database.store(array([4.0]), {"f": 4.0})
+    other_database.to_hdf("db.h5")
+
+    monkeypatch.chdir(dir_a)
+    database = Database()
+    database.store(array([1.0]), {"f": 1.0})
+    database.store(array([2.0]), {"f": 2.0})
+    database.to_hdf("db.h5")
+
+    monkeypatch.chdir(dir_b)
+    database.store(array([1.0]), {"g": 10.0})
+    database.to_hdf("db.h5", append=True)
+
+    new_database = Database.from_hdf(dir_b / "db.h5")
+    assert new_database[array([3.0])] == pytest.approx({"f": 3.0})
+    assert new_database[array([1.0])]["g"] == pytest.approx(10.0)
+    _assert_entries(
+        Database.from_hdf(dir_a / "db.h5"), {1.0: {"f": 1.0}, 2.0: {"f": 2.0}}
+    )
+
+
+@pytest.fixture
+def count_read_entries(monkeypatch) -> list[int]:
+    """The number of entries read by each read of the input values of a file."""
+    n_read_entries = []
+    read_input_values = _hdf_database._read_input_values
+
+    def spy(*args) -> list[HashableNdarray]:
+        input_values = read_input_values(*args)
+        n_read_entries.append(len(input_values))
+        return input_values
+
+    monkeypatch.setattr(_hdf_database, "_read_input_values", spy)
+    return n_read_entries
+
+
+@pytest.mark.parametrize(
+    ("file_fixture", "use_file_database", "expected"),
+    [
+        ("database_in_hdf_file", True, [2, 0]),
+        ("database_in_hdf_file", False, [2, 0]),
+        ("file_with_gaps_in_entry_names", False, [3, 0]),
+    ],
+    ids=["database of the file", "other database", "file with gaps"],
+)
+def test_append_export_reads_file_once(
+    request, count_read_entries, file_fixture, use_file_database, expected
+) -> None:
+    """Check that appending reads only the entries not yet read or written."""
+    file_database = request.getfixturevalue(file_fixture)
+    database = file_database if use_file_database else Database()
+    for value in (5.0, 6.0):
+        database.store(array([value]), {"f": value})
+        database.to_hdf("db.hdf5", append=True)
+
+    assert count_read_entries == expected
+
+
+def test_append_export_reads_each_file_once_after_export_to_other_files(
+    tmp_wd, count_read_entries
+) -> None:
+    """Check that a full export to other files does not make appending read again."""
+    database = Database()
+    for value in range(4):
+        database.store(array([float(value)]), {"f": float(value)})
+        database.to_hdf("backup.h5", append=True)
+        database.to_hdf(f"save_{value}.h5")
+
+    # The first read indexes the entry written when creating the file.
+    assert count_read_entries == [1, 0, 0]
+
+
+def _get_new_appended_database() -> Database:
+    """Return a new database whose first entry is appended to `db.hdf5`.
+
+    Returns:
+        The new database.
+    """
+    database = Database()
+    database.store(array([5.0]), {"f": 5.0})
+    database.to_hdf("db.hdf5", append=True)
     return database
 
 
 @pytest.mark.parametrize(
-    ("values", "expected"),
+    ("database_kind", "entries_before", "entries_after", "expected"),
     [
-        ((9,), [9]),
-        ((8, 9), [8, 9]),
-        ((9, 8), [9, 8]),
-        ((2, 7, 2), [2, 7, 2]),
-        (range(10), list(range(10))),
-        ((), []),
+        (
+            "exported",
+            {2.0: {"f": 2.0}},
+            {3.0: {"f": 3.0}},
+            {i: {"f": i} for i in (0.0, 1.0, 2.0, 3.0)},
+        ),
+        (
+            "reloaded",
+            {0.0: {"g": 10.0}},
+            {},
+            {0.0: {"f": 0.0, "g": 10.0}, 1.0: {"f": 1.0}},
+        ),
+        (
+            "new",
+            {1.0: {"g": 10.0}, 2.0: {"f": 2.0}},
+            {},
+            {0.0: {"f": 0.0}, 1.0: {"f": 1.0, "g": 10.0}, 2.0: {"f": 2.0}},
+        ),
+        (
+            "new appended",
+            {5.0: {"g": 10.0}, 2.0: {"f": 2.0}},
+            {},
+            {
+                0.0: {"f": 0.0},
+                1.0: {"f": 1.0},
+                5.0: {"f": 5.0, "g": 10.0},
+                2.0: {"f": 2.0},
+            },
+        ),
     ],
-    ids=["last", "last two", "last two reversed", "duplicate", "all", "none"],
+    ids=[
+        "exported database, new entry",
+        "reloaded database, new output",
+        "new database, file of another database",
+        "new database appended first, file of another database",
+    ],
 )
-def test_get_indices(database_with_ten_entries, values, expected) -> None:
-    """Check that the indices of input values are returned in their order."""
-    input_values = [HashableNdarray(full(1, i)) for i in values]
-    assert database_with_ten_entries._get_indices(input_values) == expected
-
-
-def test_get_indices_stops_at_earliest_input_value(monkeypatch) -> None:
-    """Check that the scan of the keys stops at the earliest input value."""
-    database = Database()
-    for i in range(1000):
-        database.store(full(1, i), {})
-
-    input_values = [HashableNdarray(full(1, i)) for i in (998, 999)]
-    n_hashes = 0
-    hash_ = HashableNdarray.__hash__
-
-    def count_hashes(self):
-        nonlocal n_hashes
-        n_hashes += 1
-        return hash_(self)
-
-    monkeypatch.setattr(HashableNdarray, "__hash__", count_hashes)
-    assert database._get_indices(input_values) == [998, 999]
-    assert n_hashes < 100
-
-
-def test_get_indices_missing_input_value(database_with_ten_entries, snapshot) -> None:
-    """Check that a missing input value raises a KeyError."""
-    with assert_exception(KeyError, snapshot):
-        database_with_ten_entries._get_indices([HashableNdarray(full(1, 10))])
-
-
-def test_get_indices_first_missing_input_value(
-    database_with_ten_entries, snapshot
+def test_append_export_after_export_to_another_file(
+    database_in_hdf_file, database_kind, entries_before, entries_after, expected
 ) -> None:
-    """Check that the error mentions the first missing input value."""
-    input_values = [HashableNdarray(full(1, i)) for i in (3, 12, 11)]
-    with assert_exception(KeyError, snapshot):
-        database_with_ten_entries._get_indices(input_values)
+    """Check that appending adds what was exported to another file, not to this one."""
+    database = {
+        "exported": lambda: database_in_hdf_file,
+        "reloaded": lambda: Database.from_hdf("db.hdf5"),
+        "new": Database,
+        "new appended": _get_new_appended_database,
+    }[database_kind]()
+    for input_value, output_values in entries_before.items():
+        database.store(array([input_value]), output_values)
+
+    database.to_hdf("other.hdf5")
+    for input_value, output_values in entries_after.items():
+        database.store(array([input_value]), output_values)
+
+    database.to_hdf("db.hdf5", append=True)
+
+    _assert_entries(Database.from_hdf("db.hdf5"), expected)
+
+
+def test_append_export_after_full_export_to_same_file(tmp_wd) -> None:
+    """Check that appending works after a full export to the same file."""
+    database = Database()
+    database.store(array([0.0]), {"f": 0.0})
+    database.to_hdf("db.h5", append=True)
+    database.store(array([1.0]), {"f": 1.0})
+    database.to_hdf("db.h5", append=True)
+    database.to_hdf("db.h5")
+    database.store(array([2.0]), {"f": 2.0})
+    database.to_hdf("db.h5", append=True)
+
+    _assert_entries(Database.from_hdf("db.h5"), {i: {"f": i} for i in (0.0, 1.0, 2.0)})
+
+
+@pytest.mark.parametrize(
+    ("file_names", "full_export"),
+    [
+        (("backup.h5",) * 4, True),
+        (("a.h5", "b.h5", "a.h5", "b.h5", "a.h5"), False),
+    ],
+    ids=["full exports to other files", "two files alternately"],
+)
+def test_append_export_content_with_several_files(
+    tmp_wd, file_names, full_export
+) -> None:
+    """Check that appending adds to each file all the entries stored so far."""
+    database = Database()
+    for value, file_name in enumerate(file_names):
+        database.store(array([float(value)]), {"f": float(value)})
+        database.to_hdf(file_name, append=True)
+        if full_export:
+            database.to_hdf(f"save_{value}.h5")
+
+    for file_name in set(file_names):
+        n_entries = len(file_names) - file_names[::-1].index(file_name)
+        _assert_entries(
+            Database.from_hdf(file_name),
+            {float(i): {"f": float(i)} for i in range(n_entries)},
+        )
+
+
+def test_append_export_to_two_files_alternately(tmp_wd, count_read_entries) -> None:
+    """Check that only the last file appended to stays indexed."""
+    database = Database()
+    for value, file_name in enumerate(("a.h5", "b.h5", "a.h5", "b.h5", "a.h5")):
+        database.store(array([float(value)]), {"f": float(value)})
+        database.to_hdf(file_name, append=True)
+
+    # Each switch of file reads the whole file again, as the other one was evicted.
+    assert count_read_entries == [1, 2, 3]
+
+
+def test_append_export_to_file_like_object_is_not_indexed(count_read_entries) -> None:
+    """Check that the entries of a file-like object are read at each append."""
+    database = Database()
+    database.store(array([0.0]), {"f": 0.0})
+    database.store(array([1.0]), {"f": 1.0})
+    with h5py.File(BytesIO(), "a") as hdf_file:
+        database._to_hdf_group(hdf_file, append=False)
+        for value in (2.0, 3.0):
+            database.store(array([value]), {"f": value})
+            database._to_hdf_group(hdf_file, append=True)
+
+        assert count_read_entries == [2, 3]
+
+
+def test_append_export_to_file_like_object(tmp_wd) -> None:
+    """Check that appending to a file-like object adds the new entries."""
+    database = Database()
+    database.store(array([0.0]), {"f": 0.0})
+    database.store(array([1.0]), {"f": 1.0})
+    with h5py.File(BytesIO(), "a") as hdf_file:
+        database._to_hdf_group(hdf_file, append=False)
+        for value in (2.0, 3.0):
+            database.store(array([value]), {"f": value})
+            database._to_hdf_group(hdf_file, append=True)
+
+        assert sorted(hdf_file["x"]) == ["0", "1", "2", "3"]
+        assert_array_equal(hdf_file["x"]["3"], array([3.0]))
+
+
+def test_append_export_to_file_with_entry_without_output_names(
+    database_in_hdf_file,
+) -> None:
+    """Check that appending leaves an entry of the file without output names as is."""
+    with h5py.File("db.hdf5", "a") as h5file:
+        del h5file["k"]["0"]
+
+    database = database_in_hdf_file
+    database.to_hdf("other.hdf5")
+    database.store(array([2.0]), {"f": 2.0})
+    database.to_hdf("db.hdf5", append=True)
+
+    with h5py.File("db.hdf5") as h5file:
+        assert sorted(h5file["x"]) == ["0", "1", "2"]
+        assert sorted(h5file["k"]) == ["1", "2"]
+        assert_array_equal(h5file["x"]["2"], array([2.0]))
+
+
+def test_append_export_to_file_with_other_middle_entry(tmp_wd) -> None:
+    """Check that appending to a file whose middle entry is another one keeps it."""
+    database = Database()
+    for value in (0.0, 1.0, 2.0):
+        database.store(array([value]), {"f": value})
+
+    database.to_hdf("other.hdf5")
+    other_database = Database()
+    for value in (0.0, 5.0, 2.0):
+        other_database.store(array([value]), {"f": value})
+
+    other_database.to_hdf("db.hdf5")
+    database.store(array([3.0]), {"f": 3.0})
+    database.to_hdf("db.hdf5", append=True)
+    database.store(array([1.0]), {"g": 10.0})
+    database.to_hdf("db.hdf5", append=True)
+
+    _assert_entries(
+        Database.from_hdf("db.hdf5"),
+        {
+            0.0: {"f": 0.0},
+            5.0: {"f": 5.0},
+            2.0: {"f": 2.0},
+            3.0: {"f": 3.0},
+            1.0: {"f": 1.0, "g": 10.0},
+        },
+    )
+
+
+@pytest.fixture
+def file_with_gaps_in_entry_names(database_in_hdf_file) -> None:
+    """The HDF file `db.hdf5` with the entries [0.], [1.] and [2.] named 0, 1 and 3.
+
+    Such files come from the versions of GEMSEO before the fix of the append mode,
+    which wrote each pending entry at its index in the in-memory database:
+    an entry exported only to another file left a hole in the entry names.
+    """
+    database_in_hdf_file.store(array([2.0]), {"f": 2.0})
+    database_in_hdf_file.to_hdf("db.hdf5")
+    with h5py.File("db.hdf5", "a") as h5file:
+        for group_name in ("x", "k", "v"):
+            h5file[group_name].move("2", "3")
+
+
+def test_append_export_to_file_with_gaps_in_entry_names(
+    file_with_gaps_in_entry_names,
+) -> None:
+    """Check that appending to a file with gaps in its entry names adds after them."""
+    database = Database()
+    database.store(array([0.0]), {"f": 0.0})
+    database.store(array([1.0]), {"f": 1.0})
+    database.store(array([5.0]), {"f": 5.0})
+    database.to_hdf("db.hdf5", append=True)
+
+    with h5py.File("db.hdf5") as h5file:
+        assert sorted(h5file["x"]) == ["0", "1", "3", "4"]
+        assert_array_equal(h5file["x"]["4"], array([5.0]))
+
+
+@pytest.mark.parametrize(
+    ("append", "input_value", "expected"),
+    [
+        (True, 5.0, [0.0, 1.0, 2.0, 5.0, 3.0]),
+        (False, 5.0, [5.0, 0.0, 1.0, 2.0, 3.0]),
+        (False, 0.0, [0.0, 1.0, 2.0, 3.0]),
+    ],
+    ids=[
+        "appended by another database",
+        "overwritten by another database",
+        "overwritten with a prefix of the database",
+    ],
+)
+def test_append_export_to_file_changed_by_another_database(
+    database_in_hdf_file, append, input_value, expected
+) -> None:
+    """Check that the cached input values of the file are updated when it changes."""
+    file_path = "db.hdf5"
+    database_a = database_in_hdf_file
+    database_a.store(array([2.0]), {"f": 2.0})
+    database_a.to_hdf(file_path, append=True)
+
+    database_b = Database()
+    database_b.store(array([input_value]), {"f": input_value})
+    database_b.to_hdf(file_path, append=append)
+
+    database_a.store(array([3.0]), {"f": 3.0})
+    database_a.to_hdf(file_path, append=True)
+
+    _assert_entries(Database.from_hdf(file_path), {v: {"f": v} for v in expected})
+
+
+def test_append_export_to_file_with_new_entries_of_another_writer(
+    database_in_hdf_file,
+) -> None:
+    """Check that appending copes with entries added to the file by another writer."""
+    database = database_in_hdf_file
+    for value in (2.0, 3.0):
+        database.store(array([value]), {"f": value})
+        database.to_hdf("db.hdf5", append=True)
+
+    with h5py.File("db.hdf5", "a") as h5file:
+        for group_name in ("x", "k", "v"):
+            h5file[group_name].copy("0", h5file[group_name], "7")
+
+        h5file["x"]["7"][0] = 9.0
+
+    database.store(array([4.0]), {"f": 4.0})
+    database.to_hdf("db.hdf5", append=True)
+
+    with h5py.File("db.hdf5") as h5file:
+        assert sorted(h5file["x"], key=int) == ["0", "1", "2", "3", "7", "8"]
+        assert_array_equal(h5file["x"]["8"], array([4.0]))
+
+
+def test_append_export_to_file_after_failed_read(
+    database_in_hdf_file, monkeypatch
+) -> None:
+    """Check that a failed read of the file does not mark its index as complete."""
+    database = Database()
+    database.store(array([1.0]), {"g": 10.0})
+    with monkeypatch.context() as context:
+
+        def fail(*args) -> None:
+            raise OSError
+
+        context.setattr(_hdf_database, "_read_input_values", fail)
+        with pytest.raises(OSError):
+            database.to_hdf("db.hdf5", append=True)
+
+    database.to_hdf("db.hdf5", append=True)
+
+    _assert_entries(
+        Database.from_hdf("db.hdf5"), {0.0: {"f": 0.0}, 1.0: {"f": 1.0, "g": 10.0}}
+    )
+
+
+def test_append_export_to_file_after_failed_export(tmp_wd, monkeypatch) -> None:
+    """Check that a failed export does not make the next appends skip entries."""
+    other_database = Database()
+    other_database.store(array([9.0]), {"f": 9.0})
+    other_database.to_hdf("db.hdf5")
+
+    database = Database()
+    for value in (1.0, 2.0, 3.0):
+        database.store(array([value]), {"f": value})
+
+    create = _hdf_database.HDFDatabase._HDFDatabase__create_hdf_input_output
+    n_calls = []
+
+    def fail_on_second_call(*args) -> None:
+        n_calls.append(1)
+        if len(n_calls) == 2:
+            raise OSError
+
+        create(*args)
+
+    with monkeypatch.context() as context:
+        context.setattr(
+            _hdf_database.HDFDatabase,
+            "_HDFDatabase__create_hdf_input_output",
+            fail_on_second_call,
+        )
+        with pytest.raises(OSError):
+            database.to_hdf("db.hdf5", append=True)
+
+    for value in (4.0, 5.0):
+        database.store(array([value]), {"f": value})
+        database.to_hdf("db.hdf5", append=True)
+
+    _assert_entries(
+        Database.from_hdf("db.hdf5"),
+        {v: {"f": v} for v in (9.0, 1.0, 2.0, 3.0, 4.0, 5.0)},
+    )
+
+
+def test_append_export_to_file_with_entry_name_not_an_integer(
+    database_in_hdf_file,
+) -> None:
+    """Check that appending ignores the entries of the file with a name not an int."""
+    with h5py.File("db.hdf5", "a") as h5file:
+        h5file["x"].create_group("meta")
+
+    database = Database()
+    database.store(array([2.0]), {"f": 2.0})
+    database.to_hdf("db.hdf5", append=True)
+
+    with h5py.File("db.hdf5") as h5file:
+        assert sorted(h5file["x"]) == ["0", "1", "2", "meta"]
+        assert_array_equal(h5file["x"]["2"], array([2.0]))
+
+
+def _get_group_index(database: Database) -> _hdf_database._GroupIndex | None:
+    """Return the cached index of the HDF group of a database.
+
+    Args:
+        database: The database.
+
+    Returns:
+        The cached index, if any.
+    """
+    return database._Database__hdf_database._HDFDatabase__group_index
+
+
+@pytest.fixture
+def database_with_cached_index(database_in_hdf_file) -> Database:
+    """The database of `db.hdf5`, appended to twice, with pending arrays."""
+    database = database_in_hdf_file
+    for value in (2.0, 3.0):
+        database.store(array([value]), {"f": value})
+        database.to_hdf("db.hdf5", append=True)
+
+    database.store(array([4.0]), {"f": 4.0})
+    return database
+
+
+def test_clear_empties_pending_arrays(database_with_cached_index) -> None:
+    """Check that clearing a database forgets the arrays to append."""
+    database = database_with_cached_index
+    assert _get_group_index(database).pending_arrays
+    database.clear()
+    assert not _get_group_index(database).pending_arrays
+
+
+@pytest.mark.parametrize(
+    "copy",
+    [deepcopy, lambda x: pickle.loads(pickle.dumps(x))],
+    ids=["deepcopy", "pickle"],
+)
+def test_copy_does_not_keep_cached_index(database_with_cached_index, copy) -> None:
+    """Check that a copy of a database has no cached index, unlike the original."""
+    database = database_with_cached_index
+    assert _get_group_index(copy(database)) is None
+    assert _get_group_index(database) is not None
+
+
+def test_unpickle_database_pickled_before_the_cached_index(
+    database_in_hdf_file, monkeypatch
+) -> None:
+    """Check that a database pickled with the layout of the previous release works."""
+    old_state = {
+        "_HDFDatabase__non_design_space_warned": False,
+        "_HDFDatabase__pending_arrays": {},
+    }
+    with monkeypatch.context() as context:
+        context.setattr(
+            _hdf_database.HDFDatabase, "__getstate__", lambda self: old_state
+        )
+        pickled_database = pickle.dumps(database_in_hdf_file)
+
+    database = pickle.loads(pickled_database)
+    database.store(array([2.0]), {"f": 2.0})
+    database.to_hdf("db.hdf5", append=True)
+    database.clear()
+
+    _assert_entries(
+        Database.from_hdf("db.hdf5"), {v: {"f": v} for v in (0.0, 1.0, 2.0)}
+    )
+
+
+def test_append_export_to_file_with_unexpected_new_entry(
+    database_with_cached_index,
+) -> None:
+    """Check that appending reads the whole file when its new entries are unexpected."""
+    with h5py.File("db.hdf5", "a") as h5file:
+        h5file["x"].create_group("meta")
+
+    database_with_cached_index.to_hdf("db.hdf5", append=True)
+
+    with h5py.File("db.hdf5") as h5file:
+        assert sorted(h5file["x"]) == ["0", "1", "2", "3", "4", "meta"]
 
 
 def test_get_x_at_iteration_except(problem) -> None:
