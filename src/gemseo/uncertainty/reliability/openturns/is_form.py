@@ -29,6 +29,7 @@ from gemseo.uncertainty.reliability.openturns.is_form_settings import (
     OT_IS_FORM_Settings,
 )
 from gemseo.uncertainty.reliability.result import ReliabilityResult
+from gemseo.util.pydantic import log_replaced_setting
 
 if TYPE_CHECKING:
     from gemseo.uncertainty.reliability.problem import ReliabilityProblem
@@ -48,6 +49,15 @@ class OT_IS_FORM(BaseOTReliabilityAlgorithm):  # noqa: N801
         self._set_seed(settings.seed)
 
         form_settings = settings.form_settings
+        # Log once per run, for the first event only.
+        if event_name == next(iter(problem.name_to_event)):
+            log_replaced_setting(
+                form_settings,
+                "use_database",
+                settings.use_database,
+                "the setting 'use_database' of OT_IS_FORM_Settings",
+            )
+
         form = reliability_algorithm_factory.create(form_settings.target_class_name)
         form_result = form._execute(event_name, problem, form_settings).raw_result
 

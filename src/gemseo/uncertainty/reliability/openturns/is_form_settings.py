@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 from pydantic import Field
+from pydantic import field_validator
 
 from gemseo.uncertainty.reliability.openturns.base_convergence_sampling_settings import (  # noqa: E501
     BaseOTConvergenceSamplingSettings,
@@ -34,5 +35,38 @@ class OT_IS_FORM_Settings(BaseOTConvergenceSamplingSettings):  # noqa: N801
 
     form_settings: OT_FORM_Settings = Field(
         default_factory=OT_FORM_Settings,
-        description="The settings of the FORM algorithm.",
+        description="""The settings of the first-step FORM algorithm.
+
+They must be an instance of
+[OT_FORM_Settings][gemseo.uncertainty.reliability.openturns.form_settings.OT_FORM_Settings],
+not of one of its subclasses.
+Their `use_database` is replaced by the `use_database` of these settings,
+which applies to both the first step and the importance sampling.""",
     )
+
+    @field_validator("form_settings")
+    @classmethod
+    def __validate_form_settings(
+        cls, form_settings: OT_FORM_Settings
+    ) -> OT_FORM_Settings:
+        """Check the settings of the first-step algorithm.
+
+        Args:
+            form_settings: The settings of the first-step algorithm.
+
+        Returns:
+            The settings of the first-step algorithm.
+
+        Raises:
+            ValueError: When the settings are not exactly those of FORM.
+        """
+        if type(form_settings) is not OT_FORM_Settings:
+            msg = (
+                "The settings of the first-step algorithm must be "
+                "exactly OT_FORM_Settings, not one of its subclasses, "
+                "as the importance sampling uses only the design point; "
+                f"got an instance of {type(form_settings).__name__}."
+            )
+            raise ValueError(msg)
+
+        return form_settings
