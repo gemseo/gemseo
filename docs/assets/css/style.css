@@ -26,6 +26,15 @@
 }
 
 /*
+ * Code blocks opt out of the justification above: their lines never wrap, so it
+ * changes nothing there, and Firefox lays out a long justified block very slowly
+ * (one to two minutes on an example page with a long script output).
+ */
+.md-typeset pre {
+  text-align: start;
+}
+
+/*
  * Center the Mermaid diagrams in their container. The theme renders each one
  * as an SVG narrower than the container, inside the closed shadow root of a
  * div.mermaid, so only an inherited property set on that div reaches it.
