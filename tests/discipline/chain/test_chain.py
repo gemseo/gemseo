@@ -20,6 +20,8 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from itertools import permutations
+from itertools import repeat
+from typing import Final
 
 import pytest
 from numpy import array
@@ -87,7 +89,8 @@ _io_subsets = [
     # Self-coupled terminal: p feeds back into P, x6 is a direct P input
     (["p", "x6"], ["y_p"]),
     # Self-coupled with other outputs: T consumes s from S and produces s, r and t,
-    # all consumed by U; r and t are sorted before and after s.
+    # all consumed by U;
+    # r and t are sorted before and after s.
     (["x7"], ["y5"]),
 ]
 
@@ -659,10 +662,13 @@ def test_discipline_chain_complex_topology_jacobian(
 ) -> None:
     """Jacobian correctness on a 19-discipline topology, in forward and reverse.
 
-    Covers multi-path couplings, skip connections, self-coupling (P→P), self-coupling
-    with other outputs consumed downstream (T→T and T→U), and backward coupling (M→K
-    via m, N→E via n), in the forward and reverse sweeps (AUTO dispatches to one of
-    them, exercised elsewhere).
+    Covers multi-path couplings,
+    skip connections,
+    self-coupling (P→P),
+    self-coupling with other outputs consumed downstream (T→T and T→U),
+    and backward coupling (M→K via m, N→E via n),
+    in the forward and reverse sweeps
+    (AUTO dispatches to one of them, exercised elsewhere).
     """
     chain = DisciplineChain(create_disciplines_from_desc(_description))
     checker = DisciplineJacobianChecker(chain)
@@ -696,8 +702,11 @@ def test_discipline_chain_jacobian_with_name_and_namespaced_names() -> None:
         assert_array_equal(jac[output_name]["x"], array([[2.0]]))
 
 
-_hash_seed_script = """
+_hash_seed_script: Final[str] = """
+import sys
+
 from gemseo.discipline.analytic import AnalyticDiscipline
+from gemseo.discipline.chain.chain import ChainDerivationMode
 from gemseo.discipline.chain.chain import DisciplineChain
 
 names = [f"y_{i}" for i in range(7)]
@@ -708,24 +717,25 @@ consumer = AnalyticDiscipline(
     {"z": "+".join(f"sin({name})*{1.1**i}" for i, name in enumerate(names))}
 )
 chain = DisciplineChain([producer, consumer])
-for mode in ("forward", "reverse"):
-    chain.linearization_mode = mode
-    jacobian = chain.linearize(compute_all_jacobians=True)
-    print(float(jacobian["z"]["x"][0, 0]).hex())
+chain.linearization_mode = ChainDerivationMode(sys.argv[1])
+jacobian = chain.linearize(compute_all_jacobians=True)
+print(float(jacobian["z"]["x"][0, 0]).hex())
 """
+"""The script printing the Jacobian of a chain in the mode passed as argument."""
 
 
-def _compute_jacobian_with_hash_seed(seed: int) -> str:
+def _compute_jacobian_with_hash_seed(seed: int, mode: ChainDerivationMode) -> str:
     """Compute the Jacobian of the chain of `_hash_seed_script` in a subprocess.
 
     Args:
         seed: The value of `PYTHONHASHSEED`.
+        mode: The linearization mode of the chain.
 
     Returns:
-        The hexadecimal representations of the Jacobian in forward and reverse modes.
+        The hexadecimal representation of the Jacobian.
     """
     result = subprocess.run(  # noqa: S603
-        [sys.executable, "-c", _hash_seed_script],
+        [sys.executable, "-c", _hash_seed_script, mode],
         env={**os.environ, "PYTHONHASHSEED": str(seed)},
         capture_output=True,
         text=True,
@@ -735,15 +745,21 @@ def _compute_jacobian_with_hash_seed(seed: int) -> str:
     return result.stdout
 
 
-def test_jacobian_does_not_depend_on_hash_seed() -> None:
+@pytest.mark.parametrize("mode", _sweep_modes)
+def test_jacobian_does_not_depend_on_hash_seed(mode) -> None:
     """Check that the Jacobian is the same for different values of PYTHONHASHSEED.
 
-    The Jacobian of z sums the contributions of seven couplings; summed in the
-    iteration order of a set of strings, its last bits changed with the hash seed,
-    e.g. with the seeds 0, 2 and 4. The hash seed is read at the start of the
-    interpreter, hence one subprocess per seed, run in parallel.
+    The Jacobian of z sums the contributions of seven couplings;
+    summed in the iteration order of a set of strings,
+    its last bits changed with the hash seed,
+    e.g. with the seeds 0, 2 and 4.
+    The hash seed is read at the start of the interpreter,
+    hence one subprocess per seed,
+    run in parallel.
     """
     with ThreadPoolExecutor() as executor:
-        outputs = set(executor.map(_compute_jacobian_with_hash_seed, (0, 2, 4)))
+        outputs = set(
+            executor.map(_compute_jacobian_with_hash_seed, (0, 2, 4), repeat(mode))
+        )
 
     assert len(outputs) == 1
