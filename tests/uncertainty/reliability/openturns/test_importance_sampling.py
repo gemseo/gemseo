@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from openturns import ProbabilitySimulationResult
+from openturns import ResourceMap
 from openturns import SimulationResult
 from pydantic import ValidationError
 
@@ -234,3 +235,24 @@ def test_is_form_applies_use_database_to_first_step(
         function, unbounded_random_space, use_database, form_settings
     )
     assert len(problem.database) == len(reference.database)
+
+
+@pytest.mark.parametrize(
+    ("settings_class", "key"),
+    [
+        (OT_IS_NA_Settings, "NAIS-DefaultQuantileLevel"),
+        (
+            OT_IS_SPCE_Settings,
+            "CrossEntropyImportanceSampling-DefaultQuantileLevel",
+        ),
+    ],
+    ids=["NA", "SPCE"],
+)
+def test_settings_default_quantile_level_follows_resource_map(settings_class, key):
+    """Check that the default quantile level is read when the settings are created."""
+    initial_value = ResourceMap.GetAsScalar(key)
+    ResourceMap.SetAsScalar(key, 0.2)
+    try:
+        assert settings_class().quantile_level == 0.2
+    finally:
+        ResourceMap.SetAsScalar(key, initial_value)

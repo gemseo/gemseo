@@ -16,6 +16,9 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+from typing import TypeAlias
+
 from pydantic import Field
 from pydantic import PositiveFloat
 from pydantic import PositiveInt
@@ -23,6 +26,22 @@ from pydantic import PositiveInt
 from gemseo.uncertainty.reliability.openturns.base_sampling_settings import (
     BaseOTSamplingSettings,
 )
+
+QuantileLevel: TypeAlias = Annotated[
+    PositiveFloat,
+    Field(
+        lt=1.0,
+        description="The target fraction of the samples "
+        "of each adaptation step but the last "
+        "that fall in its intermediate failure event; "
+        "the lower it is, the rarer the intermediate event, "
+        "so the fewer the steps, "
+        "but the fewer the samples used to update the auxiliary density. "
+        "The default value of each algorithm is read from the OpenTURNS ResourceMap "
+        "when the settings are created.",
+    ),
+]
+"""The type of the quantile level of the intermediate failure events."""
 
 
 class BaseOTISSettings(BaseOTSamplingSettings):  # noqa: N801
@@ -32,6 +51,4 @@ class BaseOTISSettings(BaseOTSamplingSettings):  # noqa: N801
         default=1000, description="The number of samples per level."
     )
 
-    quantile_level: PositiveFloat = Field(
-        default=0.5, description="The intermediate quantile level.", lt=1.0
-    )
+    quantile_level: QuantileLevel
