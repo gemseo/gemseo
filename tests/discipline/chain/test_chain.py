@@ -367,8 +367,8 @@ def test_discipline_chain_self_coupled_variable_as_output(mode) -> None:
 class _SelfCoupledDiscipline(Discipline):
     """A discipline with two outputs, the second one being also one of its inputs.
 
-    It computes `out = 3 * c² + x` and `c = 5 * c + x`, where `c` is consumed and
-    produced.
+    It computes `out = 3 * c² + x` and `c = 5 * c + x`,
+    where `c` is consumed and produced.
     """
 
     def __init__(self, out: str, c: str) -> None:
@@ -393,7 +393,11 @@ class _SelfCoupledDiscipline(Discipline):
 
 
 @pytest.mark.parametrize("mode", _sweep_modes)
-@pytest.mark.parametrize(("out", "c"), [("a", "b"), ("b", "a")])
+@pytest.mark.parametrize(
+    ("out", "c"),
+    [("a", "b"), ("b", "a")],
+    ids=["coupling sorted last", "coupling sorted first"],
+)
 def test_discipline_chain_self_coupling_with_other_output_consumed_downstream(
     mode, out, c
 ) -> None:
