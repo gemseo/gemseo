@@ -17,28 +17,38 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from typing import ClassVar
 
 from numpy import arange
 from numpy import asarray
+from numpy import atleast_2d
+from numpy import errstate
 from numpy import float64
 from numpy import int64
+from numpy import isfinite
 from numpy import isnan
 from numpy import minimum
+from numpy import nan
 from numpy import ones
+from numpy import repeat
 from numpy import result_type
+from numpy import tile
 from numpy import unique
+from numpy import where
 from numpy import zeros
 from scipy.sparse import csr_array
 
 from gemseo.core.function.array_function import ArrayFunction
 from gemseo.core.function.linear_function import LinearFunction
 from gemseo.enum import VariableType
+from gemseo.space.catalog.catalog import Catalog
 from gemseo.space.design import DesignSpace
 from gemseo.space.encoding.base import BaseSpaceEncoding
 from gemseo.space.variable.factory import deterministic_variable_factory
+from gemseo.util.read_only_mapping import ReadOnlyMapping
 
 if TYPE_CHECKING:
     from collections.abc import Collection
@@ -50,6 +60,137 @@ if TYPE_CHECKING:
     from gemseo.util.typing import IntegerArray
     from gemseo.util.typing import NumberArray
     from gemseo.util.typing import RealArray
+
+
+class _PropertyObservable:
+    """The property of a catalog interpolated from the weights of its alternatives.
+
+    The interpolation is defined for non-negative weights
+    that do not sum to zero.
+    Elsewhere, the value and the derivatives are NaN,
+    so that a driver evaluating the observable there
+    stops cleanly through its NaN check
+    instead of failing with an exception,
+    e.g. at weights that are all zero.
+    This domain is checked on the real part of the weights,
+    so that the observable can be differentiated by complex step.
+
+    A method of an instance, unlike a closure, keeps the observable picklable.
+    """
+
+    __values: RealArray
+    """The values of the interpolated property, one per alternative."""
+
+    __weight_slice: slice
+    """The slice of the weights in the encoded space."""
+
+    __weight_indices: IntegerArray
+    """The indices of the weights in the encoded space."""
+
+    __dimension: int
+    """The dimension of the encoded space."""
+
+    def __init__(
+        self,
+        catalog: Catalog,
+        property_name: str,
+        weight_indices: range,
+        dimension: int,
+    ) -> None:
+        """
+        Args:
+            catalog: The catalog whose property is interpolated.
+            property_name: The name of the interpolated property,
+                which must be a numerical property of the catalog.
+            weight_indices: The indices of the weights in the encoded space,
+                which are contiguous.
+            dimension: The dimension of the encoded space.
+        """  # noqa: D205, D212
+        self.__values = asarray(catalog.properties[property_name], dtype=float64)
+        self.__weight_slice = slice(weight_indices.start, weight_indices.stop)
+        self.__weight_indices = asarray(weight_indices, dtype=int64)
+        self.__dimension = dimension
+
+    def compute(self, value: NumberArray) -> NumberArray:
+        """Compute the interpolated property.
+
+        Args:
+            value: Either a value of the encoded space
+                or a matrix of such values, one per row.
+
+        Returns:
+            The barycenter of the property of the alternatives,
+            weighted by the weights of the value,
+            or NaN when a weight is negative or when the weights sum to zero.
+            One row per value.
+        """
+        properties, _ = self.__combine(value[..., self.__weight_slice])
+        return properties[..., None]
+
+    def compute_jacobian(self, value: NumberArray) -> csr_array:
+        """Compute the Jacobian of the interpolated property.
+
+        Args:
+            value: Either a value of the encoded space
+                or a matrix of such values, one per row.
+
+        Returns:
+            The Jacobian, of shape `(1, dimension)` for a value,
+            with the derivatives with respect to the weights
+            and zeros elsewhere,
+            and, for a matrix of `n` values,
+            the block diagonal matrix of their Jacobians,
+            of shape `(n, n * dimension)`.
+            The derivatives with respect to the weights are NaN
+            when a weight is negative or when the weights sum to zero.
+        """
+        weights = atleast_2d(value)[:, self.__weight_slice]
+        properties, weights_sum = self.__combine(weights)
+        with errstate(divide="ignore", invalid="ignore", over="ignore"):
+            derivatives = (self.__values - properties[:, None]) / weights_sum[:, None]
+
+        # The row of the k-th value has its derivatives
+        # in the k-th block of `dimension` columns.
+        n_values, n_weights = weights.shape
+        dimension = self.__dimension
+        return csr_array(
+            (
+                derivatives.ravel(),
+                tile(self.__weight_indices, n_values)
+                + repeat(arange(n_values) * dimension, n_weights),
+                arange(0, n_values * n_weights + 1, n_weights),
+            ),
+            shape=(n_values, n_values * dimension),
+        )
+
+    def __combine(self, weights: NumberArray) -> tuple[NumberArray, NumberArray]:
+        """Combine the property of the alternatives from weights.
+
+        Args:
+            weights: The weights, with any leading shape
+                followed by the number of alternatives.
+
+        Returns:
+            The combined property, with the leading shape of the weights,
+            NaN where the weights cannot be combined,
+            and the sum of the weights, NaN there too.
+        """
+        real_weights = weights.real
+        with errstate(over="ignore", invalid="ignore"):
+            real_weights_sum = real_weights.sum(axis=-1)
+            weights_sum = weights.sum(axis=-1)
+
+        is_valid = (
+            isfinite(real_weights_sum)
+            & (real_weights >= 0).all(axis=-1)
+            & (real_weights_sum > 0)
+        )
+        weights_sum = where(is_valid, weights_sum, nan)
+        # Normalizing the weights first bounds the products by the property.
+        with errstate(invalid="ignore"):
+            properties = (weights / weights_sum[..., None]) @ self.__values
+
+        return properties, weights_sum
 
 
 @dataclass(frozen=True, eq=False)
@@ -137,6 +278,24 @@ class SpaceOneHotEncoding(BaseSpaceEncoding):
     the constraint $\sum_i w_i = 1$, named `x_one_hot`,
     which the integer weights satisfy only at the one-hot codes.
 
+    The weights are also the coordinates of an interpolation:
+    the catalog of an encoded variable combines its properties,
+    as the barycenter of its alternatives weighted by the weights,
+    and a discrete variable is interpolated as the catalog
+    of a single property, its value, over its choices.
+    [name_to_weights_name][gemseo.space.encoding.one_hot.SpaceOneHotEncoding.name_to_weights_name]
+    and
+    [weights_name_to_catalog][gemseo.space.encoding.one_hot.SpaceOneHotEncoding.weights_name_to_catalog]
+    tell a consumer where the weights are and what they combine,
+    and
+    [create_observables][gemseo.space.encoding.one_hot.SpaceOneHotEncoding.create_observables]
+    returns the interpolated properties as functions of the encoded vector,
+    named after the property
+    or, when several variables share a property name,
+    after the variable and the property, e.g. `wing_density`.
+    An observable is NaN, and so are its derivatives,
+    where a weight is negative or where the weights of a variable sum to zero.
+
     The name of the weights of an encoded variable
     cannot be the name of a variable carried over.
     """  # noqa: E501
@@ -146,6 +305,15 @@ class SpaceOneHotEncoding(BaseSpaceEncoding):
 
     The variable `x_weights` holds the weights of the encoded variable `x`.
     """
+
+    __discrete_names: frozenset[str]
+    """The names of the encoded variables that are discrete variables."""
+
+    __name_to_weights_name: ReadOnlyMapping[str, str]
+    """The names of the weights, bound to the names of the encoded variables."""
+
+    __weights_name_to_catalog: ReadOnlyMapping[str, Catalog]
+    """The catalogs that the weights combine, bound to the names of the weights."""
 
     __name_to_encoded_variable: dict[str, _EncodedVariable]
     """The encoded variables bound to their names, in the order of the space."""
@@ -176,6 +344,8 @@ class SpaceOneHotEncoding(BaseSpaceEncoding):
         super().__init__(space)
         name_to_indices = space.variables.name_to_indices
         name_to_encoded_variable = {}
+        weights_name_to_catalog = {}
+        discrete_names = set()
         carried_names = set()
         carried_indices = []
         carried_encoded_indices = []
@@ -185,10 +355,15 @@ class SpaceOneHotEncoding(BaseSpaceEncoding):
             indices = name_to_indices[name]
             if variable.type == VariableType.DISCRETE and encode_discrete:
                 choices = asarray(variable.choices, dtype=float64)
+                discrete_names.add(name)
+                # A discrete variable is the catalog of a single property,
+                # its value, over its choices.
+                catalog = Catalog(properties={name: choices})
             elif variable.type == VariableType.CATALOG and encode_catalog:
                 # The coordinate of a catalog variable is the position of an
                 # alternative, so these positions are its choices.
                 choices = arange(len(variable.labels), dtype=float64)
+                catalog = variable.catalog
             else:
                 size = len(indices)
                 carried_names.add(name)
@@ -201,16 +376,24 @@ class SpaceOneHotEncoding(BaseSpaceEncoding):
 
             n_weights = len(choices)
             weight_indices.extend(range(encoded_start, encoded_start + n_weights))
+            weights_name = f"{name}{self._weights_suffix}"
             name_to_encoded_variable[name] = _EncodedVariable(
                 indices[0],
-                f"{name}{self._weights_suffix}",
+                weights_name,
                 slice(encoded_start, encoded_start + n_weights),
                 choices,
             )
+            weights_name_to_catalog[weights_name] = catalog
             encoded_start += n_weights
 
         self.__check_weights_names(name_to_encoded_variable.values(), carried_names)
         self.__name_to_encoded_variable = name_to_encoded_variable
+        self.__discrete_names = frozenset(discrete_names)
+        self.__name_to_weights_name = ReadOnlyMapping({
+            name: encoded_variable.weights_name
+            for name, encoded_variable in name_to_encoded_variable.items()
+        })
+        self.__weights_name_to_catalog = ReadOnlyMapping(weights_name_to_catalog)
         self.__weight_indices = asarray(weight_indices, dtype=int64)
         self.__carried_indices = asarray(carried_indices, dtype=int64)
         self.__carried_encoded_indices = asarray(carried_encoded_indices, dtype=int64)
@@ -256,6 +439,29 @@ class SpaceOneHotEncoding(BaseSpaceEncoding):
         They are in the order of the original design space.
         """
         return tuple(self.__name_to_encoded_variable)
+
+    @property
+    def name_to_weights_name(self) -> ReadOnlyMapping[str, str]:
+        """The names of the weights, bound to the names of the encoded variables.
+
+        The mapping is read-only
+        and does not follow the changes of the original space
+        after the creation of the encoding.
+        """
+        return self.__name_to_weights_name
+
+    @property
+    def weights_name_to_catalog(self) -> ReadOnlyMapping[str, Catalog]:
+        """The catalogs that the weights combine, bound to the names of the weights.
+
+        The catalog of a catalog variable is its own.
+        The catalog of a discrete variable `x` has a single property `x`,
+        which holds its choices.
+        The mapping is read-only
+        and does not follow the changes of the original space
+        after the creation of the encoding.
+        """
+        return self.__weights_name_to_catalog
 
     @staticmethod
     def __scatter_components(
@@ -454,3 +660,90 @@ class SpaceOneHotEncoding(BaseSpaceEncoding):
             )
 
         return tuple(constraints)
+
+    def create_observables(self) -> tuple[ArrayFunction, ...]:
+        """Create the observables of the properties of the encoded variables.
+
+        A catalog variable gives one observable per numerical property
+        and a discrete variable gives one, its value.
+        An observable is named after its property alone, e.g. `density`,
+        when this name is unique among the observables.
+        The observables of a name that several variables share
+        are named after the variable and the property, e.g. `wing_density`.
+        The observable of a discrete variable is always named after the variable,
+        so a property of a catalog variable with the same name is qualified.
+
+        An observable is NaN, and so are its derivatives,
+        where a weight is negative or where the weights of its variable sum to zero.
+
+        Returns:
+            The observables.
+
+        Raises:
+            ValueError: When the names of the observables are not unique
+                even once the shared ones are qualified,
+                or when one is the name of a constraint, e.g. `x_one_hot`.
+        """
+        dimension = self.__encoded_dimension
+        # The observables are printed with the names of the encoded components,
+        # as the constraints are.
+        input_names = self.encoded_space.get_indexed_variable_names()
+        # The properties as (variable name, property name, catalog, weight indices).
+        properties = []
+        for name, encoded_variable in self.__name_to_encoded_variable.items():
+            catalog = self.__weights_name_to_catalog[encoded_variable.weights_name]
+            weight_slice = encoded_variable.weight_slice
+            weight_indices = range(weight_slice.start, weight_slice.stop)
+            properties.extend(
+                (name, property_name, catalog, weight_indices)
+                for property_name in catalog.numerical_property_names
+            )
+
+        property_name_to_count = Counter(item[1] for item in properties)
+        observables = []
+        # The names of the constraints are taken,
+        # since a problem refuses two functions with the same name.
+        observable_name_to_sources: dict[str, list[str]] = {
+            f"{name}_one_hot": [f"the constraint of {name}"]
+            for name in self.__name_to_encoded_variable
+        }
+        for name, property_name, catalog, weight_indices in properties:
+            if name in self.__discrete_names:
+                observable_name = name
+                source = f"the variable {name}"
+            else:
+                source = f"the property {property_name} of {name}"
+                if property_name_to_count[property_name] == 1:
+                    observable_name = property_name
+                else:
+                    observable_name = f"{name}_{property_name}"
+
+            observable_name_to_sources.setdefault(observable_name, []).append(source)
+            observable = _PropertyObservable(
+                catalog, property_name, weight_indices, dimension
+            )
+            observables.append(
+                ArrayFunction(
+                    observable.compute,
+                    name=observable_name,
+                    jac=observable.compute_jacobian,
+                    input_names=input_names,
+                    dim=1,
+                )
+            )
+
+        clashes = [
+            f"{observable_name} for {' and '.join(sources)}"
+            for observable_name, sources in observable_name_to_sources.items()
+            if len(sources) > 1
+        ]
+        if clashes:
+            msg = (
+                "The observables of the encoded variables cannot be given "
+                "unique names, even when the properties shared by several variables "
+                "are named after their variable; these names are shared: "
+                f"{'; '.join(clashes)}."
+            )
+            raise ValueError(msg)
+
+        return tuple(observables)

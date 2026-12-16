@@ -18,6 +18,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pytest
+
 from gemseo.space import DesignSpace
 from gemseo.space.encoding.base import BaseSpaceEncoding
 
@@ -65,6 +67,13 @@ def test_original_space() -> None:
     assert _Encoding(space).original_space is space
 
 
-def test_create_constraints_default() -> None:
-    """Check that an encoding creates no constraint by default."""
-    assert _Encoding(DesignSpace()).create_constraints() == ()
+@pytest.mark.parametrize(
+    "method_name",
+    [
+        pytest.param("create_constraints", id="constraints"),
+        pytest.param("create_observables", id="observables"),
+    ],
+)
+def test_create_functions_default(method_name) -> None:
+    """Check that an encoding creates no constraint and no observable by default."""
+    assert getattr(_Encoding(DesignSpace()), method_name)() == ()
