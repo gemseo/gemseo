@@ -1,4 +1,7 @@
 # serializer version: 1
+# name: test_bound_problem_stops_on_observable_without_valid_weights
+  'Found a NaN in the output data of the function d evaluated at the input array [0. 0. 0. 0. 0. 0. 0. 0. 0.].'
+# ---
 # name: test_decode_nan_weight[catalog]
   'SpaceOneHotEncoding cannot decode weights with a NaN component, weights with no NaN component being expected: c: [0.0, nan, 0.0].'
 # ---
@@ -16,6 +19,12 @@
 # ---
 # name: test_encode_outside_domain[not choices]
   'SpaceOneHotEncoding cannot encode values that are not choices, the choices of a catalog variable being the positions of its alternatives: d: [2.0] not in [1.0, 3.0, 8.0]; c: [1.4] not in [0.0, 1.0, 2.0]; u: [7.0] not in [0.0, 1.0].'
+# ---
+# name: test_observable_name_clash[constraint]
+  'The observables of the encoded variables cannot be given unique names, even when the properties shared by several variables are named after their variable; these names are shared: c_one_hot for the constraint of c and the variable c_one_hot.'
+# ---
+# name: test_observable_name_clash[qualified-property]
+  'The observables of the encoded variables cannot be given unique names, even when the properties shared by several variables are named after their variable; these names are shared: c_density for the property density of c and the variable c_density.'
 # ---
 # name: test_weights_name_taken
   'SpaceOneHotEncoding names the weights of an encoded variable x as x_weights, a name that no other variable of the design space may take; the design space has variables named d_weights.'

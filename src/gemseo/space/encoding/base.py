@@ -118,3 +118,15 @@ class BaseSpaceEncoding(metaclass=ABCGoogleDocstringInheritanceMeta):
             empty by default.
         """
         return ()
+
+    def create_observables(self) -> tuple[ArrayFunction, ...]:
+        """Create the observables that the encoding defines on the encoded space.
+
+        An observable is a function of a value of the encoded space
+        that a consumer can evaluate to observe the point it handles,
+        e.g. the properties of an encoded variable.
+
+        Returns:
+            The observables, empty by default.
+        """
+        return ()
