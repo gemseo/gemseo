@@ -18,6 +18,7 @@ import os
 import pickle
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from itertools import permutations
 
 import pytest
@@ -26,7 +27,6 @@ from numpy import ones
 from numpy.testing import assert_array_equal
 
 from gemseo.core.derivative.jacobian_operator import JacobianOperator
-from gemseo.core.discipline import Discipline
 from gemseo.discipline import AutoPyDiscipline
 from gemseo.discipline.analytic import AnalyticDiscipline
 from gemseo.discipline.chain.chain import ChainDerivationMode
@@ -65,11 +65,17 @@ _description = [
     ("N", ["j2", "k2"], ["n", "y2"]),
     ("P", ["p", "k1", "x6"], ["p", "y_p"]),
     ("Q", ["l1", "m", "n", "y_p"], ["y3", "y4"]),
+    ("S", ["x7"], ["s"]),
+    ("T", ["x7", "s"], ["r", "s", "t"]),
+    ("U", ["r", "s", "t"], ["y5"]),
 ]
 
 _io_subsets = [
     # Full inputs/outputs
-    (["x1", "x2", "x3", "x4", "x5", "x6", "p"], ["y1", "y2", "y3", "y4", "y_p"]),
+    (
+        ["x1", "x2", "x3", "x4", "x5", "x6", "x7", "p"],
+        ["y1", "y2", "y3", "y4", "y5", "y_p"],
+    ),
     # A-stream: x1 and x2 drive g/h/i paths to y3/y4
     (["x1", "x2"], ["y3", "y4"]),
     # B-stream: x3 and x4 drive c/d/e/j paths to y1/y2
@@ -80,6 +86,9 @@ _io_subsets = [
     (["m", "n"], ["y1", "y2", "y3", "y4"]),
     # Self-coupled terminal: p feeds back into P, x6 is a direct P input
     (["p", "x6"], ["y_p"]),
+    # Self-coupled with other outputs: T consumes s from S and produces s, r and t,
+    # all consumed by U; r and t are sorted before and after s.
+    (["x7"], ["y5"]),
 ]
 
 
@@ -357,70 +366,6 @@ def test_discipline_chain_self_coupled_variable_as_output(mode) -> None:
     assert checker.check(
         inputs=["p", "x"],
         outputs=["p", "w"],
-        linearization_mode=mode,
-        approximation_mode=_approximation_mode,
-        step=_approximation_step,
-        **_check_jacobian_kwargs,
-    )
-
-
-class _SelfCoupledDiscipline(Discipline):
-    """A discipline with two outputs, the second one being also one of its inputs.
-
-    It computes `out = 3 * c² + x` and `c = 5 * c + x`,
-    where `c` is consumed and produced.
-    """
-
-    def __init__(self, out: str, c: str) -> None:
-        super().__init__("A")
-        self.__out = out
-        self.__c = c
-        self.io.input_grammar.update_from_names(["x", c])
-        self.io.output_grammar.update_from_names([out, c])
-        self.io.input_grammar.defaults = {"x": array([1.0]), c: array([1.0])}
-
-    def _run(self, input_data):
-        x = input_data["x"]
-        c = input_data[self.__c]
-        return {self.__out: 3 * c**2 + x, self.__c: 5 * c + x}
-
-    def _compute_jacobian(self, input_names=(), output_names=()) -> None:
-        c = self.io.input_data[self.__c]
-        self.jac = {
-            self.__out: {"x": array([[1.0]]), self.__c: array([[6.0 * c[0]]])},
-            self.__c: {"x": array([[1.0]]), self.__c: array([[5.0]])},
-        }
-
-
-@pytest.mark.parametrize("mode", _sweep_modes)
-@pytest.mark.parametrize(
-    ("out", "c"),
-    [("a", "b"), ("b", "a")],
-    ids=["coupling sorted last", "coupling sorted first"],
-)
-def test_discipline_chain_self_coupling_with_other_output_consumed_downstream(
-    mode, out, c
-) -> None:
-    """A self-coupled variable and another output of the same discipline.
-
-    In the chain P(x→c), A(x,c→out,c), D(out,c→o), the two outputs of A are
-    consumed by D. The tangent (forward) and the adjoint (reverse) of the
-    output `out` must be computed from the upstream value of `c`, whatever the
-    order in which the names are processed.
-    """
-    p = AnalyticDiscipline({c: "2*x+1"}, name="P")
-    a = _SelfCoupledDiscipline(out, c)
-    d = AnalyticDiscipline({"o": f"{out}+7*{c}"}, name="D")
-    chain = DisciplineChain([p, a, d])
-    chain.linearization_mode = mode
-    jac = chain.linearize({"x": array([1.0])}, compute_all_jacobians=True)
-    # do/dx = 6c·2 + 1 + 7·(5·2 + 1) = 36 + 1 + 77 = 114 at x=1 (c = 3).
-    assert_array_equal(jac["o"]["x"], array([[114.0]]))
-
-    checker = DisciplineJacobianChecker(chain)
-    assert checker.check(
-        inputs=["x"],
-        outputs=["o"],
         linearization_mode=mode,
         approximation_mode=_approximation_mode,
         step=_approximation_step,
@@ -712,11 +657,12 @@ def test_adjoint_sweep_prunes_stale_coupling_entries(
 def test_discipline_chain_complex_topology_jacobian(
     input_names, output_names, mode
 ) -> None:
-    """Jacobian correctness on a 16-discipline topology, in forward and reverse.
+    """Jacobian correctness on a 19-discipline topology, in forward and reverse.
 
-    Covers multi-path couplings, skip connections, self-coupling (P→P),
-    and backward coupling (M→K via m, N→E via n), in the forward and reverse
-    sweeps (AUTO dispatches to one of them, exercised elsewhere).
+    Covers multi-path couplings, skip connections, self-coupling (P→P), self-coupling
+    with other outputs consumed downstream (T→T and T→U), and backward coupling (M→K
+    via m, N→E via n), in the forward and reverse sweeps (AUTO dispatches to one of
+    them, exercised elsewhere).
     """
     chain = DisciplineChain(create_disciplines_from_desc(_description))
     checker = DisciplineJacobianChecker(chain)
@@ -769,32 +715,35 @@ for mode in ("forward", "reverse"):
 """
 
 
+def _compute_jacobian_with_hash_seed(seed: int) -> str:
+    """Compute the Jacobian of the chain of `_hash_seed_script` in a subprocess.
+
+    Args:
+        seed: The value of `PYTHONHASHSEED`.
+
+    Returns:
+        The hexadecimal representations of the Jacobian in forward and reverse modes.
+    """
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", _hash_seed_script],
+        env={**os.environ, "PYTHONHASHSEED": str(seed)},
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stderr
+    return result.stdout
+
+
 def test_jacobian_does_not_depend_on_hash_seed() -> None:
     """Check that the Jacobian is the same for different values of PYTHONHASHSEED.
 
     The Jacobian of z sums the contributions of seven couplings; summed in the
     iteration order of a set of strings, its last bits changed with the hash seed,
-    e.g. with the seeds 0, 2 and 4.
+    e.g. with the seeds 0, 2 and 4. The hash seed is read at the start of the
+    interpreter, hence one subprocess per seed, run in parallel.
     """
-    processes = [
-        subprocess.Popen(
-            [sys.executable, "-c", _hash_seed_script],
-            env={**os.environ, "PYTHONHASHSEED": str(seed)},
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-        for seed in (0, 2, 4)
-    ]
-    outputs = set()
-    try:
-        for process in processes:
-            stdout, stderr = process.communicate(timeout=120)
-            assert process.returncode == 0, stderr
-            outputs.add(stdout)
-    finally:
-        for process in processes:
-            process.kill()
-            process.wait()
+    with ThreadPoolExecutor() as executor:
+        outputs = set(executor.map(_compute_jacobian_with_hash_seed, (0, 2, 4)))
 
     assert len(outputs) == 1
