@@ -22,6 +22,8 @@ from __future__ import annotations
 from abc import abstractmethod
 from typing import TYPE_CHECKING
 
+from numpy import atleast_2d
+
 from gemseo.machine_learning.data_formatter.regression_data_formatters import (
     RegressionDataFormatters,
 )
@@ -30,6 +32,7 @@ from gemseo.util.seeder import Seeder
 
 if TYPE_CHECKING:
     from gemseo.machine_learning.core.model.base_ml_model import DataType
+    from gemseo.machine_learning.core.model.base_ml_model import InputDataType
     from gemseo.util.typing import RealArray
 
 
@@ -46,7 +49,7 @@ class BaseRandomProcessRegressor(BaseRegressor):
     @RegressionDataFormatters.format_input()
     def predict_std(
         self,
-        input_data: DataType,
+        input_data: InputDataType,
     ) -> RealArray:
         """Predict the standard deviation from input data.
 
@@ -98,7 +101,7 @@ class BaseRandomProcessRegressor(BaseRegressor):
 
     @abstractmethod
     def compute_samples(
-        self, input_data: DataType, n_samples: int, seed: int | None = None
+        self, input_data: InputDataType, n_samples: int, seed: int | None = None
     ) -> DataType:
         """Sample a random vector from the conditioned Gaussian process.
 
@@ -129,20 +132,25 @@ class BaseRandomProcessRegressor(BaseRegressor):
             with the same shapes where $p$ is the dimension of the output.
         """
 
-    @RegressionDataFormatters.format_transform(transform_outputs=False)
     def predict_covariance(
         self,
-        input_data: RealArray,
+        input_data: InputDataType,
     ) -> RealArray:
         r"""Predict the covariance matrix from input data.
 
         Args:
             input_data: The $N$ input points of dimension $d$
                 at which to observe the conditioned Gaussian process;
-                shaped as $(N, d)$.
+                shaped as $(N, d)$,
+                or as $(d,)$ for a single point,
+                or as a dictionary of NumPy arrays
+                indexed by the input names.
+                The categorical input variables, if any,
+                can be given by their labels or by their positions.
 
         Returns:
-            The posterior covariance matrix at the input points
+            The posterior covariance matrix at the input points,
+            as a NumPy array even when the input data is a dictionary,
             of shape $(Np, Np)$
             with $p$ the dimension of the transformed output space.
             The covariance between
@@ -163,6 +171,21 @@ class BaseRandomProcessRegressor(BaseRegressor):
            from the samples returned by the
            [compute_samples()][gemseo.machine_learning.regression.core.base_random_process_regressor.BaseRandomProcessRegressor.compute_samples]
            method.
+        """
+        return self.__predict_covariance(
+            atleast_2d(self._convert_input_data_to_array(input_data))
+        )
+
+    @RegressionDataFormatters.format_transform(transform_outputs=False)
+    def __predict_covariance(self, input_data: RealArray) -> RealArray:
+        """Predict the covariance matrix from input data with positions.
+
+        Args:
+            input_data: The input data,
+                with the positions of the labels of the categorical input variables.
+
+        Returns:
+            The posterior covariance matrix at the input points.
         """
         return self._predict_covariance(input_data)
 

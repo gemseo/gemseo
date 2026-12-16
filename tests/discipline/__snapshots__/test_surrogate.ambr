@@ -1,0 +1,4 @@
+# serializer version: 1
+# name: test_execute_unknown_label
+  "'foo' is not a label of the variable; the labels are ['a', 'b']."
+# ---

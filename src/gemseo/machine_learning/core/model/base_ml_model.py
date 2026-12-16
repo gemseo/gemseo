@@ -29,6 +29,7 @@ from copy import deepcopy
 from typing import TYPE_CHECKING
 from typing import Any
 from typing import ClassVar
+from typing import TypeAlias
 
 from numpy import ndarray
 
@@ -62,7 +63,24 @@ if TYPE_CHECKING:
 SavedObjectType = (
     Dataset | dict[str, BaseTransformer] | list[int] | str | bool | int | IntegerArray
 )
-DataType = RealArray | Mapping[str, ndarray]
+DataType: TypeAlias = RealArray | Mapping[str, ndarray]
+"""The type of the data, as a real array or as arrays bound to variable names."""
+
+InputDataType: TypeAlias = ndarray | Mapping[str, ndarray]
+"""The type of the input data, as an array or as arrays bound to variable names.
+
+Unlike [DataType][gemseo.machine_learning.core.model.base_ml_model.DataType],
+the arrays can include the labels of categorical input variables,
+e.g. in an array of objects.
+"""
+
+HessianDataType: TypeAlias = RealArray | dict[str, dict[str, dict[str, RealArray]]]
+"""The type of the Hessian data.
+
+Either a real array
+or arrays bound to output names, then to input names and lastly to input names.
+"""
+
 MLModelSettingsType = Any | None
 DefaultTransformerType = ClassVar[Mapping[str, TransformerType]]
 

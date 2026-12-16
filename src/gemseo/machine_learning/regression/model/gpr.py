@@ -111,6 +111,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from gemseo.machine_learning.core.model.base_ml_model import DataType
+    from gemseo.machine_learning.core.model.base_ml_model import InputDataType
     from gemseo.util.typing import RealArray
 
 __Bounds = tuple[float, float]
@@ -213,7 +214,7 @@ class GaussianProcessRegressor(BaseRandomProcessRegressor):
 
     @RegressionDataFormatters.format_input_output(input_axis=1)
     def compute_samples(  # noqa: D102
-        self, input_data: DataType, n_samples: int, seed: int | None = None
+        self, input_data: InputDataType, n_samples: int, seed: int | None = None
     ) -> DataType:
         samples = self.algo.sample_y(
             input_data, n_samples=n_samples, random_state=self._seeder.get_seed(seed)

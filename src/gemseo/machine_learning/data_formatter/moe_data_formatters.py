@@ -31,9 +31,9 @@ if TYPE_CHECKING:
     from numpy import ndarray
 
     from gemseo.machine_learning.core.model.base_ml_model import DataType
+    from gemseo.machine_learning.core.model.base_ml_model import InputDataType
     from gemseo.machine_learning.regression.model.moe import MOERegressor
     from gemseo.util.typing import RealArray
-from gemseo.util.data_conversion import concatenate_dict_of_arrays_to_array
 
 
 class MOEDataFormatters(RegressionDataFormatters):
@@ -43,7 +43,7 @@ class MOEDataFormatters(RegressionDataFormatters):
     def format_predict_class_dict(
         cls,
         func: Callable[[MOERegressor, RealArray, Any, ...], ndarray],
-    ) -> Callable[[MOERegressor, DataType, Any, ...], DataType]:
+    ) -> Callable[[MOERegressor, InputDataType, Any, ...], DataType]:
         """Make an array-based function be called with a dictionary of NumPy arrays.
 
         Args:
@@ -60,7 +60,7 @@ class MOEDataFormatters(RegressionDataFormatters):
         @functools.wraps(func)
         def wrapper(
             model: MOERegressor,
-            input_data: DataType,
+            input_data: InputDataType,
             *args: Any,
             **kwargs: Any,
         ) -> DataType:
@@ -89,10 +89,7 @@ class MOEDataFormatters(RegressionDataFormatters):
                 The output data with the same type as the input one.
             """
             as_dict = isinstance(input_data, Mapping)
-            if as_dict:
-                input_data = concatenate_dict_of_arrays_to_array(
-                    input_data, model.input_names
-                )
+            input_data = model._convert_input_data_to_array(input_data)
             output_data = func(model, input_data, *args, **kwargs)
             if as_dict:
                 output_data = {model.labels_output_name: output_data}

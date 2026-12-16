@@ -88,6 +88,11 @@ class RegressorChain(BaseRegressor):
             raise ValueError(msg)
 
         for index, algo in enumerate(self.__regressors):
+            # The regressors learn the data transformed by the chain;
+            # some of them use the sizes of the transformed variables to fit.
+            algo._transformed_variable_sizes = dict(self._transformed_variable_sizes)
+            algo._transformed_input_sizes = dict(self._transformed_input_sizes)
+            algo._transformed_output_sizes = dict(self._transformed_output_sizes)
             algo._fit(input_data, output_data)
             output_data -= algo._predict(input_data)
             self.__regressors[index] = algo

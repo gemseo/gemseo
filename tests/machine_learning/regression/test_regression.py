@@ -22,12 +22,16 @@
 
 from __future__ import annotations
 
-import re
+import operator
+from typing import TYPE_CHECKING
+from typing import Final
 
 import pytest
 from numpy import allclose
 from numpy import arange
 from numpy import array
+from numpy import eye
+from numpy import hstack
 from numpy import zeros
 from numpy.testing import assert_allclose
 
@@ -38,6 +42,9 @@ from gemseo.machine_learning.regression.model.linreg import LinearRegressor
 from gemseo.machine_learning.regression.model.linreg_settings import (
     LinearRegressor_Settings,
 )
+from gemseo.machine_learning.transformer.dimension_reduction.pca import PCA
+from gemseo.machine_learning.transformer.pipeline import Pipeline
+from gemseo.machine_learning.transformer.scaler.min_max_scaler import MinMaxScaler
 from gemseo.problem.dataset.rosenbrock import create_rosenbrock_dataset
 from gemseo.space.random import RandomSpace
 from gemseo.uncertainty.distribution.openturns.uniform_settings import (
@@ -46,6 +53,9 @@ from gemseo.uncertainty.distribution.openturns.uniform_settings import (
 from gemseo.util.pickle import from_pickle
 from gemseo.util.pickle import to_pickle
 from gemseo.util.testing.helper import assert_exception
+
+if TYPE_CHECKING:
+    from numpy import ndarray
 
 input_value = array([0.4, 1.8])
 
@@ -136,22 +146,90 @@ def test_predict_jacobian(dataset_for_jacobian, groups) -> None:
     assert allclose(jac["y_1"]["x_2"], array([[1.0, 1.0], [-1.0, -1.0]]))
 
 
-@pytest.mark.parametrize("variable", ["x_1", "y_1"])
-def test_predict_jacobian_failure(dataset_for_jacobian, variable, snapshot) -> None:
-    """Test predict Jacobian when the transformer uses a variable name."""
-    re.escape(
-        "The Jacobian of regression models cannot be computed "
-        "when the transformed quantities are variables; "
-        "please transform the whole group 'inputs' or 'outputs' "
-        "or do not use data transformation."
+_jacobian_point: Final[ndarray] = array([1.5, 2.5, 3.5])
+"""The input point at which to check the Jacobian."""
+
+
+@pytest.mark.parametrize(
+    ("input_data", "to_array"),
+    [
+        (_jacobian_point, lambda jacobian: jacobian),
+        (array([_jacobian_point, _jacobian_point]), operator.itemgetter(1)),
+        (
+            {"x_1": _jacobian_point[:1], "x_2": _jacobian_point[1:]},
+            lambda jacobian: hstack([jacobian["y_1"]["x_1"], jacobian["y_1"]["x_2"]]),
+        ),
+    ],
+    ids=["1d_array", "2d_array", "dict"],
+)
+@pytest.mark.parametrize(
+    "transformer",
+    [{"x_1": "MinMaxScaler"}, {"x_1": "MinMaxScaler", "x_2": "MinMaxScaler"}],
+    ids=["one_input", "all_inputs"],
+)
+def test_predict_jacobian_with_input_variable_transformers(
+    dataset_for_jacobian, transformer, input_data, to_array
+) -> None:
+    """Test predict Jacobian when the transformers use input variable names."""
+    ml_model = LinearRegressor(
+        dataset_for_jacobian, LinearRegressor_Settings(transformer=transformer)
     )
+    ml_model.learn()
+    # The model is linear: compare with finite differences in the original space.
+    step = 1e-3
+    expected = array([
+        (
+            ml_model.predict(_jacobian_point + step * e)
+            - ml_model.predict(_jacobian_point - step * e)
+        )
+        / (2 * step)
+        for e in eye(3)
+    ]).T
+    assert_allclose(
+        to_array(ml_model.predict_jacobian(input_data)), expected, atol=1e-6
+    )
+
+
+def test_predict_jacobian_failure(dataset_for_jacobian, snapshot) -> None:
+    """Test predict Jacobian when the transformer uses an output variable name."""
     ml_model = LinearRegressor(
         dataset_for_jacobian,
-        LinearRegressor_Settings(transformer={variable: "MinMaxScaler"}),
+        LinearRegressor_Settings(transformer={"y_1": "MinMaxScaler"}),
     )
     ml_model.learn()
     with assert_exception(NotImplementedError, snapshot):
         ml_model.predict_jacobian({"x_1": zeros(1), "x_2": zeros(2)})
+
+
+@pytest.fixture(
+    params=[
+        PCA(n_components=1),
+        Pipeline(transformers=[MinMaxScaler(), PCA(n_components=1)]),
+    ],
+    ids=["pca", "pipeline"],
+)
+def regressor_with_input_dimension_reduction(
+    request, dataset_for_jacobian
+) -> LinearRegressor:
+    """A linear regressor reducing the dimension of an input variable.
+
+    The dimension reduction is either a PCA or a pipeline including a PCA.
+    """
+    transformer = request.param
+    ml_model = LinearRegressor(
+        dataset_for_jacobian,
+        LinearRegressor_Settings(transformer={"x_2": transformer}),
+    )
+    ml_model.learn()
+    return ml_model
+
+
+def test_predict_jacobian_with_input_dimension_reduction(
+    regressor_with_input_dimension_reduction, snapshot
+) -> None:
+    """Check the Jacobian when the transformer of an input variable reduces it."""
+    with assert_exception(NotImplementedError, snapshot):
+        regressor_with_input_dimension_reduction.predict_jacobian(_jacobian_point)
 
 
 class_names = regressor_factory.class_names

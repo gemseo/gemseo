@@ -41,6 +41,8 @@ from gemseo.machine_learning.transformer.scaler.min_max_scaler import MinMaxScal
 if TYPE_CHECKING:
     from gemseo.machine_learning.core.model.base_ml_model import DataType
     from gemseo.machine_learning.core.model.base_ml_model import DefaultTransformerType
+    from gemseo.machine_learning.core.model.base_ml_model import HessianDataType
+    from gemseo.machine_learning.core.model.base_ml_model import InputDataType
     from gemseo.util.typing import RealArray
 
 
@@ -92,7 +94,7 @@ class BaseRegressor(BaseMLSupervisedModel):
     @DataFormatters.transform_jacobian
     def predict_jacobian(
         self,
-        input_data: DataType,
+        input_data: InputDataType,
     ) -> DataType:
         r"""Predict the Jacobian with respect to the input variables.
 
@@ -110,21 +112,50 @@ class BaseRegressor(BaseMLSupervisedModel):
         will be consistent
         with the type of the input data and the size of the input arrays.
 
+        The derivatives with respect to a categorical input variable are zero
+        by convention, since its labels have no order.
+
         Args:
             input_data: The input data.
 
         Returns:
             The predicted Jacobian data.
         """
-        return self._predict_jacobian(input_data)
+        return self._zero_categorical_derivatives(self._predict_jacobian(input_data), 1)
 
-    @DataFormatters.format_dict_jacobian
+    def _zero_categorical_derivatives(
+        self, derivatives: RealArray, n_input_axes: int
+    ) -> RealArray:
+        """Set the derivatives with respect to the categorical inputs to zero.
+
+        Args:
+            derivatives: The derivatives whose last axes are input axes.
+            n_input_axes: The number of input axes, at the end.
+
+        Returns:
+            The derivatives, unchanged when there is no categorical input variable,
+            otherwise a copy where the categorical columns are zero.
+        """
+        if not self._categorical_inputs:
+            return derivatives
+
+        # A copy, so as not to modify an array that the model could keep.
+        derivatives = derivatives.copy()
+        input_slices = self._input_slices
+        for name in self._categorical_inputs:
+            columns = input_slices[name]
+            for axis in range(-n_input_axes, 0):
+                derivatives[(..., columns) + (slice(None),) * (-axis - 1)] = 0.0
+
+        return derivatives
+
+    @DataFormatters.format_dict_hessian
     @DataFormatters.format_samples()
-    @DataFormatters.transform_jacobian
+    @DataFormatters.transform_hessian
     def predict_hessian(
         self,
-        input_data: DataType,
-    ) -> DataType:
+        input_data: InputDataType,
+    ) -> HessianDataType:
         r"""Predict the Hessian with respect to the input variables.
 
         The user can specify these input data either as a NumPy array,
@@ -141,13 +172,22 @@ class BaseRegressor(BaseMLSupervisedModel):
         will be consistent
         with the type of the input data and the size of the input arrays.
 
+        The second derivatives with respect to a categorical input variable
+        are zero by convention, since its labels have no order.
+
         Args:
             input_data: The input data.
 
         Returns:
-            The predicted Hessian data.
+            The predicted Hessian data,
+            either as an array with shape (n_samples, n_outputs, n_inputs, n_inputs),
+            or (n_outputs, n_inputs, n_inputs) for a single sample,
+            or as a dictionary `{output_name: {input_name: {input_name: array}}}`
+            when the input data are a dictionary,
+            e.g. `hessian["y"]["a"]["b"]` is the block of second derivatives
+            of `"y"` with respect to `"a"` and `"b"`.
         """
-        return self._predict_hessian(input_data)
+        return self._zero_categorical_derivatives(self._predict_hessian(input_data), 2)
 
     def predict_jacobian_wrt_special_variables(
         self,

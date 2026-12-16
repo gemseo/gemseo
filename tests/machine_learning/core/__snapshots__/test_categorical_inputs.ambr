@@ -1,0 +1,46 @@
+# serializer version: 1
+# name: test_float_positions_not_label_positions[not_integral]
+  "The categorical input variable 'c' of the learning dataset has a wrong value: 0.5 is not the position of a label; the labels are ['a', 'b', 'c']."
+# ---
+# name: test_float_positions_not_label_positions[out_of_range]
+  "The categorical input variable 'c' of the learning dataset has a wrong value: 3 is not the position of a label; the labels are ['a', 'b', 'c']."
+# ---
+# name: test_predict_invalid_categorical_value[array]
+  "3 is not the position of a label; the labels are ['a', 'b', 'c']."
+# ---
+# name: test_predict_invalid_categorical_value[bytes_in_array]
+  "b'a' is not a label of the variable; the labels are ['a', 'b', 'c']."
+# ---
+# name: test_predict_invalid_categorical_value[dict_negative]
+  "-1 is not the position of a label; the labels are ['a', 'b', 'c']."
+# ---
+# name: test_predict_invalid_categorical_value[dict_not_integral]
+  "1.5 is not the position of a label; the labels are ['a', 'b', 'c']."
+# ---
+# name: test_predict_invalid_categorical_value[dict_too_large]
+  "3 is not the position of a label; the labels are ['a', 'b', 'c']."
+# ---
+# name: test_predict_invalid_categorical_value[mixed]
+  "1.5 is not the position of a label; the labels are ['a', 'b', 'c']."
+# ---
+# name: test_predict_invalid_categorical_value[none]
+  "None is not a label of the variable; the labels are ['a', 'b', 'c']."
+# ---
+# name: test_predict_invalid_categorical_value[none_in_array]
+  "None is not a label of the variable; the labels are ['a', 'b', 'c']."
+# ---
+# name: test_predict_invalid_categorical_value[unknown_label]
+  "'z' is not a label of the variable; the labels are ['a', 'b', 'c']."
+# ---
+# name: test_wrong_transformer[categorical_input]
+  "The categorical input variable 'c' cannot be transformed; its labels are encoded as positions that must be left as they are."
+# ---
+# name: test_wrong_transformer[group_dimension_reduction]
+  "The transformer PCA of the group 'inputs' reduces the dimension, which is not supported with categorical input variables; use an element-wise transformer, e.g. a scaler, or set a transformer per numeric input variable."
+# ---
+# name: test_wrong_transformer[group_fitted_transformer]
+  "The transformer MinMaxScaler of the group 'inputs' is already fitted on all the input columns, which cannot be split into one transformer per numeric input variable when there are categorical input variables; use an unfitted transformer or set a fitted transformer per numeric input variable."
+# ---
+# name: test_wrong_transformer[group_pipeline]
+  "The transformer Pipeline of the group 'inputs' reduces the dimension, which is not supported with categorical input variables; use an element-wise transformer, e.g. a scaler, or set a transformer per numeric input variable."
+# ---

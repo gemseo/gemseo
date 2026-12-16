@@ -1,0 +1,4 @@
+# serializer version: 1
+# name: test_categorical_input
+  "MOERegressor does not support categorical input variables; got ['c']."
+# ---

@@ -59,7 +59,18 @@ class SurrogateDiscipline(Discipline):
 
     This discipline is based on a regressor.
     The default input values correspond to
-    the average of the input values used to train the regressor.
+    the average of the input values used to train the regressor,
+    or to the first label for a categorical input variable.
+
+    The outputs are not differentiated
+    with respect to the categorical input variables,
+    whose labels have no order:
+    the Jacobian has no block for them,
+    even when computing the Jacobians with respect to all the inputs,
+    and they must be left out of the input names
+    when checking the Jacobian.
+    The regressor sets these derivatives to zero by convention,
+    but the discipline leaves them out.
     """
 
     regressor: BaseRegressor
@@ -89,8 +100,19 @@ class SurrogateDiscipline(Discipline):
         super().__init__(name)
         self.io.input_grammar.update_from_names(self.regressor.input_names)
         self.io.output_grammar.update_from_names(self.regressor.output_names)
-        self.io.input_grammar.defaults = self.regressor.input_space_center
-        self.add_differentiated_inputs()
+        # A discipline reads a categorical variable as a label.
+        self.io.input_grammar.defaults = {
+            name: (
+                self.regressor._categorical_inputs[name].decode(value)
+                if name in self.regressor._categorical_inputs
+                else value
+            )
+            for name, value in self.regressor.input_space_center.items()
+        }
+        numeric_input_names = self.__get_numeric_input_names(self.io.input_grammar)
+        if numeric_input_names:
+            self.add_differentiated_inputs(numeric_input_names)
+
         self.add_differentiated_outputs()
         try:
             self.regressor.predict_jacobian(self.io.input_grammar.defaults)
@@ -154,7 +176,38 @@ class SurrogateDiscipline(Discipline):
     ) -> None:
         input_data = self.io.get_input_data()
         self.__check_validity_domain(input_data)
-        self.jac = self.regressor.predict_jacobian(input_data)
+        categorical_inputs = self.regressor._categorical_inputs
+        self.jac = {
+            output_name: {
+                input_name: jacobian
+                for input_name, jacobian in output_jacobian.items()
+                if input_name not in categorical_inputs
+            }
+            for output_name, output_jacobian in self.regressor.predict_jacobian(
+                input_data
+            ).items()
+        }
+
+    def _get_differentiated_io(
+        self,
+        compute_all_jacobians: bool = False,
+    ) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        input_names, output_names = super()._get_differentiated_io(
+            compute_all_jacobians
+        )
+        return self.__get_numeric_input_names(input_names), output_names
+
+    def __get_numeric_input_names(self, input_names: Iterable[str]) -> tuple[str, ...]:
+        """Return the names of the numeric inputs.
+
+        Args:
+            input_names: The names of inputs.
+
+        Returns:
+            The names of the inputs that are not categorical.
+        """
+        categorical_inputs = self.regressor._categorical_inputs
+        return tuple(name for name in input_names if name not in categorical_inputs)
 
     def __check_validity_domain(self, input_data: Mapping[str, ndarray]) -> None:
         """Check whether a point belongs to the domain of validity of the surrogate.
@@ -162,9 +215,10 @@ class SurrogateDiscipline(Discipline):
         Args:
             input_data: The input data to be checked.
         """
-        domain = self.regressor.validity_domain
+        # Out of the try block: an unknown label must raise its own error.
+        input_array = self.regressor._convert_input_data_to_array(input_data)
         try:
-            domain.check_membership(domain.convert_dict_to_array(input_data))
+            self.regressor.validity_domain.check_membership(input_array)
         except ValueError:
             logger.warning(
                 (
