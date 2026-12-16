@@ -52,8 +52,7 @@ class OT_SubsetSampling(BaseOTReliabilityAlgorithm):  # noqa: N801
         ot_event = self._create_ot_event(event_name, problem)
 
         algo = self._algo_class(ot_event)
-        if "target_probability" in settings.model_fields_set:
-            algo.setConditionalProbability(settings.target_probability)
+        algo.setConditionalProbability(settings.target_probability)
         algo.setConvergenceStrategy(Null())
         algo.setMinimumProbability(settings.minimum_probability)
         algo.setProposalRange(settings.proposal_range)

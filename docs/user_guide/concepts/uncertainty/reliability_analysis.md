@@ -378,14 +378,14 @@ so that
 
 $$\mathbb{P}[E]=\mathbb{P}[E_1]\prod_{k=2}^{m}\mathbb{P}[E_k\mid E_{k-1}].$$
 
-Each factor is a moderate probability,
+Each factor but the last one is a moderate probability,
 set by the setting `target_probability` of
-[OT_SubsetSampling_Settings][gemseo.uncertainty.reliability.openturns.subset_sampling_settings.OT_SubsetSampling_Settings],
-and the intermediate thresholds are chosen adaptively to reach it.
-The default value of this setting is not applied yet ([#2181](https://gitlab.com/gemseo/dev/gemseo/-/work_items/2181)):
-OpenTURNS then uses 0.1.
-The first factor is estimated by MC,
-and the next ones from samples of $U$ conditioned on $E_{k-1}$,
+[OT_SubsetSampling_Settings][gemseo.uncertainty.reliability.openturns.subset_sampling_settings.OT_SubsetSampling_Settings]
+(by default, the one of OpenTURNS),
+by choosing the threshold of each $E_k$ as the matching empirical quantile of the samples of level $k$;
+the last factor is estimated from the samples of the last level.
+The samples of the first level are drawn by MC,
+and those of the next levels are samples of $U$ conditioned on $E_{k-1}$,
 drawn by a Markov chain Monte Carlo (MCMC) algorithm.
 
 Subset sampling makes no assumption on the limit state,

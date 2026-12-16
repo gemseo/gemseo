@@ -1,0 +1,25 @@
+# serializer version: 1
+# name: test_settings_out_of_bounds[minimum_probability-one]
+  '''
+  1 validation error for OT_SubsetSampling_Settings
+  minimum_probability
+    Input should be less than 1 [type=less_than, input_value=1.0, input_type=float]
+      For further information visit https://errors.pydantic.dev/X.Y/v/less_than
+  '''
+# ---
+# name: test_settings_out_of_bounds[minimum_probability-zero]
+  '''
+  1 validation error for OT_SubsetSampling_Settings
+  minimum_probability
+    Input should be greater than 0 [type=greater_than, input_value=0.0, input_type=float]
+      For further information visit https://errors.pydantic.dev/X.Y/v/greater_than
+  '''
+# ---
+# name: test_settings_out_of_bounds[proposal_range-zero]
+  '''
+  1 validation error for OT_SubsetSampling_Settings
+  proposal_range
+    Input should be greater than 0 [type=greater_than, input_value=0.0, input_type=float]
+      For further information visit https://errors.pydantic.dev/X.Y/v/greater_than
+  '''
+# ---
