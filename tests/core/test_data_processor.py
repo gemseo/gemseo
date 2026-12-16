@@ -163,11 +163,20 @@ def test_name_mapping(
     assert out[o2_name] == array([-1.0])
 
 
-def test_name_mapping_pre_process() -> None:
+@pytest.mark.parametrize(
+    ("data_processor", "value", "expected"),
+    [
+        pytest.param(None, 1, 1, id="without_data_processor"),
+        pytest.param(FloatDataProcessor(), array([1.0]), 1.0, id="with_data_processor"),
+    ],
+)
+def test_name_mapping_pre_process(
+    data_processor: DataProcessor | None, value: int | ndarray, expected: float
+) -> None:
     """Verify ``NameMapping.pre_process_data`` renames global keys to local keys."""
-    processor = NameMapping({"global_a": "local_a"}, {})
-    pre = processor.pre_process_data({"global_a": 1})
-    assert pre == {"local_a": 1}
+    processor = NameMapping({"global_a": "local_a"}, {}, data_processor)
+    pre = processor.pre_process_data({"global_a": value})
+    assert pre == {"local_a": expected}
 
 
 def test_name_mapping_pre_process_passes_unmapped_keys() -> None:
@@ -177,11 +186,21 @@ def test_name_mapping_pre_process_passes_unmapped_keys() -> None:
     assert pre == {"local_a": 1, "passthrough": 2}
 
 
-def test_name_mapping_post_process() -> None:
+@pytest.mark.parametrize(
+    ("data_processor", "value", "expected"),
+    [
+        pytest.param(None, array([2.0]), array([2.0]), id="without_data_processor"),
+        pytest.param(FloatDataProcessor(), 2.0, array([2.0]), id="with_data_processor"),
+    ],
+)
+def test_name_mapping_post_process(
+    data_processor: DataProcessor | None, value: float | ndarray, expected: ndarray
+) -> None:
     """Verify ``NameMapping.post_process_data`` reverses the renaming."""
-    processor = NameMapping({}, {"global_b": "local_b"})
-    post = processor.post_process_data({"local_b": 2})
-    assert post == {"global_b": 2}
+    processor = NameMapping({}, {"global_b": "local_b"}, data_processor)
+    post = processor.post_process_data({"local_b": value})
+    assert post.keys() == {"global_b"}
+    assert_array_equal(post["global_b"], expected)
 
 
 def test_name_mapping_post_process_passes_unmapped_keys() -> None:

@@ -16,7 +16,9 @@
 
 from __future__ import annotations
 
+import math
 import re
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -24,8 +26,10 @@ import pytest
 from numpy import array
 from numpy.testing import assert_equal
 
+from gemseo.core.discipline import Discipline
 from gemseo.core.discipline.data_processor import NameMapping
 from gemseo.discipline.analytic import AnalyticDiscipline
+from gemseo.discipline.auto_py import AutoPyDiscipline
 from gemseo.util.discipline import DisciplineVariableProperties
 from gemseo.util.discipline import VariableRenamer
 from gemseo.util.discipline import VariableTranslation
@@ -35,7 +39,11 @@ from gemseo.util.discipline import update_default_input_values
 from gemseo.util.testing.helper import assert_exception
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from collections.abc import Iterable
     from collections.abc import Mapping
+
+    from gemseo.util.typing import StrKeyMapping
 
 
 def _build_namemapping_input(
@@ -454,6 +462,208 @@ def test_rename_discipline_variables_shared_names(in_, out, new_in, new_out):
     discipline.execute({new_in: array([3.0])})
     assert_equal(discipline.io.input_data[new_in], array([3.0]))
     assert_equal(discipline.io.output_data[new_out], array([6.0]))
+
+
+class _Doubling(Discipline):
+    """A discipline computing c = 2a, with a constant Jacobian."""
+
+    def __init__(self) -> None:  # noqa: D107
+        super().__init__(name="A")
+        self.io.input_grammar.update_from_names(["a"])
+        self.io.output_grammar.update_from_names(["c"])
+        self.io.input_grammar.defaults = {"a": array([2.0])}
+
+    def _run(self, input_data: StrKeyMapping) -> StrKeyMapping:
+        return {"c": 2 * input_data["a"]}
+
+    def _compute_jacobian(
+        self, input_names: Iterable[str] = (), output_names: Iterable[str] = ()
+    ) -> None:
+        self._init_jacobian()
+        self.jac["c"]["a"] = array([[2.0]])
+
+
+class _Squaring(_Doubling):
+    """A discipline computing c = a², with a Jacobian reading the data."""
+
+    def _run(self, input_data: StrKeyMapping) -> StrKeyMapping:
+        return {"c": input_data["a"] ** 2}
+
+    def _compute_jacobian(
+        self, input_names: Iterable[str] = (), output_names: Iterable[str] = ()
+    ) -> None:
+        self._init_jacobian(input_names, output_names)
+        dc_da = 2 * self.io.output_data["c"] / self.io.input_data["a"]
+        self.jac["c"]["a"] = dc_da[:, None]
+
+
+class _SquaringWithJacobianInRun(_Squaring):
+    """A discipline computing c = a² and its Jacobian when executing."""
+
+    def _run(self, input_data: StrKeyMapping) -> StrKeyMapping:
+        a = input_data["a"]
+        self.jac = {"c": {"a": 2 * a[:, None]}}
+        self._has_jacobian = True
+        return {"c": a**2}
+
+
+@pytest.mark.parametrize(
+    ("create_discipline", "linearization_mode", "compute_all_jacobians", "expected"),
+    [
+        pytest.param(_Doubling, "auto", True, 2.0, id="constant"),
+        pytest.param(_Squaring, "auto", True, 6.0, id="data"),
+        pytest.param(
+            partial(AnalyticDiscipline, {"c": "a**2"}, name="A"),
+            "auto",
+            True,
+            6.0,
+            id="analytic",
+        ),
+        pytest.param(_Squaring, "hybrid_finite_differences", True, 6.0, id="hybrid"),
+        pytest.param(_Doubling, "auto", False, 2.0, id="differentiated_variables"),
+        pytest.param(
+            _SquaringWithJacobianInRun, "auto", True, 6.0, id="jacobian_in_run"
+        ),
+    ],
+)
+def test_linearize_renamed_discipline(
+    create_discipline: Callable[[], Discipline],
+    linearization_mode: str,
+    compute_all_jacobians: bool,
+    expected: float,
+):
+    """Check that a renamed discipline computes its Jacobian with the new names."""
+    discipline = create_discipline()
+    rename_discipline_variables((discipline,), {"A": ({"a": "x"}, {"c": "z"})})
+    discipline.linearization_mode = linearization_mode
+    if not compute_all_jacobians:
+        discipline.add_differentiated_inputs(["x"])
+        discipline.add_differentiated_outputs(["z"])
+
+    jacobian = discipline.linearize(
+        {"x": array([3.0])}, compute_all_jacobians=compute_all_jacobians
+    )
+    assert jacobian.keys() == {"z"}
+    assert jacobian["z"].keys() == {"x"}
+    assert_equal(jacobian["z"]["x"], array([[expected]]))
+
+
+class _Weighting(Discipline):
+    """A discipline computing c = 2a + 3b, with a Jacobian with respect to b only."""
+
+    def __init__(self) -> None:  # noqa: D107
+        super().__init__(name="A")
+        self.io.input_grammar.update_from_names(["a", "b"])
+        self.io.output_grammar.update_from_names(["c"])
+
+    def _run(self, input_data: StrKeyMapping) -> StrKeyMapping:
+        return {"c": 2 * input_data["a"] + 3 * input_data["b"]}
+
+    def _compute_jacobian(
+        self, input_names: Iterable[str] = (), output_names: Iterable[str] = ()
+    ) -> None:
+        self.jac = {"c": {"b": array([[3.0]])}}
+
+
+class _QuadraticAndLinear(Discipline):
+    """A discipline computing c = a² + 3b, with a Jacobian reading the grammar."""
+
+    def __init__(self) -> None:  # noqa: D107
+        super().__init__(name="A")
+        self.io.input_grammar.update_from_names(["a", "b"])
+        self.io.output_grammar.update_from_names(["c"])
+
+    def _run(self, input_data: StrKeyMapping) -> StrKeyMapping:
+        return {"c": input_data["a"] ** 2 + 3 * input_data["b"]}
+
+    def _compute_jacobian(
+        self, input_names: Iterable[str] = (), output_names: Iterable[str] = ()
+    ) -> None:
+        name_to_derivative = {"a": 2 * self.io.input_data["a"], "b": array([3.0])}
+        self.jac = {
+            "c": {
+                name: name_to_derivative[name][:, None]
+                for name in self.io.input_grammar
+            }
+        }
+
+
+def test_linearize_renamed_discipline_with_namespace():
+    """Check the linearization of a renamed discipline with a namespace."""
+    discipline = _Weighting()
+    rename_discipline_variables((discipline,), {"A": ({"a": "y"}, {})})
+    discipline.add_namespace_to_input("y", "ns")
+    discipline.add_differentiated_inputs(["b"])
+    discipline.add_differentiated_outputs(["c"])
+    jacobian = discipline.linearize({"ns:y": array([5.0]), "b": array([7.0])})
+    assert jacobian.keys() == {"c"}
+    assert jacobian["c"].keys() == {"b"}
+    assert_equal(jacobian["c"]["b"], array([[3.0]]))
+
+
+def _compute_square_root(a=1.0):
+    """Compute the square root of a float.
+
+    Args:
+        a: The float.
+
+    Returns:
+        The square root.
+    """
+    c = math.sqrt(a)
+    return c  # noqa: RET504
+
+
+def test_rename_discipline_variables_keeps_data_processor():
+    """Check that renaming keeps the data processor of the discipline."""
+    discipline = AutoPyDiscipline(_compute_square_root)
+    rename_discipline_variables(
+        (discipline,), {"_compute_square_root": ({"a": "x"}, {"c": "z"})}
+    )
+    assert_equal(discipline.execute({"x": array([4.0])})["z"], array([2.0]))
+
+
+@pytest.mark.parametrize(
+    ("first_translator", "second_translator", "input_names", "output_name"),
+    [
+        pytest.param(
+            ({"a": "x"}, {"c": "z"}),
+            ({"x": "y"}, {}),
+            ("y", "b"),
+            "z",
+            id="renamed_variable",
+        ),
+        pytest.param(
+            ({"a": "x"}, {}), ({}, {"c": "z"}), ("x", "b"), "z", id="other_variable"
+        ),
+        pytest.param(
+            ({"a": "x"}, {}),
+            ({"b": "a"}, {}),
+            ("x", "a"),
+            "c",
+            id="new_name_is_former_name",
+        ),
+    ],
+)
+def test_rename_discipline_variables_twice(
+    first_translator: tuple[dict[str, str], dict[str, str]],
+    second_translator: tuple[dict[str, str], dict[str, str]],
+    input_names: tuple[str, str],
+    output_name: str,
+):
+    """Check that a discipline can be renamed twice."""
+    discipline = _QuadraticAndLinear()
+    rename_discipline_variables((discipline,), {"A": first_translator})
+    rename_discipline_variables((discipline,), {"A": second_translator})
+    name_of_a, name_of_b = input_names
+    jacobian = discipline.linearize(
+        {name_of_a: array([5.0]), name_of_b: array([7.0])}, compute_all_jacobians=True
+    )
+    assert_equal(discipline.io.output_data[output_name], array([46.0]))
+    assert jacobian.keys() == {output_name}
+    assert jacobian[output_name].keys() == {name_of_a, name_of_b}
+    assert_equal(jacobian[output_name][name_of_a], array([[10.0]]))
+    assert_equal(jacobian[output_name][name_of_b], array([[3.0]]))
 
 
 def test_get_discipline_variable_properties():

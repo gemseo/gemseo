@@ -21,6 +21,7 @@ import logging
 from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass
+from itertools import starmap
 from typing import TYPE_CHECKING
 from typing import Final
 from typing import NamedTuple
@@ -566,6 +567,15 @@ def rename_discipline_variables(
 ) -> None:
     """Rename input and output variables of disciplines.
 
+    The execution and the linearization of a discipline use the new names,
+    while the methods `gemseo.core.discipline.discipline.Discipline._run()`
+    and `gemseo.core.discipline.discipline.Discipline._compute_jacobian()`
+    of the discipline keep using the original ones;
+    `gemseo.core.discipline.discipline.Discipline._compute_jacobian()`
+    uses the new ones when the discipline has namespaces.
+    The data processor of the discipline, if any, is kept,
+    and a discipline can be renamed several times.
+
     Args:
         disciplines: The disciplines.
         translators: The translators.
@@ -617,9 +627,48 @@ def rename_discipline_variables(
 
                 grammar.rename_element(variable_name, new_variable_name)
 
+        data_processor = discipline.io.data_processor
+        if isinstance(data_processor, NameMapping):
+            # The discipline has already been renamed:
+            # the new names are mapped to the names used by its _run() method.
+            global_to_local_mappings = (
+                data_processor.input_mapping,
+                data_processor.output_mapping,
+            )
+            data_processor = data_processor.data_processor
+        else:
+            global_to_local_mappings = ({}, {})
+
         discipline.io.data_processor = NameMapping(
-            *({new: old for old, new in mapping.items()} for mapping in translator)
+            *starmap(
+                _rename_global_names,
+                zip(global_to_local_mappings, translator, strict=True),
+            ),
+            data_processor,
         )
+
+
+def _rename_global_names(
+    global_to_local: Mapping[str, str], name_to_new_name: Mapping[str, str]
+) -> dict[str, str]:
+    """Rename the global names of a mapping from global names to local names.
+
+    Args:
+        global_to_local: The mapping from the global names to the local names;
+            a global name missing from it is also the local name.
+        name_to_new_name: The mapping from the global names to the new global names.
+
+    Returns:
+        The mapping from the new global names to the local names.
+    """
+    return {
+        name: local_name
+        for name, local_name in global_to_local.items()
+        if name not in name_to_new_name
+    } | {
+        new_name: global_to_local.get(name, name)
+        for name, new_name in name_to_new_name.items()
+    }
 
 
 @dataclass

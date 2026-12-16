@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from copy import copy
 from enum import StrEnum
 from typing import TYPE_CHECKING
 from typing import ClassVar
@@ -26,6 +27,8 @@ from numpy import zeros
 from scipy.sparse import csr_array
 
 from gemseo.core.discipline.base_discipline import BaseDiscipline
+from gemseo.core.discipline.data_processor import NameMapping
+from gemseo.core.discipline.discipline_data import DisciplineData
 from gemseo.core.discipline.execution_statistics import ExecutionStatistics
 from gemseo.core.discipline.execution_status import ExecutionStatus
 from gemseo.util.constant import epsilon
@@ -41,7 +44,6 @@ if TYPE_CHECKING:
     from numpy import ndarray
 
     from gemseo.core.cache.cache_entry import CacheEntry
-    from gemseo.core.discipline.discipline_data import DisciplineData
     from gemseo.core.grammar.base import BaseGrammar
     from gemseo.util.typing import JacobianData
     from gemseo.util.typing import StrKeyMapping
@@ -54,6 +56,21 @@ def _default_dict_factory() -> dict:
         A `defaultdict(None)` object.
     """
     return defaultdict(None)
+
+
+def _rename(names: Iterable[str], mapping: Mapping[str, str]) -> list[str]:
+    """Rename names.
+
+    Args:
+        names: The names to be renamed.
+        mapping: The mapping from the current names to the new ones;
+            a name missing from it is unchanged.
+
+    Returns:
+        The new names.
+    """
+    get_name = mapping.get
+    return [get_name(name, name) for name in names]
 
 
 class Discipline(BaseDiscipline):
@@ -738,6 +755,13 @@ class Discipline(BaseDiscipline):
             )
         )
 
+    def _execute(self) -> None:
+        super()._execute()
+        name_mapping = self.io.data_processor
+        if self._has_jacobian and isinstance(name_mapping, NameMapping):
+            # _run() computed the Jacobian with the local names.
+            self.jac = name_mapping.globalize_jacobian(self.jac)
+
     def _store_cache(self, input_data: DisciplineData) -> None:
         super()._store_cache(input_data)
         if self._has_jacobian:
@@ -774,15 +798,106 @@ class Discipline(BaseDiscipline):
         """
         input_grammar = self.io.input_grammar
         output_grammar = self.io.output_grammar
-        if not (input_grammar.to_namespaced or output_grammar.to_namespaced):
-            self._compute_jacobian(input_names, output_names)
-            return
-
-        self._compute_jacobian(
-            self._remove_namespaces_from_names(input_names, input_grammar),
-            self._remove_namespaces_from_names(output_names, output_grammar),
+        has_namespaces = bool(
+            input_grammar.to_namespaced or output_grammar.to_namespaced
         )
-        self.jac = self._add_namespaces_to_jacobian(self.jac)
+        if has_namespaces:
+            input_names = self._remove_namespaces_from_names(input_names, input_grammar)
+            output_names = self._remove_namespaces_from_names(
+                output_names, output_grammar
+            )
+
+        name_mapping = self.io.data_processor
+        if isinstance(name_mapping, NameMapping) and not has_namespaces:
+            self.__compute_jacobian_with_local_names(
+                name_mapping, input_names, output_names
+            )
+        else:
+            self._compute_jacobian(input_names, output_names)
+
+        if has_namespaces:
+            self.jac = self._add_namespaces_to_jacobian(self.jac)
+
+    def __compute_jacobian_with_local_names(
+        self,
+        name_mapping: NameMapping,
+        input_names: Iterable[str],
+        output_names: Iterable[str],
+    ) -> None:
+        """Compute the Jacobian with the local names of a name mapping.
+
+        See `_compute_jacobian()`.
+
+        Args:
+            name_mapping: The name mapping.
+            input_names: The global names of the inputs
+                with respect to which to differentiate the outputs.
+            output_names: The global names of the outputs to be differentiated.
+        """
+        input_mapping = name_mapping.input_mapping
+        output_mapping = name_mapping.output_mapping
+        io = self.io
+        input_grammar = io.input_grammar
+        output_grammar = io.output_grammar
+        input_data = io.input_data
+        output_data = io.output_data
+        differentiated_input_names = self._differentiated_input_names
+        differentiated_output_names = self._differentiated_output_names
+        io.input_grammar = self.__localize_grammar(input_grammar, input_mapping)
+        io.output_grammar = self.__localize_grammar(output_grammar, output_mapping)
+        io.input_data = DisciplineData(
+            zip(_rename(input_data, input_mapping), input_data.values(), strict=True)
+        )
+        io.output_data = DisciplineData(
+            zip(_rename(output_data, output_mapping), output_data.values(), strict=True)
+        )
+        self._differentiated_input_names = _rename(
+            differentiated_input_names, input_mapping
+        )
+        self._differentiated_output_names = _rename(
+            differentiated_output_names, output_mapping
+        )
+        try:
+            self._compute_jacobian(
+                _rename(input_names, input_mapping),
+                _rename(output_names, output_mapping),
+            )
+        finally:
+            io.input_grammar = input_grammar
+            io.output_grammar = output_grammar
+            io.input_data = input_data
+            io.output_data = output_data
+            self._differentiated_input_names = differentiated_input_names
+            self._differentiated_output_names = differentiated_output_names
+
+        self.jac = name_mapping.globalize_jacobian(self.jac)
+
+    @staticmethod
+    def __localize_grammar(
+        grammar: BaseGrammar, global_to_local: Mapping[str, str]
+    ) -> BaseGrammar:
+        """Return a copy of a grammar whose element names are the local ones.
+
+        Args:
+            grammar: The grammar whose element names are the global ones.
+            global_to_local: The mapping from the global names to the local ones.
+
+        Returns:
+            The copy of the grammar whose element names are the local ones.
+        """
+        local_grammar = copy(grammar)
+        # A local name can be the global name of another variable,
+        # so each element goes through a temporary name first.
+        temporary_to_local = {}
+        for global_name, local_name in global_to_local.items():
+            temporary_name = f"{global_name} -> {local_name}"
+            local_grammar.rename_element(global_name, temporary_name)
+            temporary_to_local[temporary_name] = local_name
+
+        for temporary_name, local_name in temporary_to_local.items():
+            local_grammar.rename_element(temporary_name, local_name)
+
+        return local_grammar
 
     def _remove_namespaces_from_names(
         self, names: Iterable[str], grammar: BaseGrammar
@@ -824,6 +939,14 @@ class Discipline(BaseDiscipline):
         the framework adds the prefixes afterwards.
         The process disciplines are the exception:
         they work with the names of their sub-disciplines, namespace prefixes included.
+
+        When the data processor of the discipline is a
+        [NameMapping][gemseo.core.discipline.data_processor.NameMapping]
+        and the discipline has no namespace,
+        the names are the local ones, as for `_run()`;
+        so are the names of the input and output data and of the grammars
+        during the call;
+        the framework replaces the local names of `jac` by the global ones afterwards.
 
         Args:
             input_names: The names of the inputs, without namespace prefix,
