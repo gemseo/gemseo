@@ -70,14 +70,19 @@ class based on an
 from __future__ import annotations
 
 from abc import abstractmethod
+from collections.abc import Mapping
 from collections.abc import Sequence
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 from typing import ClassVar
 
+from numpy import array
+from numpy import atleast_1d
 from numpy import concatenate
+from numpy import eye
 from numpy import hstack
 from numpy import ndarray
+from numpy import tile
 
 from gemseo.dataset.io_dataset import IODataset
 from gemseo.machine_learning.core.model.base_ml_model import BaseMLModel
@@ -93,20 +98,25 @@ from gemseo.machine_learning.data_formatter.supervised_data_formatters import (
 from gemseo.machine_learning.transformer.dimension_reduction.base_dimension_reduction import (  # noqa: E501
     BaseDimensionReduction,
 )
+from gemseo.machine_learning.transformer.pipeline import Pipeline
 from gemseo.machine_learning.transformer.scaler.min_max_scaler import MinMaxScaler
 from gemseo.space.design import DesignSpace
+from gemseo.space.variable.base_categorical import BaseCategoricalVariable
+from gemseo.util.data_conversion import concatenate_dict_of_arrays_to_array
 from gemseo.util.data_conversion import split_array_to_dict_of_arrays
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
-    from collections.abc import Mapping
+    from typing import Any
 
     from gemseo.machine_learning.core.model.base_ml_model import DataType
     from gemseo.machine_learning.core.model.base_ml_model import DefaultTransformerType
+    from gemseo.machine_learning.core.model.base_ml_model import InputDataType
     from gemseo.machine_learning.transformer.core.base_transformer import (
         BaseTransformer,
     )
     from gemseo.util.typing import RealArray
+    from gemseo.util.typing import StrKeyMapping
 
 SavedObjectType = MLModelSavedObjectType | Sequence[str] | dict[str, ndarray]
 
@@ -116,13 +126,32 @@ class BaseMLSupervisedModel(BaseMLModel):
 
     Inheriting classes shall overload the `BaseMLSupervisedModel._fit()` and
     `BaseMLSupervisedModel._predict()` methods.
+
+    The input variables can be categorical
+    when the training dataset has an input space in `misc["input_space"]`
+    that defines them as
+    [categorical variables][gemseo.space.variable.CategoricalVariable],
+    e.g. a dataset exported from a DOE.
+    The training dataset can store either their labels or their positions
+    and the input data of the prediction methods can use either too.
+    Internally,
+    the model works with the positions, as floats.
+    The input transformer of the whole group of input variables,
+    e.g. the default one,
+    is then applied to the numeric input variables only
+    while the categorical ones are passed as they are,
+    and a transformer cannot be defined for a categorical input variable.
     """
 
     input_names: list[str]
     """The names of the input variables."""
 
     input_space_center: dict[str, RealArray]
-    """The mapping from the input names to their averaged training values."""
+    """The mapping from the input names to their averaged training values.
+
+    For a categorical input variable,
+    this is the position of its first label.
+    """
 
     output_names: list[str]
     """The names of the output variables."""
@@ -131,8 +160,12 @@ class BaseMLSupervisedModel(BaseMLModel):
     """The validity domain.
 
     This is the hypercube defined by the lower and upper bounds of the input variables
-    computed from the training dataset.
+    computed from the training dataset,
+    with the categorical input variables, if any, as they are in the input space.
     """
+
+    _categorical_inputs: dict[str, BaseCategoricalVariable]
+    """The categorical input variables bound to their names."""
 
     __input_dimension: int
     """The dimension of the input space."""
@@ -194,6 +227,9 @@ class BaseMLSupervisedModel(BaseMLModel):
             data.input_group: self.input_names,
             data.output_group: self.output_names,
         }
+        self.__set_categorical_inputs()
+        self.__encode_categorical_learning_data()
+        self.__set_transformers_for_categorical_inputs()
         self.input_space_center = {}
         self.__input_dimension = 0
         self.__output_dimension = 0
@@ -214,6 +250,12 @@ class BaseMLSupervisedModel(BaseMLModel):
         )
         self.validity_domain = DesignSpace()
         for input_name in self.input_names:
+            if input_name in self._categorical_inputs:
+                self.validity_domain.add_variables_from(
+                    self.learning_set.misc["input_space"], input_name
+                )
+                continue
+
             data = self.learning_set.get_view(
                 variable_names=input_name, group_names=self.learning_set.input_group
             ).to_numpy()
@@ -223,6 +265,347 @@ class BaseMLSupervisedModel(BaseMLModel):
                 lower_bound=data.min(axis=0),
                 upper_bound=data.max(axis=0),
             )
+
+    @staticmethod
+    def _compute_slices(
+        names: Iterable[str], sizes: Mapping[str, int]
+    ) -> dict[str, slice]:
+        """Compute the column slices of variables stored side by side in an array.
+
+        Args:
+            names: The names of the variables in the order of the columns.
+            sizes: The sizes of the variables.
+
+        Returns:
+            The column slices of the variables.
+        """
+        slices = {}
+        start = 0
+        for name in names:
+            stop = start + sizes[name]
+            slices[name] = slice(start, stop)
+            start = stop
+
+        return slices
+
+    @property
+    def _input_slices(self) -> dict[str, slice]:
+        """The column slices of the input variables in the input arrays."""
+        return self._compute_slices(self.input_names, self.sizes)
+
+    def __setstate__(self, state: StrKeyMapping) -> None:
+        super().__setstate__(state)
+        # A model saved before the support of the categorical input variables
+        # has neither of these attributes.
+        if "_categorical_inputs" not in self.__dict__:
+            self._categorical_inputs = {}
+
+    def __set_categorical_inputs(self) -> None:
+        """Set the categorical input variables from the input space, if any."""
+        self._categorical_inputs = {}
+        input_space = self.learning_set.misc.get("input_space")
+        if input_space is None:
+            return
+
+        variables = input_space.variables
+        for name in self.input_names:
+            variable = variables.get(name)
+            if isinstance(variable, BaseCategoricalVariable):
+                self._categorical_inputs[name] = variable
+
+    def __encode_categorical_learning_data(self) -> None:
+        """Replace the labels of the learning set by their positions, as floats.
+
+        The learning set is replaced by a copy when a categorical column is modified;
+        the dataset of the user is never modified.
+
+        Raises:
+            ValueError: When a value is neither a label nor the position of a label.
+        """
+        dataset = self.learning_set
+        to_encode = {}
+        for name, variable in self._categorical_inputs.items():
+            column = (dataset.input_group, name, 0)
+            values = dataset[column]
+            if values.dtype == float:
+                try:
+                    variable.decode(values.to_numpy())
+                except ValueError as error:
+                    msg = (
+                        f"The categorical input variable {name!r} "
+                        f"of the learning dataset has a wrong value: {error}"
+                    )
+                    raise ValueError(msg) from error
+            else:
+                to_encode[column] = variable
+
+        if not to_encode:
+            return
+
+        dataset = dataset.copy()
+        for column, variable in to_encode.items():
+            dataset[column] = self.__encode_values(
+                column[1], variable, dataset[column].to_numpy()
+            )
+
+        self.learning_set = dataset
+
+    def __set_transformers_for_categorical_inputs(self) -> None:
+        """Make the transformers consistent with the categorical input variables.
+
+        A transformer of the group of input variables is replaced
+        by one copy of it per numeric input variable.
+
+        Raises:
+            ValueError: When a categorical input variable has a transformer
+                or when the transformer of the group of input variables
+                reduces the dimension or is already fitted.
+        """
+        if not self._categorical_inputs:
+            return
+
+        for name in self._categorical_inputs:
+            if name in self.transformer:
+                msg = (
+                    f"The categorical input variable {name!r} cannot be transformed; "
+                    "its labels are encoded as positions that must be left as they "
+                    "are."
+                )
+                raise ValueError(msg)
+
+        input_group = self.learning_set.input_group
+        transformer = self.transformer.get(input_group)
+        if transformer is None:
+            return
+
+        if self._reduces_dimension(transformer):
+            msg = (
+                f"The transformer {transformer.__class__.__name__} "
+                f"of the group {input_group!r} reduces the dimension, "
+                "which is not supported with categorical input variables; "
+                "use an element-wise transformer, e.g. a scaler, "
+                "or set a transformer per numeric input variable."
+            )
+            raise ValueError(msg)
+
+        if transformer.is_fitted:
+            msg = (
+                f"The transformer {transformer.__class__.__name__} "
+                f"of the group {input_group!r} is already fitted "
+                "on all the input columns, "
+                "which cannot be split into one transformer per numeric input "
+                "variable when there are categorical input variables; "
+                "use an unfitted transformer or set a fitted transformer "
+                "per numeric input variable."
+            )
+            raise ValueError(msg)
+
+        del self.transformer[input_group]
+        for name in self.input_names:
+            if name not in self._categorical_inputs:
+                self.transformer[name] = transformer.duplicate()
+
+    @classmethod
+    def _reduces_dimension(cls, transformer: BaseTransformer) -> bool:
+        """Check whether a transformer reduces the dimension.
+
+        Args:
+            transformer: The transformer.
+
+        Returns:
+            Whether the transformer is a dimension reduction
+            or a pipeline including one.
+        """
+        if isinstance(transformer, Pipeline):
+            return any(cls._reduces_dimension(t) for t in transformer.transformers)
+
+        return isinstance(transformer, BaseDimensionReduction)
+
+    @classmethod
+    def _compute_transformed_size(cls, transformer: BaseTransformer, size: int) -> int:
+        """Compute the size of data after transformation.
+
+        Args:
+            transformer: The transformer.
+            size: The size of the data before transformation.
+
+        Returns:
+            The size of the data after transformation,
+            that is the number of components of the last dimension reduction
+            if the transformer is a dimension reduction or a pipeline including one,
+            and the original size otherwise.
+        """
+        if isinstance(transformer, Pipeline):
+            for sub_transformer in transformer.transformers:
+                size = cls._compute_transformed_size(sub_transformer, size)
+
+            return size
+
+        if isinstance(transformer, BaseDimensionReduction):
+            return transformer.n_components
+
+        return size
+
+    @staticmethod
+    def __encode_values(
+        name: str, variable: BaseCategoricalVariable, values: ndarray
+    ) -> ndarray:
+        """Convert the values of a categorical variable to positions.
+
+        Args:
+            name: The name of the categorical variable.
+            variable: The categorical variable.
+            values: The labels or the positions.
+
+        Returns:
+            The positions as floats, with the shape of the values.
+
+        Raises:
+            ValueError: When a value is neither a label nor the position of a label.
+        """
+        try:
+            if values.dtype.kind not in "OUS":
+                positions = values.astype(float)
+            else:
+                flat_values = values.ravel().tolist()
+                if all(isinstance(value, str) for value in flat_values):
+                    positions = variable.encode(flat_values)
+                else:
+                    positions = [
+                        BaseMLSupervisedModel.__encode_value(variable, value)
+                        for value in flat_values
+                    ]
+
+                positions = array(positions, dtype=float).reshape(values.shape)
+
+            # Raise a ValueError when a number is not the position of a label.
+            variable.decode(positions)
+        except ValueError as error:
+            error.add_note(
+                f"The categorical input variable {name!r} has a wrong value."
+            )
+            raise
+
+        return positions
+
+    @staticmethod
+    def __encode_value(variable: BaseCategoricalVariable, value: Any) -> float:
+        """Convert a value of a categorical variable to a position.
+
+        Args:
+            variable: The categorical variable.
+            value: A label or a position.
+
+        Returns:
+            The position as a float.
+
+        Raises:
+            ValueError: When the value is neither a label nor a number.
+        """
+        if not isinstance(value, str):
+            try:
+                return float(value)
+            except (TypeError, ValueError):
+                # E.g. None or bytes, rejected as labels below.
+                pass
+
+        return float(variable.encode([value])[0])
+
+    def _convert_input_data_to_array(self, input_data: InputDataType) -> ndarray:
+        """Convert input data to a NumPy array.
+
+        The labels of the categorical input variables, if any,
+        are replaced by their positions.
+
+        Args:
+            input_data: The input data,
+                either an array with one column per input component
+                or a dictionary of arrays.
+
+        Returns:
+            The input data as an array.
+        """
+        categorical_inputs = self._categorical_inputs
+        if isinstance(input_data, Mapping):
+            if categorical_inputs:
+                input_data = {
+                    **input_data,
+                    **{
+                        name: self.__encode_values(
+                            name, variable, atleast_1d(input_data[name])
+                        )
+                        for name, variable in categorical_inputs.items()
+                        if name in input_data
+                    },
+                }
+            return concatenate_dict_of_arrays_to_array(input_data, self.input_names)
+
+        if not categorical_inputs:
+            return input_data
+
+        if input_data.dtype.kind in "biuf":
+            # Only check the positions, without copying the array.
+            for name, variable in categorical_inputs.items():
+                self.__encode_values(
+                    name, variable, input_data[..., self._input_slices[name]]
+                )
+
+            return input_data
+
+        input_data = array(input_data, dtype=object)
+        for name, variable in categorical_inputs.items():
+            column = self._input_slices[name]
+            input_data[..., column] = self.__encode_values(
+                name, variable, input_data[..., column]
+            )
+
+        return input_data.astype(float)
+
+    def _transform_input_data(self, input_data: ndarray) -> ndarray:
+        """Transform input data with the input transformers, if any.
+
+        Args:
+            input_data: The original input data.
+
+        Returns:
+            The transformed input data.
+        """
+        if self._transform_input_group:
+            input_data = self._transform_data(
+                input_data, self.learning_set.input_group, False
+            )
+
+        if self._input_variables_to_transform:
+            input_data = self._transform_data_from_variable_names(
+                input_data,
+                self.input_names,
+                self.sizes,
+                self._input_variables_to_transform,
+                False,
+            )
+
+        return input_data
+
+    def _compute_input_transformation_jacobian(self, input_data: ndarray) -> ndarray:
+        """Compute the Jacobian of the transformation of the input variables.
+
+        The input variables without transformer are left unchanged.
+
+        Args:
+            input_data: The original input data with shape (n_samples, n_inputs).
+
+        Returns:
+            The Jacobian with shape (n_samples, n_inputs, n_inputs).
+        """
+        n_samples, n_inputs = input_data.shape
+        jacobian = tile(eye(n_inputs), (n_samples, 1, 1))
+        for name in self._input_variables_to_transform:
+            column = self._input_slices[name]
+            jacobian[:, column, column] = self.transformer[name].compute_jacobian(
+                input_data[:, column]
+            )
+
+        return jacobian
 
     @property
     def _reduced_input_dimension(self) -> int:
@@ -332,6 +715,8 @@ class BaseMLSupervisedModel(BaseMLModel):
             self.learning_set.variable_name_to_n_components,
             self.input_names,
         )
+        for name, variable in self._categorical_inputs.items():
+            self.input_space_center[name] = variable.get_default_value().astype(float)
 
         if self._transform_input_group or self._input_variables_to_transform:
             input_data = self.__transform_data_from_group_or_names(
@@ -351,8 +736,9 @@ class BaseMLSupervisedModel(BaseMLModel):
                 output_data,
             )
 
-        self._fit(input_data, output_data)
+        # Before the fit, which can use the sizes of the transformed input variables.
         self.__compute_transformed_variable_sizes()
+        self._fit(input_data, output_data)
 
     def __transform_data_from_group_or_names(
         self,
@@ -539,7 +925,7 @@ class BaseMLSupervisedModel(BaseMLModel):
     @DataFormatters.format_input_output()
     def predict(
         self,
-        input_data: DataType,
+        input_data: InputDataType,
     ) -> DataType:
         """Predict output data from input data.
 
@@ -617,15 +1003,12 @@ class BaseMLSupervisedModel(BaseMLModel):
             return
 
         for name in self.input_names + self.output_names:
+            size = self.learning_set.variable_name_to_n_components[name]
             transformer = self.transformer.get(name)
-            if transformer is None or not isinstance(
-                transformer, BaseDimensionReduction
-            ):
-                self._transformed_variable_sizes[name] = (
-                    self.learning_set.variable_name_to_n_components[name]
-                )
-            else:
-                self._transformed_variable_sizes[name] = transformer.n_components
+            if transformer is not None:
+                size = self._compute_transformed_size(transformer, size)
+
+            self._transformed_variable_sizes[name] = size
 
         self._transformed_input_sizes = {
             name: size

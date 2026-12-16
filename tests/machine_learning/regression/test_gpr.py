@@ -336,9 +336,12 @@ def test_homonymous_io():
 @pytest.mark.parametrize(
     ("input_data", "expected_shape"),
     [
+        (array([1.0, 0.0]), (2, 2)),
+        ({"x_1": array([1.0]), "x_2": array([0.0])}, (2, 2)),
         (array([[1.0, 0.0]]), (2, 2)),
         (array([[1.0, 1.0], [0.2, 0.0]]), (4, 4)),
     ],
+    ids=["1d_array", "1d_dict", "one_sample", "two_samples"],
 )
 def test_predict_covariance(model, input_data, expected_shape):
     """Check the method predict_covariance for GPs with multivariate output."""

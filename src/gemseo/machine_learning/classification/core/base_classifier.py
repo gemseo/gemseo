@@ -40,6 +40,7 @@ from gemseo.util.typing import NumberArray
 
 if TYPE_CHECKING:
     from gemseo.machine_learning.core.model.base_ml_model import DataType
+    from gemseo.machine_learning.core.model.base_ml_model import InputDataType
     from gemseo.util.typing import RealArray
 
 SavedObjectType = (
@@ -74,7 +75,7 @@ class BaseClassifier(BaseMLSupervisedModel):
     @BaseMLSupervisedModel.DataFormatters.format_input_output()
     def predict_proba(
         self,
-        input_data: DataType,
+        input_data: InputDataType,
         hard: bool = True,
     ) -> DataType:
         """Predict the probability of belonging to each class from input data.

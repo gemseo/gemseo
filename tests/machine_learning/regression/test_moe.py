@@ -58,7 +58,9 @@ from gemseo.machine_learning.regression.model.polyreg_settings import (
 )
 from gemseo.machine_learning.transformer.scaler.min_max_scaler import MinMaxScaler
 from gemseo.machine_learning.transformer.scaler.scaler import Scaler
+from gemseo.space import DesignSpace
 from gemseo.util.repr_html import repr_html_wrapper
+from gemseo.util.testing.helper import assert_exception
 
 root_learning_size = 6
 learning_size = root_learning_size**2
@@ -306,3 +308,13 @@ def test_moe_with_candidates(dataset) -> None:
     assert moe.clusterer.__class__.__name__ == "GaussianMixture"
     for regression_model in moe.regressors:
         assert regression_model.__class__.__name__ == "PolynomialRegressor"
+
+
+def test_categorical_input(dataset, snapshot) -> None:
+    """Check that categorical input variables are rejected."""
+    dataset.add_input_variable("c", array([["a"], ["b"]] * (len(dataset) // 2)))
+    space = DesignSpace()
+    space.add_categorical_variable("c", ("a", "b"))
+    dataset.misc["input_space"] = space
+    with assert_exception(ValueError, snapshot):
+        MOERegressor(dataset, MOERegressor_Settings())

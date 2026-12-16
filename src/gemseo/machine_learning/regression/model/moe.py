@@ -108,6 +108,7 @@ if TYPE_CHECKING:
         BaseClustererSettings,
     )
     from gemseo.machine_learning.core.model.base_ml_model import DataType
+    from gemseo.machine_learning.core.model.base_ml_model import InputDataType
     from gemseo.machine_learning.core.quality.base_ml_model_quality import (
         BaseMLModelQuality,
     )
@@ -183,7 +184,20 @@ class MOERegressor(BaseRegressor):
     settings_class: ClassVar[type[MOERegressor_Settings]] = MOERegressor_Settings
 
     def _post_init(self):
+        """Set the default settings of the clustering, classification and regression.
+
+        Raises:
+            ValueError: When the input variables include categorical ones,
+                as the sub-models would treat their positions as ordered numbers.
+        """
         super()._post_init()
+        if self._categorical_inputs:
+            msg = (
+                "MOERegressor does not support categorical input variables; "
+                f"got {list(self._categorical_inputs)}."
+            )
+            raise ValueError(msg)
+
         self.hard = self._settings.hard
         self.clusterer_settings = KMeans_Settings()
         self.classifier_settings = KNNClassifier_Settings()
@@ -360,7 +374,7 @@ class MOERegressor(BaseRegressor):
     @DataFormatters.format_transform(transform_outputs=False)
     def predict_class(
         self,
-        input_data: DataType,
+        input_data: InputDataType,
     ) -> int | str | ndarray:
         """Predict classes from input data.
 
@@ -382,7 +396,7 @@ class MOERegressor(BaseRegressor):
     @DataFormatters.format_input_output()
     def predict_local_model(
         self,
-        input_data: DataType,
+        input_data: InputDataType,
         index: int,
     ) -> DataType:
         """Predict output data from input data.

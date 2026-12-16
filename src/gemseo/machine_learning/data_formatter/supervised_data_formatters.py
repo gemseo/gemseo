@@ -30,10 +30,10 @@ if TYPE_CHECKING:
 
     from gemseo.machine_learning import BaseMLSupervisedModel
     from gemseo.machine_learning.core.model.base_ml_model import DataType
+    from gemseo.machine_learning.core.model.base_ml_model import InputDataType
 from gemseo.machine_learning.data_formatter.base_data_formatters import (
     BaseDataFormatters,
 )
-from gemseo.util.data_conversion import concatenate_dict_of_arrays_to_array
 from gemseo.util.data_conversion import split_array_to_dict_of_arrays
 
 
@@ -44,7 +44,7 @@ class SupervisedDataFormatters(BaseDataFormatters):
     def format_dict(
         cls,
         func: Callable[[BaseMLSupervisedModel, ndarray, Any, ...], ndarray],
-    ) -> Callable[[BaseMLSupervisedModel, DataType, Any, ...], DataType]:
+    ) -> Callable[[BaseMLSupervisedModel, InputDataType, Any, ...], DataType]:
         """Make an array-based function be called with a dictionary of NumPy arrays.
 
         Args:
@@ -61,7 +61,7 @@ class SupervisedDataFormatters(BaseDataFormatters):
         @wraps(func)
         def wrapper(
             model: BaseMLSupervisedModel,
-            input_data: DataType,
+            input_data: InputDataType,
             *args: Any,
             **kwargs: Any,
         ) -> DataType:
@@ -90,11 +90,7 @@ class SupervisedDataFormatters(BaseDataFormatters):
                 The output data with the same type as the input one.
             """
             as_dict = isinstance(input_data, Mapping)
-            if as_dict:
-                input_data = concatenate_dict_of_arrays_to_array(
-                    input_data, model.input_names
-                )
-
+            input_data = model._convert_input_data_to_array(input_data)
             output_data = func(model, input_data, *args, **kwargs)
             if as_dict:
                 return split_array_to_dict_of_arrays(
@@ -250,19 +246,7 @@ class SupervisedDataFormatters(BaseDataFormatters):
                     or a transformed version according to the requirements.
                 """
                 if transform_inputs:
-                    if model._transform_input_group:
-                        input_data = model._transform_data(
-                            input_data, model.learning_set.input_group, False
-                        )
-
-                    if model._input_variables_to_transform:
-                        input_data = model._transform_data_from_variable_names(
-                            input_data,
-                            model.input_names,
-                            model.learning_set.variable_name_to_n_components,
-                            model._input_variables_to_transform,
-                            False,
-                        )
+                    input_data = model._transform_input_data(input_data)
 
                 output_data = func(model, input_data, *args, **kwargs)
 
@@ -295,7 +279,7 @@ class SupervisedDataFormatters(BaseDataFormatters):
         input_axis: int = 0,
     ) -> Callable[
         [Callable[[BaseMLSupervisedModel, ndarray, Any, ...], ndarray]],
-        Callable[[BaseMLSupervisedModel, DataType, Any, ...], DataType],
+        Callable[[BaseMLSupervisedModel, InputDataType, Any, ...], DataType],
     ]:
         """Create a decorator for functions computing output data from input data.
 
@@ -311,7 +295,7 @@ class SupervisedDataFormatters(BaseDataFormatters):
 
         def format_input_output_(
             func: Callable[[BaseMLSupervisedModel, ndarray, Any, ...], ndarray],
-        ) -> Callable[[BaseMLSupervisedModel, DataType, Any, ...], DataType]:
+        ) -> Callable[[BaseMLSupervisedModel, InputDataType, Any, ...], DataType]:
             """Create a decorator for functions computing output data from input data.
 
             Make a function robust to type, array shape and data transformation.
@@ -331,7 +315,7 @@ class SupervisedDataFormatters(BaseDataFormatters):
             @cls.format_transform()
             def wrapper(
                 model: BaseMLSupervisedModel,
-                input_data: DataType,
+                input_data: InputDataType,
                 *args: Any,
                 **kwargs: Any,
             ) -> DataType:
@@ -358,7 +342,7 @@ class SupervisedDataFormatters(BaseDataFormatters):
         input_axis: int = 0,
     ) -> Callable[
         [Callable[[BaseMLSupervisedModel, ndarray, Any, ...], ndarray]],
-        Callable[[BaseMLSupervisedModel, DataType, Any, ...], ndarray],
+        Callable[[BaseMLSupervisedModel, InputDataType, Any, ...], ndarray],
     ]:
         """Create a decorator for functions computing output data from input data.
 
@@ -377,7 +361,7 @@ class SupervisedDataFormatters(BaseDataFormatters):
 
         def format_input_(
             func: Callable[[BaseMLSupervisedModel, ndarray, Any, ...], ndarray],
-        ) -> Callable[[BaseMLSupervisedModel, DataType, Any, ...], ndarray]:
+        ) -> Callable[[BaseMLSupervisedModel, InputDataType, Any, ...], ndarray]:
             """Create a decorator for functions computing output data from input data.
 
             Make a function robust to type, array shape and input data transformation.
@@ -397,7 +381,7 @@ class SupervisedDataFormatters(BaseDataFormatters):
             @wraps(func)
             def wrapper(
                 model: BaseMLSupervisedModel,
-                input_data: DataType,
+                input_data: InputDataType,
                 *args: Any,
                 **kwargs: Any,
             ) -> ndarray:
@@ -412,12 +396,12 @@ class SupervisedDataFormatters(BaseDataFormatters):
                 Returns:
                     The output data.
                 """
-                if isinstance(input_data, Mapping):
-                    input_data = concatenate_dict_of_arrays_to_array(
-                        input_data, model.input_names
-                    )
-
-                return formatted_func(model, input_data, *args, **kwargs)
+                return formatted_func(
+                    model,
+                    model._convert_input_data_to_array(input_data),
+                    *args,
+                    **kwargs,
+                )
 
             return wrapper
 

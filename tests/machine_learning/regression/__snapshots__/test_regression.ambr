@@ -1,7 +1,10 @@
 # serializer version: 1
-# name: test_predict_jacobian_failure[x_1]
-  "The Jacobian of regression models cannot be computed when the transformed quantities are variables; please transform the whole group 'inputs' or 'outputs' or do not use data transformation."
+# name: test_predict_jacobian_failure
+  "The Jacobian of regression models cannot be computed when the transformed quantities are output variables ('y_1'); please transform the whole group 'outputs' or do not use data transformation."
 # ---
-# name: test_predict_jacobian_failure[y_1]
-  "The Jacobian of regression models cannot be computed when the transformed quantities are variables; please transform the whole group 'inputs' or 'outputs' or do not use data transformation."
+# name: test_predict_jacobian_with_input_dimension_reduction[pca]
+  "The Jacobian of regression models cannot be computed when a transformer applied to an input variable changes its dimension (x_2='PCA'); please transform the whole group 'inputs' or do not use dimension reduction."
+# ---
+# name: test_predict_jacobian_with_input_dimension_reduction[pipeline]
+  "The Jacobian of regression models cannot be computed when a transformer applied to an input variable changes its dimension (x_2='Pipeline'); please transform the whole group 'inputs' or do not use dimension reduction."
 # ---

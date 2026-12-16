@@ -185,6 +185,44 @@ the MOE can either
 predict the cluster and use the corresponding local regressor to predict the output value,
 or predict the output value according to the different local regressors and average the predictions.
 
+#### Categorical inputs { #machine-learning-categorical-inputs }
+
+A supervised model can have
+[categorical input variables][gemseo.space.variable.categorical.CategoricalVariable],
+e.g. materials,
+when the input space stored in `misc["input_space"]` of its training dataset defines them.
+This is the case of a dataset exported from a DOE.
+The model works with the positions of the labels, $0,\ldots,m-1$ for $m$ labels,
+and its prediction methods accept either the labels or their positions.
+A transformer of the whole group of input variables,
+e.g. the default scaler of a regressor,
+applies to the numeric input variables only,
+while a categorical input variable cannot have a transformer.
+The derivatives of a regressor with respect to a categorical input variable are zero
+by convention, since its labels have no order,
+and a [SurrogateDiscipline][gemseo.discipline.surrogate.SurrogateDiscipline]
+is not differentiated with respect to its categorical input variables.
+Most of the regressors treat these positions as numbers,
+which assumes an order of the labels that may not exist.
+
+[OTGaussianProcessRegressor][gemseo.machine_learning.regression.model.ot_gpr.OTGaussianProcessRegressor]
+does not:
+it maps each label to a point of a latent space,
+learnt with the other hyperparameters,
+and measures the correlation between two labels from the distance between their points [@Zhang2020].
+Its covariance model is the product of a single covariance model over all the numeric input variables,
+whatever their order in the input names,
+and of an OpenTURNS `LatentVariableModel` per categorical input variable.
+The dimension of the latent space is set by the setting `latent_dimension`,
+capped at $m-1$,
+since $m-1$ dimensions are enough to hold any configuration of $m$ points.
+This regressor supports categorical input variables with a single output only;
+use one regressor per output component otherwise.
+[MOERegressor][gemseo.machine_learning.regression.model.moe.MOERegressor]
+does not support categorical input variables.
+
+See [how to train a surrogate model with categorical inputs](../../generated/examples/howtos/machine_learning/models/plot_howto_categorical_inputs.md).
+
 ??? abstract "API"
 
     [BaseRegressor][gemseo.machine_learning.regression.core.base_regressor.BaseRegressor]
