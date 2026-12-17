@@ -16,11 +16,19 @@
 
 from __future__ import annotations
 
+import logging
 from enum import StrEnum
+from typing import TYPE_CHECKING
 
 from pydantic import Field
+from pydantic import model_validator
 
 from gemseo.doe.pydoe.settings.base_pydoe_settings import BasePyDOESettings
+
+if TYPE_CHECKING:
+    from typing import Self
+
+logger = logging.getLogger(__name__)
 
 
 class Alpha(StrEnum):
@@ -33,7 +41,10 @@ class Alpha(StrEnum):
 
 
 class Face(StrEnum):
-    """The relation between the start points and the corner (factorial) points."""
+    """The relation between the axial points and the corner (factorial) points.
+
+    In GEMSEO, the bounds of the input space correspond to the coded values -1 and 1.
+    """
 
     CIRCUMSCRIBED = "circumscribed"
     CCC = "ccc"
@@ -50,7 +61,9 @@ class PYDOE_CCDESIGN_Settings(BasePyDOESettings):  # noqa: N801
         default=Alpha.ORTHOGONAL,
         description="""A parameter to describe how the variance is distributed.
 
-Either "orthogonal" or "rotatable".""",
+Either "orthogonal" or "rotatable".
+
+This setting has no effect when `face` is `"ccf"` or `"faced"`.""",
     )
 
     center: tuple[int, int] = Field(
@@ -59,6 +72,39 @@ Either "orthogonal" or "rotatable".""",
     )
 
     face: Face = Field(
-        default=Face.CIRCUMSCRIBED,
-        description="The relation between the start and corner (factorial) points.",
+        default=Face.CCF,
+        description="""The relation between the axial and corner (factorial) points.
+
+- `"ccf"` or `"faced"`: the axial points are on the faces of the box;
+  all the points are within the bounds;
+  `alpha` is ignored.
+- `"cci"` or `"inscribed"`: the axial points are on the bounds;
+  the factorial points are inside them.
+- `"ccc"` or `"circumscribed"`: the axial points are outside the bounds,
+  i.e. the unit samples are outside $[0, 1]$;
+  to be used only with a design space whose disciplines accept inputs
+  beyond its bounds.
+
+With `"ccf"` and `"cci"`,
+some points lie on the bounds,
+so a random space requires bounded probability distributions.""",
     )
+
+    @model_validator(mode="after")
+    def __warn_about_alpha(self) -> Self:
+        """Warn when `alpha` is rotatable with a face-centred design.
+
+        Returns:
+            The settings.
+        """
+        if self.face in {Face.CCF, Face.FACED} and self.alpha in {
+            Alpha.ROTATABLE,
+            Alpha.R,
+        }:
+            logger.warning(
+                "The setting alpha has no effect "
+                "with a face-centred central composite design (face='%s').",
+                self.face,
+            )
+
+        return self

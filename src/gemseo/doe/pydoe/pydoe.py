@@ -151,7 +151,7 @@ class PyDOELibrary(BaseDOELibrary[BasePyDOESettings]):
             return doe_algorithm(input_space.dimension, **filtered_settings)
 
         data = doe_algorithm(input_space.dimension, **filtered_settings)
-        # Scale data from [-1,1] to [0,1]
+        # Scale data from [-1,1] to [0,1].
         return (data + 1.0) / 2.0
 
     @classmethod
