@@ -19,20 +19,26 @@
 #    OTHER AUTHORS   - MACROSCOPIC CHANGES
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import pytest
 from numpy import array
 from numpy import array_equal
+from numpy import unique
 from numpy.linalg import norm
 from numpy.random import default_rng
 from numpy.testing import assert_equal
 from pydantic import ValidationError
 
+from gemseo.doe import PYDOE_CCDESIGN_Settings
+from gemseo.doe import PYDOE_LHS_Settings
 from gemseo.doe.factory import doe_library_factory
 from gemseo.doe.pydoe.pydoe import PyDOELibrary
-from gemseo.doe.pydoe.settings.pydoe_lhs import PYDOE_LHS_Settings
 from gemseo.problem.optimization.rosenbrock import Rosenbrock
+from gemseo.space import DesignSpace
+from gemseo.space import RandomSpace
+from gemseo.uncertainty.distribution import SPUniformDistribution_Settings
 from gemseo.util.testing.helper import assert_exception
 
 from .utils import execute_problem
@@ -210,3 +216,126 @@ def test_lhs_seed():
         ),
         reference,
     )
+
+
+@pytest.mark.parametrize(
+    ("algo_name", "options"),
+    [
+        ("PYDOE_BBDESIGN", {}),
+        ("PYDOE_CCDESIGN", {"face": "cci"}),
+        ("PYDOE_FF2N", {}),
+        ("PYDOE_FULLFACT", {"n_samples": 13}),
+        ("PYDOE_LHS", {"n_samples": 13}),
+        ("PYDOE_PBDESIGN", {}),
+    ],
+    ids=["bbdesign", "ccdesign-cci", "ff2n", "fullfact", "lhs", "pbdesign"],
+)
+def test_unit_samples_in_bounds(algo_name, options) -> None:
+    """Check that the unit samples lie in [0, 1]."""
+    unit_samples = execute_problem(algo_name, dim=3, **options).unit_samples
+    assert unit_samples.min() >= 0.0
+    assert unit_samples.max() <= 1.0
+
+
+def test_ccdesign_default_levels() -> None:
+    """Check that the default central composite design has three levels per input."""
+    unit_samples = execute_problem("PYDOE_CCDESIGN", dim=3).unit_samples
+    assert_equal(unique(unit_samples), array([0.0, 0.5, 1.0]))
+
+
+@pytest.fixture
+def random_space() -> RandomSpace:
+    """A random space with two uniform random variables."""
+    random_space = RandomSpace()
+    random_space.add_variable("x", SPUniformDistribution_Settings())
+    random_space.add_variable("y", SPUniformDistribution_Settings())
+    return random_space
+
+
+@pytest.mark.parametrize(
+    "sample",
+    [
+        lambda library, space, settings: library.sample_space(
+            space, settings, use_unit_samples=True
+        ),
+        lambda library, space, settings: library.sample_unit_hypercube(2, settings),
+    ],
+    ids=["sample_space", "sample_unit_hypercube"],
+)
+def test_ccdesign_circumscribed_unit_samples(caplog, random_space, sample) -> None:
+    """Check that the circumscribed unit samples exceed [0, 1] without warning."""
+    unit_samples = sample(
+        PyDOELibrary("PYDOE_CCDESIGN"),
+        random_space,
+        PYDOE_CCDESIGN_Settings(face="ccc"),
+    )
+    assert unit_samples.min() < 0.0
+    assert unit_samples.max() > 1.0
+    # The unit samples are not mapped to a space.
+    assert not caplog.records
+
+
+def test_ccdesign_circumscribed_design_space(caplog) -> None:
+    """Check the warning of the circumscribed design with a design space."""
+    unit_samples = execute_problem("PYDOE_CCDESIGN", dim=3, face="ccc").unit_samples
+    assert unit_samples.min() < 0.0
+    assert unit_samples.max() > 1.0
+    assert any(
+        name == "gemseo.space._design.normalizer"
+        and level == logging.WARNING
+        and message.startswith(
+            "All components of the normalized vector should be between 0 and 1; "
+            "lower bounds violated: "
+        )
+        for name, level, message in caplog.record_tuples
+    )
+
+
+def test_ccdesign_circumscribed_random_space(random_space, snapshot) -> None:
+    """Check that the circumscribed central composite design rejects a random space."""
+    with assert_exception(ValueError, snapshot):
+        PyDOELibrary("PYDOE_CCDESIGN").sample_space(
+            random_space, PYDOE_CCDESIGN_Settings(face="ccc")
+        )
+
+
+def test_ccdesign_circumscribed_unbounded(caplog, snapshot) -> None:
+    """Check that an unbounded design space is rejected before checking the bounds.
+
+    The unit samples outside the bounds are not reported, as the space is unbounded.
+    """
+    design_space = DesignSpace()
+    design_space.add_real_variable("x", lower_bound=0.0)
+    design_space.add_real_variable("y", lower_bound=0.0, upper_bound=1.0)
+    with assert_exception(ValueError, snapshot):
+        PyDOELibrary("PYDOE_CCDESIGN").sample_space(
+            design_space, PYDOE_CCDESIGN_Settings(face="ccc")
+        )
+
+    assert not caplog.records
+
+
+@pytest.mark.parametrize(
+    ("settings", "logged"),
+    [
+        ({}, False),
+        ({"alpha": "rotatable", "face": "ccc"}, False),
+        ({"alpha": "rotatable"}, True),
+        ({"alpha": "r", "face": "faced"}, True),
+    ],
+    ids=[
+        "default",
+        "ccc-alpha",
+        "ccf-alpha",
+        "faced-alpha",
+    ],
+)
+def test_ccdesign_alpha_warning(caplog, settings, logged) -> None:
+    """Check the warning about alpha with a face-centred design."""
+    settings = PYDOE_CCDESIGN_Settings(**settings)
+    message = (
+        "The setting alpha has no effect "
+        f"with a face-centred central composite design (face='{settings.face}')."
+    )
+    record = ("gemseo.doe.pydoe.settings.pydoe_ccdesign", logging.WARNING, message)
+    assert (record in caplog.record_tuples) is logged

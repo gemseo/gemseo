@@ -178,10 +178,28 @@ class BaseDOELibrary(BaseDriverLibrary[T, BaseVariableSpace], Serializable):
         super()._pre_run(problem)
 
         input_space = problem.input_space
-        # The space configures itself for its own mapping from the unit hypercube,
-        # as in sample_space().
-        with input_space._prepare_untransformation(self._use_unit_hypercube):
-            self.unit_samples = self._generate_unit_samples(input_space)
+        self.unit_samples, self.samples = self.__generate_samples(input_space)
+        self.__set_variable_types(self.samples, input_space)
+        self._init_iter_observer(
+            problem,
+            len(self.unit_samples),
+            progress_bar_data_name=self._settings.progress_bar_data_name,
+        )
+
+    def __generate_samples(
+        self, space: BaseVariableSpace
+    ) -> tuple[RealArray, RealArray]:
+        """Generate the unit samples and map them to a variable space.
+
+        Args:
+            space: The variable space.
+
+        Returns:
+            The unit samples and the samples of the space.
+        """
+        # The space configures itself for its own mapping from the unit hypercube.
+        with space._prepare_untransformation(self._use_unit_hypercube):
+            unit_samples = self._generate_unit_samples(space)
             logger.debug(
                 (
                     "The DOE algorithm %s of %s has generated %s samples "
@@ -189,31 +207,25 @@ class BaseDOELibrary(BaseDriverLibrary[T, BaseVariableSpace], Serializable):
                 ),
                 self._algo_name,
                 self.__class__.__name__,
-                *self.unit_samples.shape,
+                *unit_samples.shape,
             )
-            self.samples = self.__convert_unit_samples_to_samples(problem)
+            # Checking the samples copies them;
+            # two reductions suffice to know that the check would find nothing.
+            no_check = not self._use_unit_hypercube or (
+                unit_samples.min() >= 0 and unit_samples.max() <= 1
+            )
+            return unit_samples, space.untransform_vect(unit_samples, no_check=no_check)
 
-        self._init_iter_observer(
-            problem,
-            len(self.unit_samples),
-            progress_bar_data_name=self._settings.progress_bar_data_name,
-        )
-
-    def __convert_unit_samples_to_samples(
-        self, problem: EvaluationProblem
-    ) -> RealArray:
-        """Convert the unit samples to samples of the input space.
-
-        We also set the variable types as dtype metadata.
+    @staticmethod
+    def __set_variable_types(
+        samples: RealArray, input_space: BaseVariableSpace
+    ) -> None:
+        """Set the variable types as dtype metadata of the samples.
 
         Args:
-            problem: The problem to be solved.
-
-        Returns:
-            The samples.
+            samples: The samples of the input space.
+            input_space: The input space.
         """
-        input_space = problem.input_space
-        samples = input_space.untransform_vect(self.unit_samples, no_check=True)
         variable_types = {
             name: variable.type for name, variable in input_space.variables.items()
         }
@@ -232,8 +244,6 @@ class BaseDOELibrary(BaseDriverLibrary[T, BaseVariableSpace], Serializable):
                 if type_ != VariableType.REAL
             }
             samples.dtype = dtype(samples.dtype, metadata=python_var_types)
-
-        return samples
 
     @abstractmethod
     def _generate_unit_samples(self, input_space: BaseVariableSpace) -> RealArray:
@@ -477,7 +487,7 @@ class BaseDOELibrary(BaseDriverLibrary[T, BaseVariableSpace], Serializable):
 
     def sample_space(
         self,
-        space: BaseVariableSpace | int,
+        space: BaseVariableSpace,
         settings: BaseDOESettings | None = None,
         use_unit_samples: bool = False,
     ) -> RealArray:
@@ -488,6 +498,8 @@ class BaseDOELibrary(BaseDriverLibrary[T, BaseVariableSpace], Serializable):
         [DesignSpace][gemseo.space.design.DesignSpace]
         and iso-probabilistic for a
         [RandomSpace][gemseo.space.random.RandomSpace].
+        When some unit samples lie outside $[0, 1]$,
+        a design space logs a warning about points outside its bounds.
 
         Args:
             space: The variables space.
@@ -502,7 +514,9 @@ class BaseDOELibrary(BaseDriverLibrary[T, BaseVariableSpace], Serializable):
 
         Raises:
             ValueError: If the DOE algorithm does not handle catalog variables
-                and the space includes at least one catalog variable.
+                and the space includes at least one catalog variable,
+                or if the space is a random space
+                and some unit samples lie outside $[0, 1]$.
 
         Note:
             To sample the unit hypercube from its dimension, use
@@ -516,10 +530,7 @@ class BaseDOELibrary(BaseDriverLibrary[T, BaseVariableSpace], Serializable):
         if use_unit_samples:
             return self._generate_unit_samples(space)
 
-        # The space configures itself for its own mapping from the unit hypercube.
-        with space._prepare_untransformation(self._use_unit_hypercube):
-            unit_samples = self._generate_unit_samples(space)
-            return space.untransform_vect(unit_samples, no_check=True)
+        return self.__generate_samples(space)[1]
 
     def sample_unit_hypercube(
         self,

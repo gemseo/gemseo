@@ -449,7 +449,7 @@ the composite design with the single level 1
 is the face-centered central composite design with a single center point;
 a smaller level shrinks this design towards its center.
 
-*Figure: default circumscribed design and $d = 2$, i.e. 16 points.*
+*Figure: default face-centered design and $d = 2$, i.e. 16 points.*
 
 </div>
 <div markdown>
@@ -464,18 +464,22 @@ a smaller level shrinks this design towards its center.
     - [`PYDOE_CCDESIGN`][gemseo.doe.PYDOE_CCDESIGN_Settings] (pyDOE),
       with the settings
       `alpha` (`"orthogonal"` by default or `"rotatable"`),
-      `face` (`"ccc"` (circumscribed) by default, `"cci"` (inscribed) or `"ccf"` (face-centered))
+      `face` (`"ccf"` (face-centered) by default, `"cci"` (inscribed) or `"ccc"` (circumscribed))
       and `center`,
       the numbers of center points in the factorial and axial blocks,
       `(4, 4)` by default.
 
 !!! warning "Points outside the bounds"
-    By default,
-    the central composite design of [`PYDOE_CCDESIGN`][gemseo.doe.PYDOE_CCDESIGN_Settings] is circumscribed:
-    its axial points lie outside the hypercube spanned by the factorial points,
-    and so outside the bounds of the design space.
-    Use the face-centered or inscribed variant (setting `face`)
-    to keep all the points inside the bounds.
+    The circumscribed central composite design of
+    [`PYDOE_CCDESIGN`][gemseo.doe.PYDOE_CCDESIGN_Settings] (`face="ccc"`)
+    puts its axial points outside the hypercube spanned by the factorial points,
+    and so outside the bounds of the input space.
+    With a design space,
+    GEMSEO logs a warning about these points;
+    with a random space,
+    it raises a `ValueError`.
+    The face-centered (default) and inscribed variants
+    keep all the points inside the bounds.
 
 #### Box-Behnken { #concept-doe-box-behnken }
 
