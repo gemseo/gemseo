@@ -190,7 +190,12 @@ class BaseResampler(metaclass=ABCGoogleDocstringInheritanceMeta):
             The new machine learning model.
         """
         sub_model = model.__class__(model.learning_set, settings=model._settings)
-        sub_model.transformer = model.transformer
+        # Copies, so that fitting the transformers of a sub-model
+        # does not change those of the evaluated model.
+        sub_model.transformer = {
+            name: transformer.duplicate()
+            for name, transformer in model.transformer.items()
+        }
         return sub_model
 
     def _post_process_predictions(
