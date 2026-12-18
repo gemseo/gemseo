@@ -62,21 +62,21 @@ if TYPE_CHECKING:
     )
     from gemseo.machine_learning.linear_model_fitting.ridge_cv_settings import GCVMode  # noqa: F401
     from gemseo.machine_learning.linear_model_fitting.ridge_settings import Solver  # noqa: F401
-    from gemseo.machine_learning.regression.model.fce_settings import (
-        OrthonormalFunctionBasis,  # noqa: F401
-    )
 
     # TODO: name conflict (issue #1812): clashes with HSICAnalysis.CovarianceModel,
     # which selects the same OpenTURNS kernels; merge both into a single canonical
     # CovarianceModel enum instead of keeping qualified aliases.
-    from gemseo.machine_learning.regression.model.ot_gpr_settings import (
-        CovarianceModel as OTGPRCovarianceModel,  # noqa: F401
+    from gemseo.machine_learning.regression.model.base_ot_gaussian_process_settings import (  # noqa: E501
+        CovarianceModel as OTCovarianceModel,  # noqa: F401
     )
 
     # TODO: name conflict (issue #1812): clashes with post.dataset.trend.Trend
-    # (a different concept); rename at definition site to GPRTrend and DatasetTrend.
-    from gemseo.machine_learning.regression.model.ot_gpr_settings import (
-        Trend as OTGPRTrend,  # noqa: F401
+    # (a different concept), hence the qualified aliases OTTrend and DatasetTrend.
+    from gemseo.machine_learning.regression.model.base_ot_gaussian_process_settings import (  # noqa: E501
+        Trend as OTTrend,  # noqa: F401
+    )
+    from gemseo.machine_learning.regression.model.fce_settings import (
+        OrthonormalFunctionBasis,  # noqa: F401
     )
     from gemseo.machine_learning.regression.model.rbf_settings import RBF  # noqa: F401
     from gemseo.mda.core.base import BaseMDA as _BaseMDA
@@ -96,7 +96,7 @@ if TYPE_CHECKING:
     from gemseo.post.dataset.base import BaseDatasetPlot as _BaseDatasetPlot
     from gemseo.post.dataset.pair_plot_settings import ColormapName  # noqa: F401
 
-    # TODO: name conflict (issue #1812): see the OTGPRTrend note above.
+    # TODO: name conflict (issue #1812): see the OTTrend note above.
     from gemseo.post.dataset.trend import Trend as DatasetTrend  # noqa: F401
     from gemseo.post.machine_learning.ml_regressor_quality_viewer import (
         MLRegressorQualityViewer as _MLRegressorQualityViewer,
@@ -183,7 +183,7 @@ if TYPE_CHECKING:
     AnalysisType = _HSICAnalysis.AnalysisType
     """The HSIC analysis type (global, target, or conditional)."""
 
-    # TODO: name conflict (issue #1812): see the OTGPRCovarianceModel note above.
+    # TODO: name conflict (issue #1812): see the OTCovarianceModel note above.
     HSICCovarianceModel = _HSICAnalysis.CovarianceModel
     """The HSIC covariance model."""
 
@@ -311,6 +311,9 @@ _name_to_location: Final[Mapping[str, str]] = MappingProxyType({
         "gemseo.util.multiprocessing.start_method:MultiProcessingStartMethod"
     ),
     "Naming": "gemseo.util.base_name_generator:BaseNameGenerator.Naming",
+    "OTCovarianceModel": (
+        "gemseo.machine_learning.regression.model.base_ot_gaussian_process_settings:CovarianceModel"
+    ),
     "OTDistributionName": (
         "gemseo.uncertainty.distribution.openturns.distribution_fitter"
         ":OTDistributionFitter.DistributionName"
@@ -319,10 +322,9 @@ _name_to_location: Final[Mapping[str, str]] = MappingProxyType({
         "gemseo.uncertainty.distribution.openturns.distribution_fitter"
         ":OTDistributionFitter.FittingCriterion"
     ),
-    "OTGPRCovarianceModel": (
-        "gemseo.machine_learning.regression.model.ot_gpr_settings:CovarianceModel"
+    "OTTrend": (
+        "gemseo.machine_learning.regression.model.base_ot_gaussian_process_settings:Trend"
     ),
-    "OTGPRTrend": "gemseo.machine_learning.regression.model.ot_gpr_settings:Trend",
     "Optimizer": "gemseo.doe.scipy.settings.base_scipy_doe_settings:Optimizer",
     "OrthonormalFunctionBasis": (
         "gemseo.machine_learning.regression.model.fce_settings:OrthonormalFunctionBasis"

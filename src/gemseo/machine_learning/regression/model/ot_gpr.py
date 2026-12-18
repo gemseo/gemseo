@@ -17,7 +17,6 @@
 from __future__ import annotations
 
 import logging
-from contextlib import contextmanager
 from inspect import isclass
 from itertools import combinations
 from types import MappingProxyType
@@ -36,36 +35,22 @@ from numpy import vstack
 from numpy import where
 from numpy import zeros
 from openturns import AbsoluteExponential
-from openturns import AggregatedFunction
-from openturns import Basis
-from openturns import ComposedFunction
-from openturns import ConstantBasisFactory
 from openturns import CovarianceModelImplementation
 from openturns import ExponentialModel
 from openturns import GaussianProcess
-from openturns import GaussianProcessFitter
 from openturns import GaussianProcessRegression
-from openturns import Interval
 from openturns import LatentVariableModel
-from openturns import LinearBasisFactory
-from openturns import LinearFunction
-from openturns import Log
 from openturns import MaternModel
-from openturns import Matrix
 from openturns import Mesh
-from openturns import MultiStart
 from openturns import PlatformInfo
 from openturns import Point
 from openturns import ProductCovarianceModel
-from openturns import QuadraticBasisFactory
 from openturns import RandomGenerator
-from openturns import ResourceMap
 from openturns import Sample
 from openturns import SquaredExponential
 from openturns import TensorizedCovarianceModel
 from openturns import UserDefinedCovarianceModel
 
-from gemseo.doe.factory import doe_library_factory
 from gemseo.machine_learning.data_formatter.regression_data_formatters import (
     RegressionDataFormatters,
 )
@@ -75,23 +60,29 @@ from gemseo.machine_learning.regression.core.base_random_process_regressor impor
 from gemseo.machine_learning.regression.model._gaussian_process_regression_result import (  # noqa: E501
     GaussianProcessRegressionResult,
 )
-from gemseo.machine_learning.regression.model.ot_gpr_settings import CovarianceModel
+from gemseo.machine_learning.regression.model._ot_gaussian_process_fitter import (
+    create_gaussian_process_fitter,
+)
+from gemseo.machine_learning.regression.model._ot_gaussian_process_fitter import (
+    has_optimization_space,
+)
+from gemseo.machine_learning.regression.model._ot_gaussian_process_fitter import (
+    set_linear_algebra,
+)
+from gemseo.machine_learning.regression.model.base_ot_gaussian_process_settings import (
+    CovarianceModel,
+)
 from gemseo.machine_learning.regression.model.ot_gpr_settings import (
     OTGaussianProcessRegressor_Settings,
 )
-from gemseo.machine_learning.regression.model.ot_gpr_settings import Trend
-from gemseo.space.design import DesignSpace
 from gemseo.util.string import pretty_repr
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
     from collections.abc import Mapping
-
-    from openturns import OptimizationAlgorithmImplementation
 
     from gemseo.machine_learning.core.model.base_ml_model import DataType
     from gemseo.machine_learning.core.model.base_ml_model import InputDataType
-    from gemseo.machine_learning.regression.model.ot_gpr_settings import (
+    from gemseo.machine_learning.regression.model.base_ot_gaussian_process_settings import (  # noqa: E501
         CovarianceModelType,
     )
     from gemseo.util.typing import IntegerArray
@@ -99,67 +90,6 @@ if TYPE_CHECKING:
     from gemseo.util.typing import StrKeyMapping
 
 logger = logging.getLogger(__name__)
-
-
-@contextmanager
-def _set_resource_map(
-    settings: Mapping[str, str | float],
-) -> Generator[None, None, None]:
-    """Set OpenTURNS ResourceMap entries temporarily.
-
-    The previous values are restored on exit,
-    even if an exception is raised.
-
-    Args:
-        settings: The values of the ResourceMap keys.
-
-    Yields:
-        Nothing; the entries are set while the context is active.
-    """
-    previous_settings = {
-        key: (
-            ResourceMap.GetAsString(key)
-            if isinstance(value, str)
-            else ResourceMap.GetAsScalar(key)
-        )
-        for key, value in settings.items()
-    }
-    try:
-        _update_resource_map(settings)
-        yield
-    finally:
-        _update_resource_map(previous_settings)
-
-
-@contextmanager
-def _hide_openturns_log() -> Generator[None, None, None]:
-    """Hide the OpenTURNS log temporarily.
-
-    The previous log flags are restored on exit,
-    even if an exception is raised.
-
-    Yields:
-        Nothing; the log is hidden while the context is active.
-    """
-    log_flags = Log.Flags()
-    Log.Show(Log.NONE)
-    try:
-        yield
-    finally:
-        Log.Show(log_flags)
-
-
-def _update_resource_map(settings: Mapping[str, str | float]) -> None:
-    """Update OpenTURNS ResourceMap entries.
-
-    Args:
-        settings: The values of the ResourceMap keys.
-    """
-    for key, value in settings.items():
-        if isinstance(value, str):
-            ResourceMap.SetAsString(key, value)
-        else:
-            ResourceMap.SetAsScalar(key, value)
 
 
 class OTGaussianProcessRegressor(BaseRandomProcessRegressor):
@@ -198,12 +128,6 @@ class OTGaussianProcessRegressor(BaseRandomProcessRegressor):
         CovarianceModel.ABSOLUTE_EXPONENTIAL: (AbsoluteExponential, {}),
         CovarianceModel.EXPONENTIAL: (ExponentialModel, {}),
         CovarianceModel.SQUARED_EXPONENTIAL: (SquaredExponential, {}),
-    })
-
-    __trend_to_factory: Final[Mapping[Trend, type]] = MappingProxyType({
-        Trend.CONSTANT: ConstantBasisFactory,
-        Trend.LINEAR: LinearBasisFactory,
-        Trend.QUADRATIC: QuadraticBasisFactory,
     })
 
     __covariance_model: CovarianceModelImplementation
@@ -245,20 +169,12 @@ class OTGaussianProcessRegressor(BaseRandomProcessRegressor):
     which suits the smooth Gaussian process as well as any other one.
     """
 
-    __optimizer: OptimizationAlgorithmImplementation
-    """The solver used to optimize the covariance model parameters."""
-
-    __trend: Trend
-    """The name of the trend."""
-
     settings_class: ClassVar[type[OTGaussianProcessRegressor_Settings]] = (
         OTGaussianProcessRegressor_Settings
     )
 
     def _post_init(self):
         super()._post_init()
-        self.__optimizer = self._settings.optimizer
-        self.__trend = self._settings.trend
         if self._settings.use_hmat is not None:
             # Check that OpenTURNS supports the linear algebra method.
             self.use_hmat = self._settings.use_hmat
@@ -275,7 +191,13 @@ class OTGaussianProcessRegressor(BaseRandomProcessRegressor):
         Raises:
             ValueError: When the model has categorical input variables
                 and several outputs,
-                or when a categorical input variable has a single label.
+                when a categorical input variable has a single label,
+                when the number of covariance models differs from the output dimension,
+                the one after its dimension reduction if any,
+                when the input dimension of an OpenTURNS covariance model
+                differs from the input dimension,
+                the one after its dimension reduction if any,
+                or when its output dimension differs from 1.
         """
         if self._categorical_inputs and output_dimension > 1:
             msg = (
@@ -288,17 +210,31 @@ class OTGaussianProcessRegressor(BaseRandomProcessRegressor):
             raise ValueError(msg)
 
         covariance_model = self._settings.covariance_model
-        if isinstance(covariance_model, CovarianceModelImplementation):
-            covariance_models = [covariance_model] * output_dimension
-        elif isclass(covariance_model) or isinstance(covariance_model, CovarianceModel):
+        if isclass(covariance_model) or isinstance(
+            covariance_model, CovarianceModelImplementation | CovarianceModel
+        ):
             covariance_models = [
                 self.__get_covariance_model(covariance_model, input_dimension)
             ] * output_dimension
         else:
             covariance_models = [
-                self.__get_covariance_model(model, input_dimension)
-                for model in covariance_model
+                self.__get_covariance_model(model, input_dimension, index)
+                for index, model in enumerate(covariance_model)
             ]
+            if len(covariance_models) != output_dimension:
+                reduction = (
+                    " after its dimension reduction"
+                    if output_dimension != self.output_dimension
+                    else ""
+                )
+                msg = (
+                    "The number of covariance models in covariance_model "
+                    f"is {len(covariance_models)}; "
+                    f"expected the output dimension{reduction}, {output_dimension}. "
+                    "Use one covariance model per output component "
+                    "or a single covariance model for all of them."
+                )
+                raise ValueError(msg)
 
         if output_dimension == 1:
             self.__covariance_model = covariance_models[0]
@@ -306,23 +242,59 @@ class OTGaussianProcessRegressor(BaseRandomProcessRegressor):
             self.__covariance_model = TensorizedCovarianceModel(covariance_models)
 
     def __get_covariance_model(
-        self, covariance_model: CovarianceModelType, input_dimension: int
+        self,
+        covariance_model: CovarianceModelType,
+        input_dimension: int,
+        index: int | None = None,
     ) -> CovarianceModelImplementation:
         """Return the covariance model.
 
         Args:
             covariance_model: The initial covariance model.
             input_dimension: The dimension of the transformed input space.
+            index: The index of the covariance model in `covariance_model`
+                if the latter is a sequence,
+                otherwise `None`.
 
         Returns:
             The covariance model.
 
         Raises:
-            ValueError: When a categorical input variable has a single label.
+            ValueError: When a categorical input variable has a single label,
+                when the input dimension of an OpenTURNS covariance model
+                differs from `input_dimension`
+                or when its output dimension differs from 1.
         """
-        if not isclass(covariance_model) and not isinstance(
-            covariance_model, CovarianceModel
-        ):
+        if isinstance(covariance_model, CovarianceModelImplementation):
+            position = "" if index is None else f" at index {index}"
+            model_input_dimension = covariance_model.getInputDimension()
+            if model_input_dimension != input_dimension:
+                reduction = (
+                    " after the dimension reduction of the inputs"
+                    if input_dimension != self.input_dimension
+                    else ""
+                )
+                msg = (
+                    "The input dimension of the OpenTURNS covariance model "
+                    f"{covariance_model.getClassName()}{position} of covariance_model "
+                    f"is {model_input_dimension}; "
+                    f"expected the input dimension{reduction}, {input_dimension}. "
+                    "Create it with this input dimension "
+                    "or pass its class or its name instead."
+                )
+                raise ValueError(msg)
+
+            model_output_dimension = covariance_model.getOutputDimension()
+            if model_output_dimension != 1:
+                msg = (
+                    "The output dimension of the OpenTURNS covariance model "
+                    f"{covariance_model.getClassName()}{position} of covariance_model "
+                    f"is {model_output_dimension}; expected 1. "
+                    "Pass a list of covariance models of output dimension 1, "
+                    "one per output component."
+                )
+                raise ValueError(msg)
+
             return covariance_model
 
         if not self._categorical_inputs:
@@ -466,93 +438,53 @@ class OTGaussianProcessRegressor(BaseRandomProcessRegressor):
         self.__set_covariance_model(input_dimension, output_data.shape[1])
         ranges = ptp(input_data[:, self.__numeric_columns], axis=0)
         self.__numeric_ranges = where(ranges > 0, ranges, 1.0)
-        # The linear algebra method is a global setting of OpenTURNS:
-        # set it from this model for the fit only, then restore the previous one.
-        if self.use_hmat:
-            settings = {
-                "GaussianProcessFitter-LinearAlgebra": "HMAT",
-                "HMatrix-AssemblyEpsilon": self.hmatrix_assembly_epsilon,
-                "HMatrix-RecompressionEpsilon": self.hmatrix_recompression_epsilon,
-            }
-        else:
-            settings = {"GaussianProcessFitter-LinearAlgebra": "LAPACK"}
-
-        with _set_resource_map(settings):
-            with _hide_openturns_log():
-                basis = self.__create_trend_basis(input_data.shape[1])
-                multioutput_basis = Basis([
-                    AggregatedFunction([basis.build(k)] * output_data.shape[1])
-                    for k in range(basis.getSize())
-                ])
-                algo = GaussianProcessFitter(
-                    input_data, output_data, self.__covariance_model, multioutput_basis
-                )
-
-            default_bounds = self.__compute_default_optimization_bounds(
-                algo.getOptimizationBounds()
+        self.__check_optimization_space()
+        with set_linear_algebra(
+            self.use_hmat,
+            self.hmatrix_assembly_epsilon,
+            self.hmatrix_recompression_epsilon,
+        ):
+            fitter = create_gaussian_process_fitter(
+                self._settings,
+                input_data,
+                output_data,
+                self.__covariance_model,
+                input_slices,
+                self.sizes,
+                # The positions of the labels of the categorical inputs are not ordered,
+                # so the functions of the trend depend only on the numeric inputs.
+                self.__numeric_columns,
             )
-            optimization_space = self._settings.optimization_space
-            if optimization_space is not None and optimization_space.dimension:
-                bounds = self.__compute_optimization_bounds(
-                    optimization_space, default_bounds, input_slices
-                )
-            else:
-                bounds = default_bounds
-
-            algo.setOptimizationBounds(bounds)
-
-            if self._settings.multi_start_algo_settings is None:
-                optimizer = self.__optimizer
-            else:
-                doe_algo = doe_library_factory.create(
-                    self._settings.multi_start_algo_settings.target_class_name
-                )
-                design_space = DesignSpace()
-                design_space.add_real_variable(
-                    "x",
-                    size=bounds.getDimension(),
-                    lower_bound=bounds.getLowerBound(),
-                    upper_bound=bounds.getUpperBound(),
-                )
-                optimizer = MultiStart(
-                    self.__optimizer,
-                    doe_algo.sample_space(
-                        design_space, settings=self._settings.multi_start_algo_settings
-                    ),
-                )
-
-            algo.setOptimizationAlgorithm(optimizer)
-            algo.run()
-            regression = GaussianProcessRegression(algo.getResult())
+            fitter.run()
+            regression = GaussianProcessRegression(fitter.getResult())
             regression.run()
             self.algo = GaussianProcessRegressionResult(regression.getResult())
 
-    def __create_trend_basis(self, input_dimension: int) -> Basis:
-        """Create the basis of the trend.
+    def __check_optimization_space(self) -> None:
+        """Check that the optimization space can be used with the transformers.
 
-        The functions of the basis depend only on the numeric inputs,
-        as the positions of the labels of the categorical inputs are not ordered.
-
-        Args:
-            input_dimension: The dimension of the transformed input space.
-
-        Returns:
-            The basis of the trend.
+        Raises:
+            ValueError: When the optimization space is not empty
+                and the transformer of the group of input variables
+                reduces the dimension.
         """
-        factory = self.__trend_to_factory[self.__trend]
-        columns = self.__numeric_columns
-        if self.__trend == Trend.CONSTANT or len(columns) == input_dimension:
-            return factory(input_dimension).build()
+        if not has_optimization_space(self._settings.optimization_space):
+            return
 
-        basis = factory(len(columns)).build()
-        selection = Matrix(len(columns), input_dimension)
-        for row, column in enumerate(columns):
-            selection[row, column] = 1.0
-
-        select = LinearFunction(Point(input_dimension), Point(len(columns)), selection)
-        return Basis([
-            ComposedFunction(basis.build(k), select) for k in range(basis.getSize())
-        ])
+        input_group = self.learning_set.input_group
+        if self._transform_input_group and self._reduces_dimension(
+            self.transformer[input_group]
+        ):
+            msg = (
+                "The optimization space cannot be used "
+                f"when the transformer of the group {input_group!r} "
+                f"({self.transformer[input_group].__class__.__name__}) "
+                "reduces the dimension, "
+                "as the transformed input columns are not related to input variables; "
+                "set the optimization space to None "
+                "or a transformer per input variable."
+            )
+            raise ValueError(msg)
 
     def __get_ordered_input_names(self) -> list[str]:
         """Return the input names in the order of the OpenTURNS objects.
@@ -611,162 +543,6 @@ class OTGaussianProcessRegressor(BaseRandomProcessRegressor):
             if name not in self._categorical_inputs
             for column in range(columns.start, columns.stop)
         ]
-
-    @staticmethod
-    def __compute_default_optimization_bounds(bounds: Interval) -> Interval:
-        """Widen the zero-width default bounds of the covariance model parameters.
-
-        OpenTURNS computes the default bounds from the learning data,
-        e.g. as a scale factor times the range of an input column,
-        so the bounds of a constant input column have a zero width,
-        which makes the optimization fail.
-        Such a bound is replaced by the interval defined by
-        the `ResourceMap` keys `GaussianProcessFitter-DefaultOptimizationLowerBound`
-        and `GaussianProcessFitter-DefaultOptimizationUpperBound`.
-
-        Args:
-            bounds: The default bounds computed by OpenTURNS.
-
-        Returns:
-            The default bounds without zero-width component.
-        """
-        lower_bounds = array(bounds.getLowerBound())
-        upper_bounds = array(bounds.getUpperBound())
-        degenerate = upper_bounds <= lower_bounds
-        lower_bounds[degenerate] = ResourceMap.GetAsScalar(
-            "GaussianProcessFitter-DefaultOptimizationLowerBound"
-        )
-        upper_bounds[degenerate] = ResourceMap.GetAsScalar(
-            "GaussianProcessFitter-DefaultOptimizationUpperBound"
-        )
-        return Interval(Point(lower_bounds), Point(upper_bounds))
-
-    def __compute_optimization_bounds(
-        self,
-        optimization_space: DesignSpace,
-        default_bounds: Interval,
-        input_slices: Mapping[str, slice],
-    ) -> Interval:
-        """Compute the bounds of the covariance model parameters to optimize.
-
-        The parameters to optimize start with the scale parameters,
-        one per input column of the OpenTURNS objects,
-        named `scale_k` for the column `k`,
-        followed by the other active parameters,
-        e.g. the amplitudes `amplitude_j` of the outputs
-        (except for a single output, whose amplitude is estimated analytically)
-        and the latent variables.
-        The amplitude of an output is the standard deviation of its Gaussian process,
-        not to be confused with the range of an input column.
-
-        A variable of the optimization space is named after an input variable
-        and bounds the scale parameters of its columns in the transformed input data;
-        with several outputs,
-        it can also include the bounds of the amplitudes after those of the scales.
-        The bounds of the other parameters are the default ones,
-        computed by OpenTURNS from the covariance model and the learning data,
-        except the zero-width ones, e.g. of a constant input,
-        which are replaced by the bounds of the `ResourceMap` keys
-        `GaussianProcessFitter-DefaultOptimizationLowerBound`
-        and `GaussianProcessFitter-DefaultOptimizationUpperBound`.
-
-        Args:
-            optimization_space: The space of the parameters to optimize.
-            default_bounds: The default bounds of the parameters to optimize.
-            input_slices: The column slices of the input variables
-                in the input data of the OpenTURNS objects.
-
-        Returns:
-            The bounds of the covariance model parameters to optimize.
-
-        Raises:
-            ValueError: When the transformer of the group of input variables
-                reduces the dimension,
-                when a variable of the optimization space
-                is not an input variable,
-                when its size is not consistent with the input variable
-                or when the covariance model has no such parameter to optimize.
-        """
-        input_group = self.learning_set.input_group
-        if self._transform_input_group and self._reduces_dimension(
-            self.transformer[input_group]
-        ):
-            msg = (
-                "The optimization space cannot be used "
-                f"when the transformer of the group {input_group!r} "
-                f"({self.transformer[input_group].__class__.__name__}) "
-                "reduces the dimension, "
-                "as the transformed input columns are not related to input variables; "
-                "set the optimization space to None "
-                "or a transformer per input variable."
-            )
-            raise ValueError(msg)
-
-        lower_bounds = array(default_bounds.getLowerBound())
-        upper_bounds = array(default_bounds.getUpperBound())
-        covariance_model = self.__covariance_model
-        description = covariance_model.getFullParameterDescription()
-        parameter_names = [
-            description[i] for i in covariance_model.getActiveParameter()
-        ]
-        if len(parameter_names) > len(lower_bounds):
-            # The amplitude of a single output is estimated analytically.
-            parameter_names.remove("amplitude_0")
-
-        name_to_index = {name: index for index, name in enumerate(parameter_names)}
-        # The output dimension after transformation, e.g. a dimension reduction.
-        n_outputs = covariance_model.getOutputDimension()
-        for name, variable in optimization_space.variables.items():
-            if name not in input_slices:
-                msg = (
-                    f"The variable {name!r} of the optimization space "
-                    "is not an input variable; "
-                    f"the input variables are {pretty_repr(self.input_names)}."
-                )
-                raise ValueError(msg)
-
-            columns = input_slices[name]
-            names = [f"scale_{k}" for k in range(columns.start, columns.stop)]
-            if n_outputs > 1 and variable.size == len(names) + n_outputs:
-                names.extend(f"amplitude_{k}" for k in range(n_outputs))
-
-            if variable.size != len(names):
-                if len(names) == self.sizes[name]:
-                    expected = f"the size of the input variable, {len(names)}"
-                else:
-                    expected = (
-                        "the size of the input variable after its dimension "
-                        f"reduction, {len(names)}"
-                    )
-
-                if n_outputs > 1:
-                    expected += (
-                        ", or this size plus the output dimension, "
-                        f"{len(names) + n_outputs}"
-                    )
-
-                msg = (
-                    f"The size of the variable {name!r} of the optimization space "
-                    f"is {variable.size}; expected {expected}."
-                )
-                raise ValueError(msg)
-
-            for parameter_name, lower_bound, upper_bound in zip(
-                names, variable.lower_bound, variable.upper_bound, strict=True
-            ):
-                index = name_to_index.get(parameter_name)
-                if index is None:
-                    msg = (
-                        f"The covariance model has no parameter {parameter_name!r} "
-                        f"to optimize for the variable {name!r} "
-                        "of the optimization space."
-                    )
-                    raise ValueError(msg)
-
-                lower_bounds[index] = lower_bound
-                upper_bounds[index] = upper_bound
-
-        return Interval(lower_bounds, upper_bounds)
 
     def __reorder_input_columns(self, input_data: RealArray) -> RealArray:
         """Order the columns of the transformed input data as the OpenTURNS objects.

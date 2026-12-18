@@ -19,6 +19,24 @@
 # name: test_kriging_use_hmat_setter_without_hmat_support[no_hmat]
   'HMAT cannot be used as OpenTURNS has been built without HMat support; use LAPACK with use_hmat=False.'
 # ---
+# name: test_learn_inconsistent_covariance_model[instance_input_dimension_after_input_reduction]
+  'The input dimension of the OpenTURNS covariance model MaternModel of covariance_model is 2; expected the input dimension after the dimension reduction of the inputs, 1. Create it with this input dimension or pass its class or its name instead.'
+# ---
+# name: test_learn_inconsistent_covariance_model[instance_input_dimension_in_sequence]
+  'The input dimension of the OpenTURNS covariance model MaternModel at index 0 of covariance_model is 3; expected the input dimension, 2. Create it with this input dimension or pass its class or its name instead.'
+# ---
+# name: test_learn_inconsistent_covariance_model[instance_output_dimension]
+  'The output dimension of the OpenTURNS covariance model TensorizedCovarianceModel of covariance_model is 2; expected 1. Pass a list of covariance models of output dimension 1, one per output component.'
+# ---
+# name: test_learn_inconsistent_covariance_model[instance_output_dimension_in_sequence]
+  'The output dimension of the OpenTURNS covariance model TensorizedCovarianceModel at index 0 of covariance_model is 2; expected 1. Pass a list of covariance models of output dimension 1, one per output component.'
+# ---
+# name: test_learn_inconsistent_covariance_model[number_of_models_after_output_reduction]
+  'The number of covariance models in covariance_model is 3; expected the output dimension after its dimension reduction, 1. Use one covariance model per output component or a single covariance model for all of them.'
+# ---
+# name: test_learn_inconsistent_covariance_model[number_of_models_without_reduction]
+  'The number of covariance models in covariance_model is 2; expected the output dimension, 1. Use one covariance model per output component or a single covariance model for all of them.'
+# ---
 # name: test_wrong_optimization_space[group_reduction]
   "The optimization space cannot be used when the transformer of the group 'inputs' (PCA) reduces the dimension, as the transformed input columns are not related to input variables; set the optimization space to None or a transformer per input variable."
 # ---

@@ -232,6 +232,8 @@ def test_dropped_reexport_warning_gives_the_new_location():
             "DirectoryNamingMethod",
             "gemseo.enum.Naming",
         ),
+        ("gemseo.enum", "OTGPRCovarianceModel", "gemseo.enum.OTCovarianceModel"),
+        ("gemseo.enum", "OTGPRTrend", "gemseo.enum.OTTrend"),
     ],
 )
 def test_renamed_attribute_points_at_the_package_reexporting_its_successor(
