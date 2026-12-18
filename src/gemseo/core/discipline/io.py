@@ -93,7 +93,10 @@ class IO:
     shall be equal to zero."""
 
     state_equations_are_solved: bool
-    """Whether the discipline solves the state equations."""
+    """Whether the discipline solves the state equations.
+
+    Otherwise, an MDA solves them by iterating on the state variables.
+    """
 
     def __init__(
         self,

@@ -284,20 +284,23 @@ class BaseMDA(ProcessDiscipline):
         strong_c_disc = self.coupling_structure.get_strongly_coupled_disciplines(
             add_self_coupled=False
         )
-        also_strong = [
-            disc
-            for disc in strong_c_disc
-            if self.coupling_structure.is_self_coupled(disc)
-        ]
+        also_strong = {}
+        for disc in strong_c_disc:
+            io = disc.io
+            in_outs = (
+                set(io.input_grammar)
+                .intersection(io.output_grammar)
+                .difference(io.residual_to_state_variable.values())
+            )
+            if in_outs:
+                also_strong[disc] = in_outs
+
         if also_strong:
-            for disc in also_strong:
-                in_outs = sorted(
-                    set(disc.io.input_grammar) & set(disc.io.output_grammar)
-                )
+            for disc, in_outs in also_strong.items():
                 logger.warning(
                     "Self coupling variables in discipline %s are: %s.",
                     disc.name,
-                    in_outs,
+                    sorted(in_outs),
                 )
 
             also_strong_n = sorted(disc.name for disc in also_strong)

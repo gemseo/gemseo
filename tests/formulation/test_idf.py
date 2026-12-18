@@ -462,3 +462,18 @@ def test_idf_start_at_equilibrium_with_a_non_design_space(snapshot) -> None:
             input_space,
             formulation_settings=IDF_Settings(start_at_equilibrium=True),
         )
+
+
+def test_idf_requires_an_unsolved_state_in_the_input_space(snapshot) -> None:
+    """Check that an unsolved state variable is a target required by IDF."""
+    discipline = AnalyticDiscipline({"w": "w", "r": "w**2 - x"})
+    discipline.io.residual_to_state_variable = {"r": "w"}
+    design_space = DesignSpace()
+    design_space.add_variable("x", lower_bound=1.0, upper_bound=5.0, value=4.0)
+
+    with assert_exception(ValueError, snapshot):
+        EvaluationScenario(
+            [discipline, AnalyticDiscipline({"f": "x**2"})],
+            design_space,
+            formulation_settings=IDF_Settings(include_weak_coupling_targets=False),
+        )

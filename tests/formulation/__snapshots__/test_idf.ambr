@@ -5,6 +5,9 @@
 # name: test_idf_normalization_of_an_unbounded_coupling
   "IDF formulation: the variables 'y_1' have a non-finite bound range, so the consistency constraints cannot be scaled; use the setting normalize_constraints=False."
 # ---
+# name: test_idf_requires_an_unsolved_state_in_the_input_space
+  "IDF formulation: the variables 'w' must be added to the input space."
+# ---
 # name: test_idf_start_at_equilibrium_with_a_non_design_space
   'IDF formulation: starting the target coupling variables at equilibrium requires a DesignSpace as input space; got a RandomSpace.'
 # ---
