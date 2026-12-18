@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from pydantic import ValidationError
 
 from gemseo.dataset.io_dataset import IODataset
 from gemseo.doe.pydoe.settings.pydoe_fullfact import PYDOE_FULLFACT_Settings
@@ -91,16 +92,6 @@ def test_add_candidate(dataset) -> None:
     assert isinstance(model, LinearRegressor)
     assert quality == pytest.approx(0.40, abs=1e-2)
 
-    # Add polynomial regression candidate with options
-    selector.add_candidate(
-        PolynomialRegressor_Settings(fit_intercept=False), degree=[2, 5, 7]
-    )
-    model, quality = selector.candidates[-1]
-    assert isinstance(model, PolynomialRegressor)
-    assert quality == pytest.approx(0.05, abs=1e-2)
-    assert model._settings.degree == 7
-    assert model._settings.fit_intercept is False
-
     # Add RBF candidate with calibration
     space = DesignSpace()
     space.add_real_variable("smoothing", lower_bound=0.0, upper_bound=10.0, value=0.0)
@@ -124,6 +115,56 @@ def test_add_candidate(dataset) -> None:
     assert quality == pytest.approx(0.01, abs=1e-2)
     assert model._settings.smoothing == 5.0
     assert model._settings.epsilon == 10.0
+
+
+def test_add_candidate_copies_settings(dataset) -> None:
+    """Check that each point of the grid has its own copy of the settings."""
+    selector = MLModelSelection(dataset, MSEMeasure)
+    settings = PolynomialRegressor_Settings(degree=2, fit_intercept=False)
+    # The best degree is neither the first nor the last one,
+    # so that returning either of them would fail.
+    selector.add_candidate(settings, degree=[3, 5, 1])
+    model, quality = selector.candidates[0]
+    assert isinstance(model, PolynomialRegressor)
+    assert quality == pytest.approx(0.05, abs=1e-2)
+    assert model._settings.degree == 5
+    assert model._settings.fit_intercept is False
+    # The settings passed by the user are left unchanged.
+    assert settings == PolynomialRegressor_Settings(degree=2, fit_intercept=False)
+
+
+@pytest.mark.parametrize(
+    "settings_catalogs",
+    [{"degre": [2, 5, 7]}, {"degree": ["foo"]}],
+    ids=["wrong_name", "wrong_value"],
+)
+def test_add_candidate_validates_grid(dataset, settings_catalogs, snapshot) -> None:
+    """Check that a catalog with a wrong name or value raises an error."""
+    selector = MLModelSelection(dataset, MSEMeasure)
+    with assert_exception(ValidationError, snapshot):
+        selector.add_candidate(PolynomialRegressor_Settings(), **settings_catalogs)
+
+
+@pytest.mark.parametrize(
+    "settings_catalogs",
+    [
+        {"fit_intercept": [True, False], "degree": []},
+        {"degree": iter(())},
+        {"fit_intercept": [True, False], "degree": [1, 2, 3]},
+    ],
+    ids=["empty_catalog", "empty_iterator", "nan_quality"],
+)
+def test_add_candidate_without_selected_model(
+    dataset, settings_catalogs, monkeypatch, snapshot
+) -> None:
+    """Check that an error is raised when no point of the grid can be selected."""
+    monkeypatch.setattr(
+        MSEMeasure, "compute_learning_measure", lambda *args, **kwargs: np.nan
+    )
+    selector = MLModelSelection(dataset, MSEMeasure)
+    with assert_exception(ValueError, snapshot):
+        selector.add_candidate(PolynomialRegressor_Settings(), **settings_catalogs)
+    assert not selector.candidates
 
 
 @pytest.mark.parametrize("measure_evaluation_method_name", ["KFOLDS", "LEARN"])

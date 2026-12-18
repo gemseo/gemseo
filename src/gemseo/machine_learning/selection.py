@@ -50,6 +50,7 @@ See Also:
 from __future__ import annotations
 
 from itertools import product
+from math import prod
 from typing import TYPE_CHECKING
 from typing import Any
 
@@ -158,19 +159,34 @@ class MLModelSelection:
             **settings_catalogs: The catalogs of settings.
                 Unlike the settings to calibrate,
                 these settings are optimized using a grid search over the catalogs.
+
+        Raises:
+            ValueError: If no model can be selected,
+                because a catalog is empty
+                or the quality is not a finite number at any point of the grid.
         """
-        keys, values = settings_catalogs.keys(), settings_catalogs.values()
+        # A catalog can be a one-shot iterable.
+        catalogs = {name: tuple(catalog) for name, catalog in settings_catalogs.items()}
+        empty_catalogs = [name for name, catalog in catalogs.items() if not catalog]
+        if empty_catalogs:
+            msg = (
+                f"No model can be selected from {settings.__class__.__name__}: "
+                "each catalog of settings must contain at least one value "
+                f"but the following ones are empty: {empty_catalogs}."
+            )
+            raise ValueError(msg)
 
         # Set initial quality to the worst possible value
         quality = float("inf") if self.measure.smaller_is_better else -float("inf")
+        model = None
 
-        for prodvalues in product(*values):
-            params = dict(zip(keys, prodvalues, strict=False))
-            for class_name, value in params.items():
-                setattr(settings, class_name, value)
+        for prodvalues in product(*catalogs.values()):
+            point_settings = settings.model_copy()
+            for key, value in zip(catalogs, prodvalues, strict=True):
+                setattr(point_settings, key, value)
             if calibration_space:
                 ml_model_calibration = MLModelCalibration(
-                    settings,
+                    point_settings,
                     self.dataset,
                     calibration_space,
                     self.measure,
@@ -181,7 +197,9 @@ class MLModelSelection:
                 model_new = ml_model_calibration.optimal_model
                 quality_new = ml_model_calibration.optimal_criterion
             else:
-                model_new = self.factory.create_from_settings(settings, self.dataset)
+                model_new = self.factory.create_from_settings(
+                    point_settings, self.dataset
+                )
                 quality_measurer = self.measure(model_new)
                 compute_quality_measure = getattr(
                     quality_measurer,
@@ -194,6 +212,16 @@ class MLModelSelection:
             if self.measure.is_better(quality_new, quality):
                 model = model_new
                 quality = quality_new
+
+        if model is None:
+            n_points = prod(len(catalog) for catalog in catalogs.values())
+            msg = (
+                f"No model can be selected from {settings.__class__.__name__}: "
+                "the quality must be a finite number "
+                "for at least one point of the grid but it is not for any of them "
+                f"(number of points: {n_points})."
+            )
+            raise ValueError(msg)
 
         self.candidates.append((model, quality))
 
