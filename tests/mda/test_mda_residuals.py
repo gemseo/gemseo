@@ -32,14 +32,21 @@
 #    OTHER AUTHORS   - MACROSCOPIC CHANGES
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING
 
 import pytest
 from numpy import array
+from numpy.testing import assert_allclose
 
 from gemseo import create_discipline
 from gemseo import create_mda
 from gemseo.core.coupling_structure import CouplingStructure
+from gemseo.discipline import AnalyticDiscipline
+from gemseo.mda import MDAChain
+from gemseo.mda import MDAChain_Settings
+from gemseo.mda import MDANewtonRaphson
+from gemseo.mda import MDANewtonRaphson_Settings
 from gemseo.mda.jacobian_assembly import JacobianAssembly
 from gemseo.util.derivative.check.mda import MDAJacobianChecker
 
@@ -47,6 +54,15 @@ if TYPE_CHECKING:
     from numpy import ndarray
 
     from gemseo.core.discipline import Discipline
+
+
+parametrize_mode = pytest.mark.parametrize(
+    "mode",
+    [
+        JacobianAssembly.MDADerivationMode.ADJOINT,
+        JacobianAssembly.MDADerivationMode.DIRECT,
+    ],
+)
 
 
 def disc_1_expr(
@@ -210,13 +226,7 @@ def test_residuals_mda(res_disciplines) -> None:
         assert assembly.sizes[var] == 1
 
 
-@pytest.mark.parametrize(
-    "mode",
-    [
-        JacobianAssembly.MDADerivationMode.ADJOINT,
-        JacobianAssembly.MDADerivationMode.DIRECT,
-    ],
-)
+@parametrize_mode
 @pytest.mark.parametrize(
     "matrix_type",
     JacobianAssembly.JacobianType,
@@ -227,3 +237,119 @@ def test_adjoint(res_disciplines, mode, matrix_type) -> None:
     mda.linearization_mode = mode
     mda.matrix_type = matrix_type
     assert MDAJacobianChecker(mda).check(inputs=["x"], outputs=["obj"])
+
+
+@pytest.fixture
+def unsolved_state_discipline() -> AnalyticDiscipline:
+    """Create a discipline that does not solve its state equation ``w**2 = x``.
+
+    Returns:
+        The discipline echoing its state guess, whose residual an MDA drives to zero.
+    """
+    discipline = AnalyticDiscipline({"w": "w", "r": "w**2 - x"})
+    discipline.default_input_data.update({"w": array([1.0]), "x": array([4.0])})
+    discipline.io.residual_to_state_variable = {"r": "w"}
+    return discipline
+
+
+@pytest.mark.parametrize(
+    ("state_equations_are_solved", "expected"),
+    [(False, True), (True, False)],
+    ids=["unsolved", "solved"],
+)
+def test_is_self_coupled_with_a_state(
+    unsolved_state_discipline, state_equations_are_solved, expected
+) -> None:
+    """Check that only an unsolved state variable is a self-coupling."""
+    unsolved_state_discipline.io.state_equations_are_solved = state_equations_are_solved
+
+    assert CouplingStructure.is_self_coupled(unsolved_state_discipline) is expected
+
+
+@pytest.fixture
+def newton_mda(unsolved_state_discipline) -> MDANewtonRaphson:
+    """Create a Newton MDA over the discipline not solving its state equation.
+
+    Returns:
+        The MDA.
+    """
+    return MDANewtonRaphson(
+        [unsolved_state_discipline], MDANewtonRaphson_Settings(tolerance=1e-13)
+    )
+
+
+@pytest.fixture
+def chain_through_a_state(unsolved_state_discipline) -> MDAChain:
+    """Create an MDA chain over a state and a function of this state.
+
+    Returns:
+        The MDA.
+    """
+    state_user = AnalyticDiscipline({"obj_w": "3*w + 5*x"})
+    state_user.default_input_data["x"] = array([4.0])
+    return MDAChain(
+        [unsolved_state_discipline, state_user],
+        MDAChain_Settings(
+            inner_mda_settings=MDANewtonRaphson_Settings(), tolerance=1e-13
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("mda_name", "output_name", "expected"),
+    [("newton_mda", "r", 0.0), ("chain_through_a_state", "obj_w", 26.0)],
+    ids=["newton", "chain"],
+)
+def test_mda_solves_an_unsolved_state(request, mda_name, output_name, expected) -> None:
+    """Check that an MDA solves an unsolved state and evaluates an output of it.
+
+    The state equation ``w**2 = x`` gives ``w = 2`` at ``x = 4``,
+    so that the residual ``r`` is zero and ``obj_w = 3*w + 5*x = 26``.
+    """
+    mda = request.getfixturevalue(mda_name)
+
+    out = mda.execute()
+
+    assert_allclose(out["w"], array([2.0]), rtol=0.0, atol=1e-12)
+    assert_allclose(out[output_name], array([expected]), rtol=0.0, atol=1e-11)
+
+
+@parametrize_mode
+@pytest.mark.parametrize(
+    ("mda_name", "output_name", "expected"),
+    [("newton_mda", "w", 0.25), ("chain_through_a_state", "obj_w", 5.75)],
+    ids=["newton", "chain"],
+)
+def test_mda_differentiates_an_unsolved_state(
+    request, mda_name, output_name, expected, mode
+) -> None:
+    """Check that an MDA differentiates an output depending on an unsolved state.
+
+    The state ``w = sqrt(x)`` gives ``dw/dx = 1 / (2 sqrt(x)) = 0.25``
+    and ``d obj_w / dx = 3 dw/dx + 5 = 5.75`` at ``x = 4``.
+    """
+    mda = request.getfixturevalue(mda_name)
+    mda.linearization_mode = mode
+    mda.add_differentiated_inputs(["x"])
+    mda.add_differentiated_outputs([output_name])
+
+    jac = mda.linearize()
+
+    assert_allclose(jac[output_name]["x"], array([[expected]]), rtol=0.0, atol=1e-10)
+    assert MDAJacobianChecker(mda).check(inputs=["x"], outputs=[output_name])
+
+
+def test_no_self_coupling_warning_for_an_unsolved_state(
+    unsolved_state_discipline, caplog
+) -> None:
+    """Check that an unsolved state variable triggers no self-coupling warning."""
+    coupled = AnalyticDiscipline({"x": "0.5*w + 3"})
+
+    MDANewtonRaphson([unsolved_state_discipline, coupled])
+
+    messages = ("Self coupling variables", "contain self-couplings")
+    assert not [
+        message
+        for _, level, message in caplog.record_tuples
+        if level == logging.WARNING and any(text in message for text in messages)
+    ]

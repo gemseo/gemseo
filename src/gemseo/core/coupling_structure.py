@@ -99,7 +99,10 @@ class CouplingStructure:
     ) -> bool:
         """Test if the discipline is self-coupled.
 
-        Self-coupling means that one of its outputs is also an input.
+        Self-coupling means that one of its outputs is also an input,
+        a state variable output by the discipline being one
+        only when the discipline does not solve its state equations,
+        as an MDA must then iterate on it.
 
         Args:
             discipline: The discipline.
@@ -107,13 +110,10 @@ class CouplingStructure:
         Returns:
             Whether the discipline is self-coupled.
         """
-        self_c_vars = set(discipline.io.input_grammar) & set(
-            discipline.io.output_grammar
-        )
-
-        if discipline.io.residual_to_state_variable:
-            states = discipline.io.residual_to_state_variable.values()
-            self_c_vars -= set(states)
+        io = discipline.io
+        self_c_vars = set(io.input_grammar).intersection(io.output_grammar)
+        if io.state_equations_are_solved:
+            self_c_vars.difference_update(io.residual_to_state_variable.values())
         return len(self_c_vars) > 0
 
     @property
