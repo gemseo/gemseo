@@ -728,7 +728,7 @@ def print_count_table() -> None:
 def main() -> None:
     """Generate the figures of each theme and print the checks."""
     _figs_dir.mkdir(parents=True, exist_ok=True)
-    global _theme  # noqa: PLW0603
+    global _theme
     print_count_table()
     for theme in _themes:
         _theme = theme

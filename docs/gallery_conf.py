@@ -26,6 +26,7 @@ A third category has been added (*bulk*) to gather all the examples that have no
 
 from __future__ import annotations
 
+import warnings
 from pathlib import Path
 
 from mkdocs_gallery.gen_gallery import DEFAULT_GALLERY_CONF
@@ -81,6 +82,15 @@ def _patch_gallery():
 
 
 _patch_gallery()
+
+# mkdocs-gallery runs the examples with the non-interactive Agg backend
+# and ignores the warning of plt.show() as worded before matplotlib 3.8 only,
+# so that the outputs of the examples would show the new one.
+warnings.filterwarnings(
+    "ignore",
+    message="FigureCanvasAgg is non-interactive, and thus cannot be shown",
+    category=UserWarning,
+)
 
 
 def _add_graphviz_html_representation() -> None:

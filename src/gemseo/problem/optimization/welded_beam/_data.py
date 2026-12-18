@@ -22,7 +22,7 @@ from typing import Final
 
 from numpy import array
 
-from gemseo.problem.optimization._welded_beam import Welding
+from gemseo.problem.optimization.welded_beam import Welding
 from gemseo.space.catalog.catalog import Catalog
 
 if TYPE_CHECKING:

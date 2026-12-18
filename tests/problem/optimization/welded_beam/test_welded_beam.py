@@ -28,12 +28,15 @@ from gemseo.doe import CustomDOE_Settings
 from gemseo.enum import ApproximationMode
 from gemseo.enum import ConstraintType
 from gemseo.formulation import DisciplinaryOpt_Settings
+from gemseo.optimization import IncrementalPenaltyOptimization_Settings
+from gemseo.optimization import JoinesHouckAdditivePenalty_Settings
+from gemseo.optimization import SinePenaltyOptimization_Settings
 from gemseo.optimization import SLSQP_Settings
-from gemseo.problem.optimization._welded_beam import Welding
-from gemseo.problem.optimization._welded_beam.data import catalog
-from gemseo.problem.optimization._welded_beam.data import get_properties
-from gemseo.problem.optimization._welded_beam.design_space import create_design_space
-from gemseo.problem.optimization._welded_beam.discipline import WeldedBeam
+from gemseo.problem.optimization.welded_beam import WeldedBeam
+from gemseo.problem.optimization.welded_beam import Welding
+from gemseo.problem.optimization.welded_beam import create_design_space
+from gemseo.problem.optimization.welded_beam._data import catalog
+from gemseo.problem.optimization.welded_beam._data import get_properties
 from gemseo.scenario import EvaluationScenario
 from gemseo.scenario import MDOScenario
 from gemseo.util.derivative.check.discipline import DisciplineJacobianChecker
@@ -321,6 +324,64 @@ def test_relaxation():
     assert result.is_feasible
     assert result.f_opt <= optima[Welding.TWO_SIDED][1]
     assert result.f_opt == pytest.approx(2.101324, rel=1e-5)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("settings", "bar_height", "cost"),
+    [
+        pytest.param(
+            SinePenaltyOptimization_Settings(
+                strategy_settings=JoinesHouckAdditivePenalty_Settings(
+                    C=0.5, alpha=2.0, tolerance=1e-6
+                ),
+                variable_strategy_settings={
+                    "bar_height": JoinesHouckAdditivePenalty_Settings(
+                        C=0.05, alpha=2.0, tolerance=1e-6
+                    )
+                },
+                max_iter=60,
+                sub_algorithm_settings=SLSQP_Settings(max_iter=200, log_problem=False),
+                reoptimize_continuous_variables=True,
+            ),
+            8.25,
+            optima[Welding.TWO_SIDED][1],
+            id="sine",
+        ),
+        pytest.param(
+            IncrementalPenaltyOptimization_Settings(
+                strategy_settings=JoinesHouckAdditivePenalty_Settings(tolerance=1e-6),
+                max_iter=10,
+                xtol_abs=None,
+                sub_algorithm_settings=SLSQP_Settings(max_iter=200, log_problem=False),
+            ),
+            8.3125,
+            2.161438,
+            id="incremental",
+        ),
+    ],
+)
+def test_penalty_drivers(settings, bar_height, cost):
+    """Check the solutions of the penalty drivers quoted by their tutorial.
+
+    The settings are the ones of the tutorial
+    solving the welded beam with continuation methods:
+    `SinePenaltyOptimization` reaches the optimum
+    whereas `IncrementalPenaltyOptimization` stops at a larger bar height.
+    """
+    design_space = create_design_space().filter(dimension_names)
+    scenario = create_scenario(WeldedBeam(), design_space)
+    scenario.execute(settings)
+    result = scenario.optimization_result
+    x_opt = result.x_opt_as_dict
+    assert_equal(
+        [x_opt[name][0] for name in ("weld_thickness", "bar_height", "bar_thickness")],
+        [0.25, bar_height, 0.25],
+    )
+    # The weld length of IncrementalPenaltyOptimization comes from a sub-problem
+    # solved within the tolerance of SLSQP,
+    # so its cost changes with the platform by about 1e-5.
+    assert result.f_opt == pytest.approx(cost, rel=1e-4)
 
 
 def test_categorical_welding():
