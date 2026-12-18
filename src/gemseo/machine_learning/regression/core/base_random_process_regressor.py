@@ -46,6 +46,32 @@ class BaseRandomProcessRegressor(BaseRegressor):
         super()._post_init()
         self._seeder = Seeder()
 
+    def _transform_data(self, data: RealArray, name: str, inverse: bool) -> RealArray:
+        """Transform a data array, possibly with leading axes.
+
+        Args:
+            data: The original data array,
+                shaped as $(..., p)$,
+                i.e. with any number of leading axes,
+                including none.
+            name: The name of the variable or group to transform.
+            inverse: Whether to use the inverse transformation.
+
+        Returns:
+            The transformed data,
+            shaped as $(..., q)$.
+        """
+        # super()._transform_data expects a 2D array
+        # whose last axis is the dimension of the variable.
+        if data.ndim == 2:
+            return super()._transform_data(data, name, inverse)
+
+        shape = data.shape
+        transformed_data = super()._transform_data(
+            data.reshape(-1, shape[-1]), name, inverse
+        )
+        return transformed_data.reshape(*shape[:-1], transformed_data.shape[-1])
+
     @RegressionDataFormatters.format_input()
     def predict_std(
         self,

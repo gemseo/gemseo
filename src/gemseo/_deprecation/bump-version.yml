@@ -684,7 +684,10 @@ attributes:
   gemseo.disciplines.wrappers.disc_from_exe.INPUT_REGEX: gemseo.discipline.wrapper.disc_from_exe.input_regex
   gemseo.disciplines.wrappers.disc_from_exe.NUMERICS: gemseo.discipline.wrapper.disc_from_exe.numerics
   gemseo.disciplines.wrappers.disc_from_exe.OUTPUT_REGEX: gemseo.discipline.wrapper.disc_from_exe.output_regex
-  gemseo.mlearning.regression.algos.ot_gpr_settings.TNC: gemseo.machine_learning.regression.model.ot_gpr_settings.tnc
+  gemseo.mlearning.regression.algos.ot_gpr_settings.CovarianceModel: gemseo.machine_learning.regression.model.base_ot_gaussian_process_settings.CovarianceModel
+  gemseo.mlearning.regression.algos.ot_gpr_settings.CovarianceModelType: gemseo.machine_learning.regression.model.base_ot_gaussian_process_settings.CovarianceModelType
+  gemseo.mlearning.regression.algos.ot_gpr_settings.Trend: gemseo.machine_learning.regression.model.base_ot_gaussian_process_settings.Trend
+  gemseo.mlearning.regression.algos.ot_gpr_settings.TNC: gemseo.machine_learning.regression.model.base_ot_gaussian_process_settings.tnc
   gemseo.post.core.colormaps.INFERNO: gemseo.post._engine.colormap.inferno
   gemseo.post.core.colormaps.MAGMA: gemseo.post._engine.colormap.magma
   gemseo.post.core.colormaps.PARULA: gemseo.post._engine.colormap.parula
@@ -1445,6 +1448,17 @@ attributes:
   gemseo.uncertainty.statistics.sp_parametric_statistics.SPParametricStatistics: gemseo.uncertainty.statistic.SPParametricStatistics
   gemseo.utils.derivatives.approximation_modes.ApproximationMode: gemseo.enum.ApproximationMode
   gemseo.utils.derivatives.approximation_modes.HybridApproximationMode: gemseo.enum.HybridApproximationMode
+  # Moved in 7
+  # from the module of the settings of the Gaussian process regressor
+  # to the module of the base settings of the Gaussian process:
+  # names of 7.0.0rc0, not 6.3.2 names.
+  gemseo.machine_learning.regression.model.ot_gpr_settings.CovarianceModel: gemseo.machine_learning.regression.model.base_ot_gaussian_process_settings.CovarianceModel
+  gemseo.machine_learning.regression.model.ot_gpr_settings.CovarianceModelType: gemseo.machine_learning.regression.model.base_ot_gaussian_process_settings.CovarianceModelType
+  gemseo.machine_learning.regression.model.ot_gpr_settings.Trend: gemseo.machine_learning.regression.model.base_ot_gaussian_process_settings.Trend
+  gemseo.machine_learning.regression.model.ot_gpr_settings.tnc: gemseo.machine_learning.regression.model.base_ot_gaussian_process_settings.tnc
+  # Renamed after 7.0.0rc0, which shipped the former names in gemseo.enum.
+  gemseo.enum.OTGPRCovarianceModel: gemseo.enum.OTCovarianceModel
+  gemseo.enum.OTGPRTrend: gemseo.enum.OTTrend
 
 classes:
   #### Machine learning

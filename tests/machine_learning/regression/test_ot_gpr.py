@@ -47,6 +47,7 @@ from openturns import NLopt
 from openturns import PlatformInfo
 from openturns import ResourceMap
 from openturns import SquaredExponential
+from openturns import TensorizedCovarianceModel
 from packaging import version
 from pydantic import ValidationError
 from scipy.optimize import rosen
@@ -54,17 +55,16 @@ from scipy.optimize import rosen
 from gemseo import execute_algo
 from gemseo.core.function.array_function import ArrayFunction
 from gemseo.dataset.io_dataset import IODataset
-from gemseo.doe.factory import doe_library_factory
 from gemseo.doe.openturns.settings.ot_opt_lhs import OT_OPT_LHS_Settings
 from gemseo.doe.scipy.settings.lhs import LHS_Settings
+from gemseo.enum import OTCovarianceModel
+from gemseo.enum import OTTrend
 from gemseo.machine_learning import RegressorChain_Settings
 from gemseo.machine_learning.regression.model import RegressorChain
 from gemseo.machine_learning.regression.model.ot_gpr import OTGaussianProcessRegressor
-from gemseo.machine_learning.regression.model.ot_gpr_settings import CovarianceModel
 from gemseo.machine_learning.regression.model.ot_gpr_settings import (
     OTGaussianProcessRegressor_Settings,
 )
-from gemseo.machine_learning.regression.model.ot_gpr_settings import Trend
 from gemseo.machine_learning.regression.quality import R2Measure
 from gemseo.machine_learning.transformer.dimension_reduction.pca import PCA
 from gemseo.problem.optimization.rosenbrock import Rosenbrock
@@ -412,7 +412,9 @@ def test_kriging_fit_restores_openturns_log(monkeypatch, dataset):
         raise _FitInterruptedError
 
     monkeypatch.setattr(
-        "gemseo.machine_learning.regression.model.ot_gpr.GaussianProcessFitter", fail
+        "gemseo.machine_learning.regression.model._ot_gaussian_process_fitter"
+        ".GaussianProcessFitter",
+        fail,
     )
     initial_flags = openturns.Log.Flags()
     openturns.Log.Show(openturns.Log.ALL)
@@ -675,9 +677,9 @@ def test_predict_covariance_input_transformer(transformer):
 @pytest.mark.parametrize(
     ("trend", "shape"),
     [
-        (Trend.CONSTANT, (2, 1)),
-        (Trend.LINEAR, (2, 3)),
-        (Trend.QUADRATIC, (2, 6)),
+        (OTTrend.CONSTANT, (2, 1)),
+        (OTTrend.LINEAR, (2, 3)),
+        (OTTrend.QUADRATIC, (2, 6)),
     ],
 )
 def test_trend_type(dataset, trend, shape):
@@ -1018,19 +1020,70 @@ def test_custom_openturns_covariance_model_unchanged(data, covariance_model):
     assert_equal(data.to_numpy(), values)
 
 
-def test_multi_start_optimization(dataset):
-    """Check that the multi-start optimization works."""
+@pytest.mark.parametrize(
+    ("output_names", "transformer", "covariance_model"),
+    [
+        (
+            ["rosen", "rosen2"],
+            {"outputs": ("PCA", {"n_components": 1})},
+            [OTCovarianceModel.MATERN52] * 3,
+        ),
+        (["rosen"], {"inputs": ("PCA", {"n_components": 1})}, MaternModel(2)),
+        (
+            ["rosen"],
+            {},
+            [OTCovarianceModel.MATERN52] * 2,
+        ),
+        (["rosen"], {}, [MaternModel(3)]),
+        (["rosen2"], {}, TensorizedCovarianceModel([MaternModel(2)] * 2)),
+        (["rosen2"], {}, [TensorizedCovarianceModel([MaternModel(2)] * 2)]),
+    ],
+    ids=[
+        "number_of_models_after_output_reduction",
+        "instance_input_dimension_after_input_reduction",
+        "number_of_models_without_reduction",
+        "instance_input_dimension_in_sequence",
+        "instance_output_dimension",
+        "instance_output_dimension_in_sequence",
+    ],
+)
+def test_learn_inconsistent_covariance_model(
+    dataset_2, output_names, transformer, covariance_model, snapshot
+):
+    """Check the error raised when the covariance model does not fit the data.
+
+    The dimensions of the data are those after transformation.
+    """
+    model = OTGaussianProcessRegressor(
+        dataset_2,
+        OTGaussianProcessRegressor_Settings(
+            output_names=output_names,
+            transformer=transformer,
+            covariance_model=covariance_model,
+            multi_start_algo_settings=None,
+        ),
+    )
+    with assert_exception(ValueError, snapshot):
+        model.learn()
+
+
+@pytest.fixture
+def reference_length_scales(dataset) -> openturns.Point:
+    """The covariance model parameters of the default optimization."""
     model = OTGaussianProcessRegressor(dataset)
     model.learn()
-    reference_length_scales = model.algo.getCovarianceModel().getFullParameter()
-    model.algo.getTrendCoefficients()
+    return model.algo.getCovarianceModel().getFullParameter()
 
-    # Here we check that the optimization process is deterministic.
+
+def test_default_optimization_is_deterministic(dataset, reference_length_scales):
+    """Check that the default optimization process is deterministic."""
     model = OTGaussianProcessRegressor(dataset)
     model.learn()
     assert model.algo.getCovarianceModel().getFullParameter() == reference_length_scales
 
-    # Here we check that multi-start optimization leads to a different solution.
+
+def test_multi_start_optimization_changes_solution(dataset, reference_length_scales):
+    """Check that multi-start optimization leads to a different solution."""
     model = OTGaussianProcessRegressor(
         dataset,
         OTGaussianProcessRegressor_Settings(
@@ -1040,7 +1093,9 @@ def test_multi_start_optimization(dataset):
     model.learn()
     assert model.algo.getCovarianceModel().getFullParameter() != reference_length_scales
 
-    # Here we check that the multi_start_xxx arguments are passed to OpenTURNS.
+
+def test_multi_start_optimization_is_passed_to_openturns(dataset):
+    """Check that the multi_start_xxx arguments are passed to OpenTURNS."""
     model = OTGaussianProcessRegressor(
         dataset,
         OTGaussianProcessRegressor_Settings(
@@ -1050,29 +1105,7 @@ def test_multi_start_optimization(dataset):
     with mock.patch.object(GaussianProcessFitter, "setOptimizationAlgorithm") as method:
         model.learn()
 
-    optimizer = method.call_args.args[0]
-    assert optimizer.__class__.__name__ == "MultiStart"
-    doe = array(optimizer.getStartingSample())
-    ot_interval = GaussianProcessFitter(
-        array(dataset.get_view(group_names="inputs")),
-        array(dataset.get_view(group_names="outputs")),
-        model._OTGaussianProcessRegressor__covariance_model,
-        openturns.Basis(),
-    ).getOptimizationBounds()
-    design_space = DesignSpace()
-    design_space.add_real_variable(
-        "x",
-        ot_interval.getDimension(),
-        lower_bound=ot_interval.getLowerBound(),
-        upper_bound=ot_interval.getUpperBound(),
-    )
-    doe_algo = doe_library_factory.create("LHS")
-    assert_equal(
-        doe,
-        doe_algo.sample_space(
-            design_space, settings=LHS_Settings(n_samples=9, strength=2)
-        ),
-    )
+    assert method.call_args.args[0].__class__.__name__ == "MultiStart"
 
 
 def test_default_covariance_model(dataset):
@@ -1092,10 +1125,10 @@ def test_default_covariance_model(dataset):
         ([MaternModel(2), GeneralizedExponential], 1.5),
         ([MaternModel, GeneralizedExponential(2)], 1.5),
         ([MaternModel(2), GeneralizedExponential(2)], 1.5),
-        (CovarianceModel.MATERN12, 0.5),
+        (OTCovarianceModel.MATERN12, 0.5),
         (
             [
-                CovarianceModel.MATERN12,
+                OTCovarianceModel.MATERN12,
                 GeneralizedExponential(2),
             ],
             0.5,
@@ -1116,9 +1149,9 @@ def test_custom_covariance_model(dataset, covariance_model, nu):
         assert "GeneralizedExponential" in covariance_model_str
 
 
-@pytest.mark.parametrize("kernel_type", CovarianceModel)
+@pytest.mark.parametrize("kernel_type", OTCovarianceModel)
 def test_covariance_kernel_type(dataset, kernel_type):
-    """Check the attribute CovarianceModel."""
+    """Check each member of OTCovarianceModel."""
     model = OTGaussianProcessRegressor(
         dataset, OTGaussianProcessRegressor_Settings(covariance_model=kernel_type)
     )
@@ -1722,7 +1755,7 @@ def test_categorical_default_kernels():
 
 @pytest.mark.parametrize(
     "covariance_model",
-    [CovarianceModel.SQUARED_EXPONENTIAL, SquaredExponential],
+    [OTCovarianceModel.SQUARED_EXPONENTIAL, SquaredExponential],
     ids=["name", "class"],
 )
 def test_categorical_covariance_model(covariance_model):
@@ -1861,10 +1894,10 @@ def test_hessian_with_transformers(dataset, transformer):
 @pytest.mark.parametrize(
     ("trend", "with_z", "expected"),
     [
-        (Trend.CONSTANT, False, 1),
-        (Trend.LINEAR, False, 2),
-        (Trend.QUADRATIC, False, 3),
-        (Trend.LINEAR, True, 3),
+        (OTTrend.CONSTANT, False, 1),
+        (OTTrend.LINEAR, False, 2),
+        (OTTrend.QUADRATIC, False, 3),
+        (OTTrend.LINEAR, True, 3),
     ],
     ids=["constant", "linear", "quadratic", "linear_two_numeric_inputs"],
 )

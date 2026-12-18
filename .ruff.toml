@@ -153,6 +153,7 @@ runtime-evaluated-base-classes = [
     "gemseo.formulation.core.base_settings.BaseFormulationSettings",
     "gemseo.machine_learning.linear_model_fitting.core.base_linear_model_fitter_settings.BaseLinearModelFitterSettings",
     "gemseo.machine_learning.regression.core.base_fce_settings.BaseFCERegressorSettings",
+    "gemseo.machine_learning.regression.model.base_ot_gaussian_process_settings.BaseOTGaussianProcessSettings",
     "gemseo.optimization.augmented_lagrangian.settings.base.BaseAugmentedLagrangianSettings",
     "gemseo.machine_learning.regression.model.linreg_settings.LinearRegressor_Settings",
     "gemseo.machine_learning.classification.model.svm_settings.SVM_Settings",

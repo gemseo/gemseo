@@ -24,12 +24,12 @@ from numpy import iinfo
 from numpy import uint32
 from openturns import HaltonSequence
 from openturns import RandomGenerator
-from openturns import ResourceMap
 
 from gemseo.doe.openturns._algorithm.base_ot_low_discrepancy_sequence import (
     BaseOTLowDiscrepancySequence,
 )
 from gemseo.enum._halton_scrambling import HaltonScrambling
+from gemseo.util._openturns import set_resource_map
 
 if TYPE_CHECKING:
     from gemseo.doe.openturns.settings.ot_halton import OT_HALTON_Settings
@@ -77,12 +77,9 @@ class OTHaltonSequence(BaseOTLowDiscrepancySequence):
         # the key is set during the whole generation,
         # to a seed drawn from the global random generator,
         # already seeded with the seed of the algorithm.
-        previous_seed = ResourceMap.GetAsUnsignedInteger(_scrambling_seed_key)
-        ResourceMap.SetAsUnsignedInteger(
-            _scrambling_seed_key,
-            RandomGenerator.IntegerGenerate(_scrambling_seed_bound),
-        )
-        try:
+        with set_resource_map({
+            _scrambling_seed_key: RandomGenerator.IntegerGenerate(
+                _scrambling_seed_bound
+            )
+        }):
             return super().generate_samples(dimension, settings)
-        finally:
-            ResourceMap.SetAsUnsignedInteger(_scrambling_seed_key, previous_seed)
