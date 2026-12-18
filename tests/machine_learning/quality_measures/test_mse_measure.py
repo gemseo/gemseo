@@ -21,10 +21,12 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import TYPE_CHECKING
 
 import pytest
 from numpy import allclose
+from numpy.testing import assert_array_equal
 
 from gemseo.discipline.analytic import AnalyticDiscipline
 from gemseo.doe.pydoe.settings.pydoe_fullfact import PYDOE_FULLFACT_Settings
@@ -231,3 +233,25 @@ def test_seed(model_for_transformer, method, seed) -> None:
         kwargs["randomize"] = True
 
     assert allclose(evaluate(**kwargs), evaluate(**kwargs)) is (seed is not None)
+
+
+@pytest.mark.parametrize(
+    ("method_name", "kwargs"),
+    [
+        ("compute_leave_one_out_measure", {}),
+        ("compute_cross_validation_measure", {"seed": 0}),
+        ("compute_bootstrap_measure", {"seed": 0}),
+    ],
+    ids=["leave_one_out", "cross_validation", "bootstrap"],
+)
+def test_resampling_keeps_predictions(
+    model_for_transformer, method_name, kwargs
+) -> None:
+    """Check that a resampling method keeps the predictions of the evaluated model."""
+    model = deepcopy(model_for_transformer)
+    input_data = model.learning_set.get_view(
+        group_names=model.learning_set.INPUT_GROUP
+    ).to_numpy()
+    before = model.predict(input_data)
+    getattr(MSEMeasure(model), method_name)(**kwargs)
+    assert_array_equal(model.predict(input_data), before)
