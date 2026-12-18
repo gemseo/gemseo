@@ -21,9 +21,12 @@ from __future__ import annotations
 
 import pytest
 from numpy.testing import assert_almost_equal
+from numpy.testing import assert_array_equal
 
+from gemseo.core.problem.database import Database
 from gemseo.dataset.io_dataset import IODataset
 from gemseo.discipline.analytic import AnalyticDiscipline
+from gemseo.scenario import BackupSettings
 from gemseo.space.random import RandomSpace
 from gemseo.uncertainty import create_sensitivity_analysis
 from gemseo.uncertainty.distribution.openturns.normal_settings import (
@@ -32,7 +35,7 @@ from gemseo.uncertainty.distribution.openturns.normal_settings import (
 from gemseo.uncertainty.reliability.openturns.form_settings import OT_FORM_Settings
 from gemseo.uncertainty.reliability.openturns.sorm_settings import OT_SORM_Settings
 from gemseo.uncertainty.reliability.scenario import ReliabilityScenario
-from gemseo.uncertainty.sensitivity.form import FORMAnalysis
+from gemseo.uncertainty.sensitivity import FORMAnalysis
 from gemseo.uncertainty.sensitivity.form import FORMAnalysisMethod
 
 
@@ -167,3 +170,35 @@ def test_consistency_with_reliability_scenario(
             form.indices.classical["y_high"][0][input_name],
             result.importance_factors.classical_as_dict[input_name],
         )
+
+
+def test_backup(discipline, random_space, events, tmp_path) -> None:
+    """Check that the model evaluations can be backed up."""
+    file_path = tmp_path / "backup.hdf5"
+    analysis = FORMAnalysis()
+    dataset = analysis.compute_samples(
+        [discipline],
+        random_space,
+        events,
+        backup_settings=BackupSettings(file_path=file_path),
+    )
+    assert file_path.exists()
+    assert len(Database.from_hdf(file_path)) == len(dataset)
+
+
+def test_backup_load(discipline, random_space, events, tmp_path) -> None:
+    """Check that loading the backup file of a study resumes this study."""
+    file_path = tmp_path / "backup.hdf5"
+    dataset = FORMAnalysis().compute_samples(
+        [discipline],
+        random_space,
+        events,
+        backup_settings=BackupSettings(file_path=file_path),
+    )
+    resumed_dataset = FORMAnalysis().compute_samples(
+        [discipline],
+        random_space,
+        events,
+        backup_settings=BackupSettings(file_path=file_path, load=True),
+    )
+    assert_array_equal(resumed_dataset.to_numpy(), dataset.to_numpy())

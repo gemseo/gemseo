@@ -72,8 +72,9 @@ scenario.add_objective("y_4", minimize=False)
 #
 # You can chose the save frequency,
 # either at each iteration or/and at each call function.
-# You can also erase first any existing backup file with the same name as the file name you provided,
-# or decide to load an existing one to continue your scenario execution.
+# If a backup file with the same name as the file name you provided already exists,
+# you must either erase it or load it to continue your scenario execution:
+# `set_backup_settings` raises a `ValueError` otherwise.
 #
 # !!! warning
 #     This may slow down a lot the process execution.

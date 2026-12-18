@@ -16,22 +16,32 @@
 
 from __future__ import annotations
 
+from os import PathLike
 from pathlib import Path
+from typing import TYPE_CHECKING
+from typing import Any
+from typing import Final
+from typing import Self
 
 from pydantic import BaseModel
 from pydantic import Field
+from pydantic import field_validator
+from pydantic import model_validator
 
-from gemseo.util.pydantic import update_field
+if TYPE_CHECKING:
+    from gemseo.util.typing import StrPath
 
 
-class BaseBackupSettings(BaseModel, extra="forbid", validate_default=True):
-    """The base settings of the backup file to store the evaluations."""
+class BackupSettings(BaseModel, extra="forbid", validate_default=True):
+    """The settings of the backup file to store the evaluations.
+
+    When the file exists, either `erase` or `load` must be `True`.
+    """
 
     file_path: Path = Field(
         default="backup.h5",
-        description="""The backup file path. In the context of the DirectoryManager,
-        only a file name is necessary as the path is handled by the
-        DirectoryManager.""",
+        description="The path of the backup file, an HDF5 file. "
+        "When the file exists, either `erase` or `load` must be `True`.",
     )
 
     at_each_iteration: bool = Field(
@@ -45,27 +55,86 @@ class BaseBackupSettings(BaseModel, extra="forbid", validate_default=True):
         description="Whether the backup is updated at every function call.",
     )
 
-    plot: bool = Field(
-        default=False,
-        description="""Whether to plot the optimization history view at each iteration.
-
-      The plots will be generated only after the first two iterations.
-      """,
-    )
-
-
-class BackupSettings(BaseBackupSettings):
-    """The full settings of the backup file to store the evaluations."""
-
     erase: bool = Field(
-        default=False, description="Whether the backup file is erased before the run."
+        default=False,
+        description="Whether the backup file is erased before the first evaluation. "
+        "When the file exists, either `erase` or `load` must be `True`.",
     )
 
     load: bool = Field(
         default=False,
-        description="Whether the backup file is loaded before run,"
-        " useful after a crash.",
+        description="Whether the backup file is loaded before the first evaluation, "
+        "useful after a crash. "
+        "When the file exists, either `erase` or `load` must be `True`.",
     )
 
+    @field_validator("file_path", mode="before")
+    @classmethod
+    def __check_file_path(cls, value: Any) -> Any:
+        # Checked before the coercion,
+        # which turns an empty string into the current directory.
+        if isinstance(value, (str, PathLike)):
+            _check_backup_file_path(value)
+        return value
 
-update_field(BackupSettings, "file_path", description="The backup file path.")
+    @model_validator(mode="after")
+    def __check_erase_and_load(self) -> Self:
+        # Whether the file exists is not checked,
+        # so that the settings are valid or not whatever the file system.
+        if self.erase and self.load:
+            raise ValueError(_erase_and_load_message)
+
+        return self
+
+    def _check_existing_file(self) -> None:
+        """Check that the backup file can be set.
+
+        Appending the evaluations of a run to an existing backup file
+        would mix them with the ones of the file.
+        Hence, an existing file must be either erased or loaded.
+
+        This check is not a validator
+        because a settings object can be reused after a first run
+        has created the file;
+        hence, it must run when the backup is set.
+
+        Raises:
+            ValueError: When the backup file exists
+                and `erase` and `load` are both `False`.
+        """
+        if self.file_path.exists() and not self.erase and not self.load:
+            msg = (
+                f"The backup file '{self.file_path}' already exists; "
+                "set 'erase' to True to overwrite it "
+                "or 'load' to True to reuse its evaluations."
+            )
+            raise ValueError(msg)
+
+
+_erase_and_load_message: Final[str] = (
+    "The backup file cannot be both erased and loaded; set 'erase' or 'load' to False."
+)
+"""The message of the error raised when erasing and loading a backup file."""
+
+
+def _check_backup_file_path(file_path: StrPath) -> None:
+    """Check that a backup file path designates a file.
+
+    Args:
+        file_path: The backup file path.
+
+    Raises:
+        ValueError: When the backup file path is empty or is a directory.
+    """
+    # An empty string is checked before its conversion to a path,
+    # which turns it into the current directory.
+    if file_path == "":
+        msg = "The backup file path is empty; expected the path of a file."
+        raise ValueError(msg)
+
+    if Path(file_path).is_dir():
+        msg = (
+            f"The backup file path '{file_path}' is a directory; "
+            "expected the path of a file."
+        )
+        raise ValueError(msg)

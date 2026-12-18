@@ -45,6 +45,8 @@ from gemseo.scenario import MDOScenario
 from gemseo.space import DesignSpace
 
 backup_file = Path("backup.hdf5")
+# Remove a backup file left by an interrupted run of this example.
+backup_file.unlink(missing_ok=True)
 
 # %%
 # ### Prerequisites
@@ -77,15 +79,23 @@ scenario.add_objective("obj")
 # - `file_path`: path to the HDF5 backup file.
 # - `at_each_function_call`: write after every function call.
 # - `at_each_iteration`: write after every algorithm iteration.
-# - `erase`: delete the existing backup before the run.
-# - `load`: pre-load the backup into the database before the run.
+# - `erase`: delete the existing backup file when `set_backup_settings` is called.
+# - `load`: pre-load the existing backup file into the database
+#   when `set_backup_settings` is called.
 # - `plot`: save an optimization history view at each iteration (default: `False`,
 #   [MDOScenario][gemseo.scenario.mdo.MDOScenario] only).
 #
 # !!! warning
-#     Passing both `erase=True` and `load=True` raises a `ValueError`
+#     A backup file that already exists must be either erased or loaded.
+#     Otherwise,
+#     `set_backup_settings` raises a `ValueError`
+#     instead of appending the new evaluations to the ones of the file.
+#     Passing both `erase=True` and `load=True` raises a `ValidationError`
 #     because they are mutually exclusive:
 #     you cannot erase a file and then load it.
+#     The existence of the file is checked when the backup is set,
+#     not when the scenario is executed:
+#     two scenarios must not be given the same backup file.
 scenario.set_backup_settings(backup_file)
 
 # %%

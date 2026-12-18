@@ -300,6 +300,27 @@ class BaseGenericSensitivityAnalysis(
         """
         return str(method).lower().replace("-", "_")
 
+    @staticmethod
+    def _set_backup_settings(
+        scenario: EvaluationScenario, backup_settings: BackupSettings | None
+    ) -> None:
+        """Set the backup settings of a scenario.
+
+        Args:
+            scenario: The scenario whose evaluations are backed up.
+            backup_settings: The settings of the backup file.
+                If `None`, the scenario is left unchanged.
+
+        Raises:
+            ValueError: When the backup file exists
+                and neither `backup_settings.erase`
+                nor `backup_settings.load` is `True`.
+        """
+        if backup_settings is None:
+            return
+
+        scenario.set_backup_settings(**backup_settings.model_dump())
+
     def _get_output_n_components(self, name: str) -> int:
         """Return the number of components of an output.
 
@@ -1554,7 +1575,16 @@ class BaseSensitivityAnalysis(BaseGenericSensitivityAnalysis[T]):
             formulation_settings: The settings of the MDO formulation.
                 If `None`,
                 use the default settings of the MDF formulation.
+
+        Raises:
+            ValueError: When the backup file exists
+                and neither `backup_settings.erase`
+                nor `backup_settings.load` is `True`.
         """  # noqa: D205, D212
+        # Check the backup settings before any attribute is assigned,
+        # so that a bad backup configuration leaves the analysis unchanged.
+        if backup_settings is not None:
+            backup_settings._check_existing_file()
         disciplines = list(disciplines)
         if algo_settings is None:
             algo_settings = doe_library_factory.create_settings(self.default_driver)
@@ -1584,14 +1614,7 @@ class BaseSensitivityAnalysis(BaseGenericSensitivityAnalysis[T]):
         )
         for output_name in self._output_names:
             scenario.add_observable(output_name)
-        if backup_settings is not None and backup_settings.file_path:
-            scenario.set_backup_settings(
-                backup_settings.file_path,
-                at_each_iteration=backup_settings.at_each_iteration,
-                at_each_function_call=backup_settings.at_each_function_call,
-                erase=backup_settings.erase,
-                load=backup_settings.load,
-            )
+        self._set_backup_settings(scenario, backup_settings)
         scenario.execute(algo_settings)
         self.dataset = scenario.to_dataset()
         return self.dataset

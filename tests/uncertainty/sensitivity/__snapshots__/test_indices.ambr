@@ -218,3 +218,13 @@
 # name: test_sort_input_variables_with_constant_output[name]
   "The sensitivity indices of 'y1' are undefined, as the variance of the output is zero."
 # ---
+# name: test_unsafe_backup_settings[erase_and_load]
+  '''
+  1 validation error for BackupSettings
+    Value error, The backup file cannot be both erased and loaded; set 'erase' or 'load' to False. [type=value_error, input_value={'file_path': '.backup', ...se': True, 'load': True}, input_type=dict]
+      For further information visit https://errors.pydantic.dev/X.Y/v/value_error
+  '''
+# ---
+# name: test_unsafe_backup_settings[existing_file]
+  "The backup file '.backup' already exists; set 'erase' to True to overwrite it or 'load' to True to reuse its evaluations."
+# ---

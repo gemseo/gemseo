@@ -1531,6 +1531,11 @@ classes:
     der_function: null
     EUCLIDEAN: null
     RBFDerivatives: null
+  # Changelog 2084: the plot setting of BackupSettings is removed.
+  BackupSettings:
+    plot: null
+    __init__:
+      plot: null
   RBFRegressor_Settings:
     function: kernel
     smooth: smoothing

@@ -1,15 +1,56 @@
 # serializer version: 1
-# name: test_unknown_setting[BackupSettings]
+# name: test_check_existing_file_error
+  "The backup file 'backup.h5' already exists; set 'erase' to True to overwrite it or 'load' to True to reuse its evaluations."
+# ---
+# name: test_erase_and_load
   '''
   1 validation error for BackupSettings
-  at_each_iterations
+    Value error, The backup file cannot be both erased and loaded; set 'erase' or 'load' to False. [type=value_error, input_value={'file_path': 'backup.h5'...se': True, 'load': True}, input_type=dict]
+      For further information visit https://errors.pydantic.dev/X.Y/v/value_error
+  '''
+# ---
+# name: test_file_path_not_a_file[current_directory]
+  '''
+  1 validation error for BackupSettings
+  file_path
+    Value error, The backup file path '.' is a directory; expected the path of a file. [type=value_error, input_value='.', input_type=str]
+      For further information visit https://errors.pydantic.dev/X.Y/v/value_error
+  '''
+# ---
+# name: test_file_path_not_a_file[directory]
+  '''
+  1 validation error for BackupSettings
+  file_path
+    Value error, The backup file path 'foo' is a directory; expected the path of a file. [type=value_error, input_value='foo', input_type=str]
+      For further information visit https://errors.pydantic.dev/X.Y/v/value_error
+  '''
+# ---
+# name: test_file_path_not_a_file[empty]
+  '''
+  1 validation error for BackupSettings
+  file_path
+    Value error, The backup file path is empty; expected the path of a file. [type=value_error, input_value='', input_type=str]
+      For further information visit https://errors.pydantic.dev/X.Y/v/value_error
+  '''
+# ---
+# name: test_file_path_not_a_file[not_a_path]
+  '''
+  1 validation error for BackupSettings
+  file_path
+    Input is not a valid path for <class 'pathlib.Path'> [type=path_type, input_value=1, input_type=int]
+  '''
+# ---
+# name: test_unknown_setting[plot]
+  '''
+  1 validation error for BackupSettings
+  plot
     Extra inputs are not permitted [type=extra_forbidden, input_value=True, input_type=bool]
       For further information visit https://errors.pydantic.dev/X.Y/v/extra_forbidden
   '''
 # ---
-# name: test_unknown_setting[BaseBackupSettings]
+# name: test_unknown_setting[typo]
   '''
-  1 validation error for BaseBackupSettings
+  1 validation error for BackupSettings
   at_each_iterations
     Extra inputs are not permitted [type=extra_forbidden, input_value=True, input_type=bool]
       For further information visit https://errors.pydantic.dev/X.Y/v/extra_forbidden

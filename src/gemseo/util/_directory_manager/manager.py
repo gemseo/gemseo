@@ -178,12 +178,12 @@ class DirectoryManager(metaclass=BaseMultiton):
         ):
             # Do not pass plot: EvaluationScenario.set_backup_settings does not
             # have this argument (only the MDOScenario override does) and the
-            # history view is written by end_directory anyway.
+            # history view is written by end_directory when plot_history is set.
             observer.object_.set_backup_settings(
                 file_path=directory_path
-                / _configuration.directory_manager.backup_settings.file_path,
-                at_each_iteration=_configuration.directory_manager.backup_settings.at_each_iteration,
-                at_each_function_call=_configuration.directory_manager.backup_settings.at_each_function_call,
+                / _configuration.directory_manager.backup_file_name,
+                at_each_iteration=_configuration.directory_manager.backup_at_each_iteration,
+                at_each_function_call=_configuration.directory_manager.backup_at_each_function_call,
                 erase=False,
                 load=False,
             )
@@ -304,7 +304,7 @@ class DirectoryManager(metaclass=BaseMultiton):
         try:
             if (
                 _configuration.directory_manager.save_history_backup
-                and _configuration.directory_manager.backup_settings.plot
+                and _configuration.directory_manager.plot_history
                 and isinstance(observer, ScenarioWorkflowObserver)
             ):
                 self.__write_history_view(observer)
@@ -520,7 +520,9 @@ class DirectoryManager(metaclass=BaseMultiton):
                 OptHistoryView_Settings(
                     save=True,
                     show=False,
-                    file_path=_configuration.directory_manager.backup_settings.file_path.stem,
+                    file_path=Path(
+                        _configuration.directory_manager.backup_file_name
+                    ).stem,
                 )
             )
 

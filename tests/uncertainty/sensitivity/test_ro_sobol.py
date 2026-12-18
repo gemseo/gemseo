@@ -19,7 +19,9 @@
 #    OTHER AUTHORS   - MACROSCOPIC CHANGES
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING
+from typing import Final
 
 import pytest
 from matplotlib.figure import Figure
@@ -28,11 +30,14 @@ from numpy import concatenate
 from numpy import exp
 from numpy import isfinite
 from numpy import isnan
+from numpy import nan
+from numpy import ndarray
 from numpy import newaxis
 from numpy import roll
 from numpy import sqrt
 from numpy import tile
 from numpy import triu_indices
+from numpy import unique
 from numpy import zeros
 from numpy.random import default_rng
 from numpy.testing import assert_allclose
@@ -44,9 +49,12 @@ from openturns import MauntzKucherenkoSensitivityAlgorithm
 from openturns import RankSobolSensitivityAlgorithm
 from openturns import SaltelliSensitivityAlgorithm
 from openturns import Sample
+from packaging.version import parse as parse_version
+from pydantic import ValidationError
 from scipy.stats import multivariate_normal
 from scipy.stats import norm
 
+from gemseo.core.problem.database import Database
 from gemseo.dataset.io_dataset import IODataset
 from gemseo.discipline.analytic import AnalyticDiscipline
 from gemseo.discipline.auto_py import AutoPyDiscipline
@@ -59,23 +67,30 @@ from gemseo.doe import PYDOE_LHS_Settings
 from gemseo.doe import Sobol_Settings
 from gemseo.doe.diagonal_doe.diagonal_doe import DiagonalDOE
 from gemseo.doe.openturns._algorithm.ot_sobol_doe import OTSobolDOE
+from gemseo.scenario import BackupSettings
 from gemseo.space.random import RandomSpace
 from gemseo.uncertainty import create_sensitivity_analysis
 from gemseo.uncertainty.distribution.openturns.normal_settings import (
     OTNormalDistribution_Settings,
 )
-from gemseo.uncertainty.reliability.openturns.form_settings import OT_FORM_Settings
+from gemseo.uncertainty.reliability import OT_FORM_Settings
+from gemseo.uncertainty.reliability import OT_MultiFORM_Settings
+from gemseo.uncertainty.reliability import OT_SORM_Settings
+from gemseo.uncertainty.reliability import OT_SystemFORM_Settings
 from gemseo.uncertainty.reliability.scenario import ReliabilityScenario
+from gemseo.uncertainty.sensitivity import ISFORMSampler_Settings
+from gemseo.uncertainty.sensitivity import ROSobolAnalysis
 from gemseo.uncertainty.sensitivity._is_sobol_indices_estimator import (
     ISSobolIndicesEstimator,
 )
 from gemseo.uncertainty.sensitivity._seeding import seed_ot_random_generator
-from gemseo.uncertainty.sensitivity.ro_sobol import ROSobolAnalysis
 from gemseo.uncertainty.sensitivity.sobol import SobolAnalysis
 from gemseo.uncertainty.sensitivity.sobol import SobolAnalysisMethod
+from gemseo.util._compatibility.openturns import ot_version
 from gemseo.util.testing.helper import assert_exception
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from collections.abc import Iterator
     from collections.abc import Mapping
     from collections.abc import Sequence
@@ -240,7 +255,9 @@ def test_doe_settings_without_n_samples(discipline, parameter_space, snapshot) -
             parameter_space,
             {"y_high": y > threshold},
             n_samples=1000,
-            algo_settings=PYDOE_CCDESIGN_Settings(),
+            algo_settings=ISFORMSampler_Settings(
+                doe_settings=PYDOE_CCDESIGN_Settings()
+            ),
         )
 
 
@@ -254,16 +271,26 @@ def test_too_small_n_samples(discipline, parameter_space, snapshot) -> None:
         )
 
 
-def test_seed_reproducibility_pick_and_freeze(discipline, parameter_space) -> None:
-    """Check that seed reproducibly controls the pick-and-freeze design.
+@pytest.mark.parametrize(
+    ("settings_class", "compute_second_order"),
+    [(OT_SOBOL_INDICES_Settings, True), (OT_MONTE_CARLO_Settings, False)],
+    ids=["pick_and_freeze", "iid"],
+)
+def test_seed_of_settings(
+    discipline, parameter_space, settings_class, compute_second_order
+) -> None:
+    """Check that the seed of the DOE settings reproducibly controls the design.
 
     Regression test: the pick-and-freeze branch used to call `OTSobolDOE` outside
-    of a `seed_ot_random_generator` context, making the `seed` argument inert.
+    of a `seed_ot_random_generator` context, making the seed inert.
     """
 
     def get(seed):
         return compute_one_event_input_samples(
-            discipline, parameter_space, seed=seed, compute_second_order=True
+            discipline,
+            parameter_space,
+            settings_class(seed=seed),
+            compute_second_order=compute_second_order,
         )
 
     samples = get(1)
@@ -296,7 +323,7 @@ def test_small_budget_accepted_by_rank_not_pick_and_freeze(
         parameter_space,
         {"y_high": y > threshold},
         n_samples=n_samples,
-        algo_settings=OT_MONTE_CARLO_Settings(),
+        algo_settings=ISFORMSampler_Settings(doe_settings=OT_MONTE_CARLO_Settings()),
     )
     assert len(dataset) >= 1
 
@@ -388,7 +415,7 @@ def test_rank_based(discipline, parameter_space) -> None:
         parameter_space,
         {"y_high": y > threshold},
         n_samples=2000,
-        algo_settings=OT_MONTE_CARLO_Settings(),
+        algo_settings=ISFORMSampler_Settings(doe_settings=OT_MONTE_CARLO_Settings()),
     )
     # The i.i.d. budget is n_samples minus the FORM evaluations.
     dataset = analysis.dataset
@@ -411,7 +438,7 @@ def test_inconsistent_algorithm_with_iid_samples(
         parameter_space,
         {"y_high": y > threshold},
         n_samples=2000,
-        algo_settings=OT_MONTE_CARLO_Settings(),
+        algo_settings=ISFORMSampler_Settings(doe_settings=OT_MONTE_CARLO_Settings()),
     )
     with assert_exception(ValueError, snapshot):
         analysis.compute_indices(algo=SobolAnalysis.Algorithm.SALTELLI)
@@ -494,7 +521,7 @@ def test_plot_rank_based(discipline, parameter_space) -> None:
         parameter_space,
         {"y_high": y > threshold},
         n_samples=2000,
-        algo_settings=OT_MONTE_CARLO_Settings(),
+        algo_settings=ISFORMSampler_Settings(doe_settings=OT_MONTE_CARLO_Settings()),
     )
     analysis.compute_indices()
     fig = analysis.plot("y_high", save=False)
@@ -624,7 +651,7 @@ def linear_rank_analysis(linear_discipline, linear_space) -> ROSobolAnalysis:
         linear_space,
         {"y_high": y > linear_threshold},
         n_samples=linear_rank_n_samples,
-        algo_settings=OT_MONTE_CARLO_Settings(),
+        algo_settings=ISFORMSampler_Settings(doe_settings=OT_MONTE_CARLO_Settings()),
     )
     return analysis
 
@@ -1162,11 +1189,23 @@ def test_undefined_indices_are_logged(discipline, parameter_space, caplog) -> No
 def compute_one_event_samples(
     discipline,
     parameter_space,
-    algo_settings=None,
-    seed=None,
+    doe_settings=None,
     compute_second_order=False,
+    backup_settings=None,
 ):
-    """Compute the samples of a one-event analysis with a budget of 100."""
+    """Compute the samples of a one-event analysis with a budget of 100.
+
+    Args:
+        discipline: The discipline computing y.
+        parameter_space: The random space.
+        doe_settings: The settings of the DOE algorithm.
+            If `None`, use the default ones.
+        compute_second_order: Whether to compute the second-order indices.
+        backup_settings: The settings of the backup file if any.
+
+    Returns:
+        The samples.
+    """
     analysis = ROSobolAnalysis()
     y = analysis.get_event_variables("y")
     return analysis.compute_samples(
@@ -1174,22 +1213,21 @@ def compute_one_event_samples(
         parameter_space,
         {"y_high": y > threshold},
         n_samples=100,
-        algo_settings=algo_settings,
+        algo_settings=ISFORMSampler_Settings(doe_settings=doe_settings),
+        backup_settings=backup_settings,
         compute_second_order=compute_second_order,
-        seed=seed,
     )
 
 
 def compute_one_event_input_samples(
     discipline,
     parameter_space,
-    algo_settings=None,
-    seed=None,
+    doe_settings=None,
     compute_second_order=False,
 ) -> RealArray:
     """Compute the input samples of a one-event analysis with a budget of 100."""
     return compute_one_event_samples(
-        discipline, parameter_space, algo_settings, seed, compute_second_order
+        discipline, parameter_space, doe_settings, compute_second_order
     ).input_dataset.to_numpy()
 
 
@@ -1204,78 +1242,14 @@ def test_lhs_settings_are_honored(discipline, parameter_space) -> None:
         assert sorted((column * n).astype(int)) == list(range(n))
 
 
-def test_seed_of_settings(discipline, parameter_space) -> None:
-    """Check that the seed of the settings is used and prevails over the argument."""
-
-    def get(settings_seed, seed):
-        return compute_one_event_input_samples(
-            discipline,
-            parameter_space,
-            OT_MONTE_CARLO_Settings(seed=settings_seed),
-            seed=seed,
-        )
-
-    samples = get(4, 1)
-    # The seed of the settings wins over the seed argument.
-    assert_array_equal(samples, get(4, 2))
-    assert not (samples == get(5, 1)).all()
-
-
-@pytest.mark.parametrize(
-    ("seed", "n_warnings"),
-    [(2, 1), (0, 1), (4, 0), (None, 0)],
-    ids=["other", "default_seed", "same", "none"],
-)
-def test_seed_argument_replaced_warning(
-    discipline, parameter_space, caplog, seed, n_warnings
-) -> None:
-    """Check the warning about a seed argument replaced by the seed of the settings.
-
-    An explicit seed argument equal to the default seed of gemseo is reported,
-    unlike the default value `None` of the seed argument.
-    """
-    compute_one_event_samples(
-        discipline, parameter_space, OT_MONTE_CARLO_Settings(seed=4), seed=seed
-    )
-    message = (
-        f"The argument 'seed' ({seed}) is replaced by "
-        "the setting 'seed' of OT_MONTE_CARLO_Settings (4)."
-    )
-    messages = [r.message for r in caplog.records if "The argument 'seed'" in r.message]
-    assert messages == [message] * n_warnings
-
-
-def test_seed_argument_when_settings_have_no_seed(discipline, parameter_space) -> None:
-    """Check that the seed argument is used when the settings have no seed."""
+def test_seed_none_is_default_seed(discipline, parameter_space) -> None:
+    """Check that no seed in the DOE settings means the default seed of gemseo."""
     assert_array_equal(
         compute_one_event_input_samples(
-            discipline, parameter_space, OT_MONTE_CARLO_Settings(), 7
+            discipline, parameter_space, OT_MONTE_CARLO_Settings()
         ),
         compute_one_event_input_samples(
-            discipline, parameter_space, OT_MONTE_CARLO_Settings(seed=7), 1
-        ),
-    )
-
-
-def test_seed_argument_changes_samples(discipline, parameter_space) -> None:
-    """Check that two seed arguments give different samples."""
-    samples = compute_one_event_input_samples(
-        discipline, parameter_space, OT_MONTE_CARLO_Settings(), 7
-    )
-    other_samples = compute_one_event_input_samples(
-        discipline, parameter_space, OT_MONTE_CARLO_Settings(), 8
-    )
-    assert not (samples == other_samples).all()
-
-
-def test_seed_argument_none_is_default_seed(discipline, parameter_space) -> None:
-    """Check that no seed argument means the default seed of gemseo."""
-    assert_array_equal(
-        compute_one_event_input_samples(
-            discipline, parameter_space, OT_MONTE_CARLO_Settings(), None
-        ),
-        compute_one_event_input_samples(
-            discipline, parameter_space, OT_MONTE_CARLO_Settings(), 0
+            discipline, parameter_space, OT_MONTE_CARLO_Settings(seed=0)
         ),
     )
 
@@ -1295,7 +1269,7 @@ def test_settings_without_seed_setting(
         lambda self, input_space: 0.1 + 0.8 * generate_unit_samples(self, input_space),
     )
     dataset = compute_one_event_samples(
-        discipline, parameter_space, DiagonalDOE_Settings(), seed=3
+        discipline, parameter_space, DiagonalDOE_Settings()
     )
     assert dataset.misc["sample_size"]["y_high"] == len(dataset)
 
@@ -1415,3 +1389,465 @@ def test_plot_variance_decomposition(analysis) -> None:
     assert names[-1] == "estimation error"
     assert set(names[:-1]) <= {"x1", "x2", "x1 × x2"}  # noqa: RUF001
     treemap.execute(save=False)
+
+
+@pytest.mark.parametrize(
+    "form_settings",
+    [OT_MultiFORM_Settings(), OT_SystemFORM_Settings()],
+    ids=["multi_form", "system_form"],
+)
+def test_sampler_settings_reject_form_variants(form_settings, snapshot) -> None:
+    """Check that the FORM variants without a single design point are rejected."""
+    with assert_exception(ValueError, snapshot):
+        ISFORMSampler_Settings(form_settings=form_settings)
+
+
+def test_sampler_settings_reject_dict_doe_settings(snapshot) -> None:
+    """Check that the DOE settings cannot be a dictionary."""
+    with assert_exception(ValidationError, snapshot):
+        ISFORMSampler_Settings(doe_settings={"seed": 3})
+
+
+def test_sampler_settings_accept_sorm(discipline, parameter_space) -> None:
+    """Check that SORM settings are accepted to locate the design points."""
+    settings = ISFORMSampler_Settings(form_settings=OT_SORM_Settings())
+    analysis = ROSobolAnalysis()
+    y = analysis.get_event_variables("y")
+    dataset = analysis.compute_samples(
+        [discipline],
+        parameter_space,
+        {"y_high": y > threshold},
+        n_samples=200,
+        algo_settings=settings,
+    )
+    assert dataset.misc["design_point"]["y_high"].shape == (2,)
+
+
+@pytest.mark.parametrize(
+    "algo_settings",
+    [OT_MONTE_CARLO_Settings(), OT_FORM_Settings()],
+    ids=["doe_settings", "form_settings"],
+)
+def test_algo_settings_type(
+    algo_settings, discipline, parameter_space, snapshot
+) -> None:
+    """Check that algo_settings must be an ISFORMSampler_Settings."""
+    analysis = ROSobolAnalysis()
+    y = analysis.get_event_variables("y")
+    with assert_exception(TypeError, snapshot):
+        analysis.compute_samples(
+            [discipline],
+            parameter_space,
+            {"y_high": y > threshold},
+            n_samples=200,
+            algo_settings=algo_settings,
+        )
+
+
+def test_default_sampler_settings() -> None:
+    """Check the default sampler settings."""
+    settings = ISFORMSampler_Settings()
+    assert settings.doe_settings is None
+    assert settings.form_settings == OT_FORM_Settings()
+
+
+def test_backup_with_several_events(discipline, parameter_space, tmp_path) -> None:
+    """Check the backup file of an analysis with several events."""
+    file_path = tmp_path / "backup.hdf5"
+    analysis = ROSobolAnalysis()
+    y = analysis.get_event_variables("y")
+    dataset = analysis.compute_samples(
+        [discipline],
+        parameter_space,
+        {"y_high": y > threshold, "y_low": y < -threshold},
+        n_samples=300,
+        backup_settings=BackupSettings(file_path=file_path),
+    )
+    database = Database.from_hdf(file_path)
+    n_unique_samples = len(unique(dataset.input_dataset.to_numpy(), axis=0))
+    # The standard samples of the two events differ,
+    # as do their physical samples.
+    assert len(database) == len(dataset)
+    assert len(database) == n_unique_samples
+
+
+def compute_identical_events(
+    discipline, parameter_space, backup_settings=None
+) -> tuple[ROSobolAnalysis, IODataset]:
+    """Compute the samples of two identical events with a budget of 300.
+
+    Args:
+        discipline: The discipline.
+        parameter_space: The random space.
+        backup_settings: The settings of the backup file if any.
+
+    Returns:
+        The analysis and its dataset.
+    """
+    analysis = ROSobolAnalysis()
+    y = analysis.get_event_variables("y")
+    dataset = analysis.compute_samples(
+        [discipline],
+        parameter_space,
+        {"a": y > threshold, "b": y > threshold},
+        n_samples=300,
+        backup_settings=backup_settings,
+    )
+    return analysis, dataset
+
+
+def test_identical_events_share_evaluations(
+    discipline, parameter_space, tmp_path
+) -> None:
+    """Check that two events with the same design point share their evaluations."""
+    file_path = tmp_path / "backup.hdf5"
+    _, dataset = compute_identical_events(
+        discipline, parameter_space, BackupSettings(file_path=file_path)
+    )
+    assert len(Database.from_hdf(file_path)) == len(dataset) // 2
+
+
+def test_identical_events_have_equal_results(discipline, parameter_space) -> None:
+    """Check that two events with the same design point have the same results."""
+    analysis, dataset = compute_identical_events(discipline, parameter_space)
+    analysis.compute_indices()
+    indices = analysis.indices
+    assert_array_equal(indices.first["a"][0]["x1"], indices.first["b"][0]["x1"])
+    probabilities = dataset.misc["probability"]
+    assert probabilities["a"] == pytest.approx(probabilities["b"])
+
+
+def compute_y_failing_at_low_x1(x1: float = 0.0, x2: float = 0.0) -> float:
+    """Compute y = x1 + 2*x2, failing when x1 is low.
+
+    Args:
+        x1: The first input.
+        x2: The second input.
+
+    Returns:
+        The output.
+
+    Raises:
+        ValueError: When x1 is lower than -1.2.
+    """
+    if x1 < -1.2:
+        msg = "x1 is too low."
+        raise ValueError(msg)
+
+    y = x1 + 2 * x2
+    return y  # noqa: RET504
+
+
+def compute_y_failing_far_from_origin(x1: float = 0.0, x2: float = 0.0) -> float:
+    """Compute y = x1 + 2*x2, failing when x1 is low, for x1 far from the origin.
+
+    A failed sample can then be close to an evaluated one
+    relative to the magnitude of the inputs.
+
+    Args:
+        x1: The first input.
+        x2: The second input.
+
+    Returns:
+        The output.
+
+    Raises:
+        ValueError: When x1 is lower than 1e6 - 1.2.
+    """
+    if x1 < 1e6 - 1.2:
+        msg = "x1 is too low."
+        raise ValueError(msg)
+
+    y = x1 + 2 * x2
+    return y  # noqa: RET504
+
+
+def compute_y_failing_at_high_x1(x1: float = 0.0, x2: float = 0.0) -> float:
+    """Compute y = x1 + 2*x2, failing when x1 is high.
+
+    Args:
+        x1: The first input.
+        x2: The second input.
+
+    Returns:
+        The output.
+
+    Raises:
+        ValueError: When x1 is greater than 1,
+            which is the case of about a third of the samples
+            around the design point (0.6, 1.2) of y > 3.
+    """
+    if x1 > 1.0:
+        msg = "x1 is too high."
+        raise ValueError(msg)
+
+    y = x1 + 2 * x2
+    return y  # noqa: RET504
+
+
+def compute_y_nan_at_low_x1(x1: float = 0.0, x2: float = 0.0) -> float:
+    """Compute y = x1 + 2*x2, returning NaN when x1 is low.
+
+    Args:
+        x1: The first input.
+        x2: The second input.
+
+    Returns:
+        The output, NaN when x1 is lower than -1.2.
+    """
+    y = x1 + 2 * x2
+    if x1 < -1.2:
+        y = nan
+
+    return y
+
+
+@pytest.mark.parametrize(
+    "compute_y",
+    [
+        compute_y_failing_at_low_x1,
+        compute_y_failing_at_high_x1,
+        compute_y_nan_at_low_x1,
+    ],
+    ids=["few_failures", "truncated", "non_finite"],
+)
+def test_failed_evaluations(compute_y, snapshot) -> None:
+    """Check that failed model evaluations of the sampling phase raise an error.
+
+    The error lists at most the first 10 failed evaluations.
+    """
+    with assert_exception(ValueError, snapshot):
+        compute_samples_with_failures(compute_y, 0.0)
+
+
+def compute_samples_with_failures(
+    compute_y: Callable[..., float], x1_mean: float
+) -> None:
+    """Compute the RO Sobol' samples of the event compute_y(x1, x2) > x1_mean + 3.
+
+    Args:
+        compute_y: The function computing y.
+        x1_mean: The mean of x1,
+            x1 and x2 being normal with unit standard deviation and x2 centered.
+    """
+    space = RandomSpace()
+    space.add_variable("x1", OTNormalDistribution_Settings(mu=x1_mean))
+    space.add_variable("x2", OTNormalDistribution_Settings())
+    analysis = ROSobolAnalysis()
+    y = analysis.get_event_variables("y")
+    analysis.compute_samples(
+        [AutoPyDiscipline(compute_y)],
+        space,
+        {"y_high": y > x1_mean + threshold},
+        n_samples=100,
+    )
+
+
+_far_x2_values: Final[list[str]] = (
+    ["-0.0208141", "1.68053", "1.13215", "1.83495"]
+    if ot_version < parse_version("1.28")
+    else ["-0.0208185", "1.68053", "1.13214", "1.83494"]
+)
+"""The x2 values of the failed evaluations far from the origin.
+
+FORM evaluates the limit-state function once less since openturns 1.28,
+which slightly moves the design point around which the samples are drawn.
+"""
+
+
+def test_failed_evaluations_far_from_origin() -> None:
+    """Check that failed evaluations far from the origin are detected.
+
+    A failed sample can then be close to an evaluated one
+    relative to the magnitude of the inputs.
+    The message is not snapshotted
+    as its values depend on the version of openturns.
+    """
+    with pytest.raises(ValueError) as exception_info:
+        compute_samples_with_failures(compute_y_failing_far_from_origin, 1e6)
+
+    assert str(exception_info.value) == (
+        "4 of the 40 model evaluations of the sampling phase failed, "
+        "at the input values "
+        + ", ".join(f"{{x1: 999999, x2: {x2}}}" for x2 in _far_x2_values)
+        + "; "
+        "ROSobolAnalysis requires every model evaluation to succeed."
+    )
+
+
+_default_x: Final[ndarray] = array([0.0, 0.0])
+"""The default value of the input vector of `compute_y_of_vector_failing_at_low_x`."""
+
+
+def compute_y_of_vector_failing_at_low_x(x: ndarray = _default_x) -> float:
+    """Compute y = x[0] + 2*x[1], failing when x[0] is low.
+
+    Args:
+        x: The input vector.
+
+    Returns:
+        The output.
+
+    Raises:
+        ValueError: When x[0] is lower than -1.2.
+    """
+    if x[0] < -1.2:
+        msg = "x[0] is too low."
+        raise ValueError(msg)
+
+    y = x[0] + 2 * x[1]
+    return y  # noqa: RET504
+
+
+def test_failed_evaluations_sized_variable(snapshot) -> None:
+    """Check that the failed samples label the components of a sized variable."""
+    space = RandomSpace()
+    settings = OTNormalDistribution_Settings()
+    space.add_variable("x", settings, settings)
+    analysis = ROSobolAnalysis()
+    y = analysis.get_event_variables("y")
+    with assert_exception(ValueError, snapshot):
+        analysis.compute_samples(
+            [AutoPyDiscipline(compute_y_of_vector_failing_at_low_x)],
+            space,
+            {"y_high": y > threshold},
+            n_samples=100,
+        )
+
+
+def compute_y2_nan_at_high_x1(x1: float = 0.0, x2: float = 0.0) -> tuple[float, float]:
+    """Compute y1 = x1 + 2*x2 and y2 = x1 - 2*x2, y2 being NaN when x1 is high.
+
+    Args:
+        x1: The first input.
+        x2: The second input.
+
+    Returns:
+        The outputs y1 and y2, y2 being NaN when x1 is greater than 2.
+    """
+    y1 = x1 + 2 * x2
+    y2 = x1 - 2 * x2
+    if x1 > 2.0:
+        y2 = nan
+
+    return y1, y2
+
+
+def test_non_finite_output_of_another_event(parameter_space) -> None:
+    """Check that an output non-finite only on the samples of another event is valid.
+
+    The design points of y1 > 10 and y2 < -10 are (2, 4) and (-2, 4),
+    so that y2 is NaN at about half of the samples of the first event
+    and none of the samples of the second one.
+    """
+    analysis = ROSobolAnalysis()
+    y1, y2 = analysis.get_event_variables("y1", "y2")
+    dataset = analysis.compute_samples(
+        [AutoPyDiscipline(compute_y2_nan_at_high_x1)],
+        parameter_space,
+        {"y1_high": y1 > 10.0, "y2_low": y2 < -10.0},
+        n_samples=600,
+    )
+    assert isfinite(list(dataset.misc["probability"].values())).all()
+
+
+def compute_rare_event_samples(discipline, parameter_space) -> IODataset:
+    """Compute the samples of y = x1 + x2 > 12 on two standard normal variables.
+
+    The design point is (6, 6),
+    so that some samples are more than 8 standard deviations from the mean.
+
+    Args:
+        discipline: The discipline computing y.
+        parameter_space: The random space of x1 and x2.
+
+    Returns:
+        The samples.
+    """
+    analysis = ROSobolAnalysis()
+    y = analysis.get_event_variables("y")
+    return analysis.compute_samples(
+        [discipline],
+        parameter_space,
+        {"y_high": y > 12.0},
+        n_samples=1200,
+        algo_settings=ISFORMSampler_Settings(doe_settings=OT_MONTE_CARLO_Settings()),
+    )
+
+
+def test_rare_event_probability(parameter_space) -> None:
+    """Check the probability of an event whose samples lie deep in the tails.
+
+    For a linear limit state at a reliability index beta,
+    the relative variance of the importance-sampling estimator
+    centered on the design point is about (sqrt(2 pi) beta / 2 - 1) / N,
+    i.e. about 0.009 for beta = 12 / sqrt(2) and N = 1077 samples,
+    so that a relative tolerance of 0.5 is about 5 standard deviations.
+    """
+    dataset = compute_rare_event_samples(
+        AnalyticDiscipline({"y": "x1 + x2"}), parameter_space
+    )
+    assert dataset.misc["probability"]["y_high"] == pytest.approx(
+        norm.sf(12.0 / sqrt(2.0)), rel=0.5, abs=0
+    )
+
+
+def test_rare_event_exact_inputs(parameter_space) -> None:
+    """Check that the model is evaluated exactly at the samples deep in the tails."""
+    input_values = set()
+
+    def compute_y(x1: float = 0.0, x2: float = 0.0) -> float:
+        """Compute y = x1 + x2 and record the input values.
+
+        Args:
+            x1: The first input.
+            x2: The second input.
+
+        Returns:
+            The output.
+        """
+        input_values.add((x1, x2))
+        y = x1 + x2
+        return y  # noqa: RET504
+
+    dataset = compute_rare_event_samples(AutoPyDiscipline(compute_y), parameter_space)
+    distribution = parameter_space.variables.distribution.distribution
+    inverse_transform = distribution.getInverseIsoProbabilisticTransformation()
+    physical_samples = array(inverse_transform(dataset.input_dataset.to_numpy()))
+    assert physical_samples.max() > 8.3
+    assert set(map(tuple, physical_samples.tolist())) <= input_values
+
+
+def test_no_event(discipline, parameter_space, snapshot) -> None:
+    """Check that an empty mapping of events raises an error."""
+    with assert_exception(ValueError, snapshot):
+        ROSobolAnalysis().compute_samples([discipline], parameter_space, {}, 100)
+
+
+def test_backup_checked_before_form(parameter_space, tmp_wd, snapshot) -> None:
+    """Check that a bad backup configuration raises before any model evaluation."""
+    input_values = []
+
+    def compute_y(x1: float = 0.0, x2: float = 0.0) -> float:
+        """Compute y = x1 + 2*x2 and record the input values.
+
+        Args:
+            x1: The first input.
+            x2: The second input.
+
+        Returns:
+            The output.
+        """
+        input_values.append((x1, x2))
+        y = x1 + 2 * x2
+        return y  # noqa: RET504
+
+    Path("backup.hdf5").touch()
+    with assert_exception(ValueError, snapshot):
+        compute_one_event_samples(
+            AutoPyDiscipline(compute_y),
+            parameter_space,
+            backup_settings=BackupSettings(file_path="backup.hdf5"),
+        )
+
+    assert not input_values

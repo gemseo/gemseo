@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     # static visibility for mypy / IDEs
     from gemseo.scenario.adapter.evaluation import EvaluationScenarioAdapter  # noqa: F401
     from gemseo.scenario.adapter.mdo import MDOScenarioAdapter  # noqa: F401
+    from gemseo.scenario.backup_settings import BackupSettings  # noqa: F401
     from gemseo.scenario.evaluation import EvaluationScenario  # noqa: F401
     from gemseo.scenario.factory import scenario_factory  # noqa: F401
     from gemseo.scenario.job_scheduler import wrap_scenario_in_job_scheduler  # noqa: F401
@@ -35,6 +36,7 @@ if TYPE_CHECKING:
 
 # Class name -> defining submodule (lazy-loaded on attribute access).
 _name_to_location: Final[Mapping[str, str]] = MappingProxyType({
+    "BackupSettings": "backup_settings",
     "EvaluationScenario": "evaluation",
     "EvaluationScenarioAdapter": "adapter.evaluation",
     "MDOScenario": "mdo",

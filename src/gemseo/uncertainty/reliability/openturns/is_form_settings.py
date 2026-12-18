@@ -26,7 +26,19 @@ from gemseo.uncertainty.reliability.openturns.form_settings import OT_FORM_Setti
 
 
 class OT_IS_FORM_Settings(BaseOTConvergenceSamplingSettings):  # noqa: N801
-    """The settings for the FORM-based importance sampling algorithm."""
+    """The settings for the FORM-based importance sampling algorithm.
+
+    Use them to configure a reliability algorithm
+    that estimates the probability of an event
+    by FORM-based importance sampling.
+
+    Do not confuse them with
+    [ISFORMSampler_Settings][gemseo.uncertainty.sensitivity.is_form_sampler_settings.ISFORMSampler_Settings],
+    the settings of the importance sampler
+    that
+    [ROSobolAnalysis.compute_samples][gemseo.uncertainty.sensitivity.ro_sobol.ROSobolAnalysis.compute_samples]
+    uses to draw the samples of the reliability-oriented Sobol' indices.
+    """
 
     control: bool = Field(
         default=False,

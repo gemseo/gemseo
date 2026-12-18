@@ -23,11 +23,18 @@ from __future__ import annotations
 
 import logging
 from typing import TYPE_CHECKING
+from typing import ClassVar
+from typing import NoReturn
 
 from numpy import array
+from numpy import cumsum
 from numpy import exp
+from numpy import flatnonzero
+from numpy import isfinite
 from numpy import isnan
 from numpy import newaxis
+from numpy import split
+from numpy import unique
 from numpy import vstack
 from numpy import zeros
 from scipy.stats import norm
@@ -36,7 +43,7 @@ from gemseo.dataset.io_dataset import IODataset
 from gemseo.doe.custom_doe.settings.custom_doe_settings import CustomDOE_Settings
 from gemseo.doe.factory import doe_library_factory
 from gemseo.scenario.evaluation import EvaluationScenario
-from gemseo.uncertainty.reliability.openturns.form_settings import OT_FORM_Settings
+from gemseo.space.design import DesignSpace
 from gemseo.uncertainty.reliability.scenario import ReliabilityScenario
 from gemseo.uncertainty.sensitivity._is_sobol_indices_estimator import (
     ISSobolIndicesEstimator,
@@ -47,6 +54,9 @@ from gemseo.uncertainty.sensitivity._sobol_indices_estimator import (
     SobolIndicesEstimatorMixin,
 )
 from gemseo.uncertainty.sensitivity.base_ro import BaseROSensitivityAnalysis
+from gemseo.uncertainty.sensitivity.is_form_sampler_settings import (
+    ISFORMSampler_Settings,
+)
 from gemseo.util.pydantic import log_replaced_setting
 from gemseo.util.seeder import seed as default_seed
 
@@ -56,10 +66,11 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from gemseo.core.discipline import Discipline
-    from gemseo.doe.core.base_doe_settings import BaseDOESettings
     from gemseo.formulation.core.base_settings import BaseFormulationSettings
+    from gemseo.scenario.backup_settings import BackupSettings
     from gemseo.space.random import RandomSpace
     from gemseo.uncertainty.reliability.event import Event
+    from gemseo.uncertainty.reliability.openturns.form_settings import OT_FORM_Settings
     from gemseo.util.typing import RealArray
     from gemseo.util.typing import StrPath
 
@@ -110,6 +121,9 @@ class ROSobolAnalysis(
         and share their names.
     """
 
+    __n_listed_failed_samples: ClassVar[int] = 10
+    """The maximum number of failed samples listed in the error message."""
+
     def __init__(self, samples: IODataset | StrPath = "") -> None:  # noqa: D107
         super().__init__(samples)
         self._output_name_to_estimators = {}
@@ -131,11 +145,10 @@ class ROSobolAnalysis(
         random_space: RandomSpace,
         events: Mapping[str, Event],
         n_samples: int,
-        algo_settings: BaseDOESettings | None = None,
-        form_settings: OT_FORM_Settings | None = None,
+        algo_settings: ISFORMSampler_Settings | None = None,
+        backup_settings: BackupSettings | None = None,
         formulation_settings: BaseFormulationSettings | None = None,
         compute_second_order: bool = True,
-        seed: int | None = None,
     ) -> IODataset:
         r"""
         Args:
@@ -153,49 +166,59 @@ class ROSobolAnalysis(
                 Once every design point has been located,
                 the budget left is split equally between the events
                 to draw their Sobol' samples.
-            algo_settings: The settings of the DOE algorithm
-                sampling the unit hypercube,
-                whose samples are mapped to the IS auxiliary density,
-                either `OT_SOBOL_INDICES_Settings` for the pick-and-freeze strategy
-                or the settings of a Monte Carlo, quasi-Monte Carlo
+            algo_settings: The settings of the sampling algorithm
+                (see
+                [ISFORMSampler_Settings][gemseo.uncertainty.sensitivity.is_form_sampler_settings.ISFORMSampler_Settings]).
+                The DOE algorithm of `algo_settings.doe_settings`
+                is either the pick-and-freeze strategy
+                ([OT_SOBOL_INDICES_Settings][gemseo.doe.openturns.settings.ot_sobol_indices.OT_SOBOL_INDICES_Settings],
+                default)
+                or a Monte Carlo, quasi-Monte Carlo
                 or Latin hypercube sampling algorithm,
                 e.g. `OT_MONTE_CARLO_Settings`, `OT_SOBOL_Settings`
                 or `OT_LHS_Settings`.
-                Its `n_samples` is replaced by the per-event sampling budget;
-                see `seed` for its seed.
-                If `None`, use the pick-and-freeze strategy.
-            form_settings: The settings
-                of the first-order or second-order reliability method (FORM/SORM)
-                used to locate the design points.
-                If `None`, use the default settings of the FORM algorithm.
+                The `n_samples` setting of `algo_settings.doe_settings`
+                is replaced by the per-event sampling budget.
+                If the `seed` setting of `algo_settings.doe_settings` is `None`,
+                use the default seed of gemseo
+                ([seed][gemseo.util.seeder.seed]),
+                so that repeated calls with the same arguments
+                draw the same samples.
+                If `None`, use the default settings.
+            backup_settings: The settings of the backup file
+                to store the model evaluations of the sampling phase if any;
+                the evaluations of FORM are not backed up.
             formulation_settings: The settings of the MDO formulation.
                 If `None`, use the default settings of the MDF formulation.
             compute_second_order: Whether to compute the second-order indices.
                 Only available with a pick-and-freeze design.
-            seed: The seed used to sample the unit hypercube.
-                If `None`,
-                use the default seed of gemseo (`gemseo.util.seeder.seed`),
-                so that repeated calls with the same arguments
-                draw the same samples.
-                The seed setting of `algo_settings` prevails
-                when it is not `None`:
-                an integer is used instead of `seed`,
-                with a warning when `seed` is set to another value,
-                and a NumPy random generator is used as is,
-                so that `seed` has no effect on the samples.
 
         Raises:
-            ValueError: When `n_samples` is too small
+            TypeError: When `algo_settings` is neither `None`
+                nor an `ISFORMSampler_Settings`.
+            ValueError: When `events` is empty
+                or when `n_samples` is too small
                 to draw a sample for each event after the FORM evaluations
                 or when the settings of the DOE algorithm
                 have no `n_samples` setting
-                or when the DOE algorithm samples the boundary of the unit hypercube.
+                or when the DOE algorithm samples the boundary of the unit hypercube
+                or when a model evaluation of the sampling phase
+                raises a `ValueError`
+                or returns a non-finite output of an event
+                or when an output of an event has more than one component
+                or when the backup file exists
+                and neither `backup_settings.erase`
+                nor `backup_settings.load` is `True`.
+                Only the model evaluations raising a `ValueError`
+                are collected into this error;
+                any other exception raised by the model propagates as it is.
 
         Notes:
              All the estimation techniques,
              except the rank-based one,
              expect samples generated using a pick-and-freeze DOE algorithm.
-             This is the algorithm used when `algo_settings` is `None` (default).
+             This is the algorithm used
+             when `algo_settings.doe_settings` is `None` (default).
              After the FORM stage,
              this algorithm starts with two independent input datasets
              composed of $N$ independent samples
@@ -215,21 +238,49 @@ class ROSobolAnalysis(
              the user can choose to set `compute_second_order` to `False`
              to ensure a better estimation of the first- and total-order indices.
         """  # noqa: D205, D212, D415
-        if algo_settings is None:
-            algo_settings = doe_library_factory.create_settings("OT_SOBOL_INDICES")
-
-        if "n_samples" not in type(algo_settings).model_fields:
+        if not events:
             msg = (
-                f"The DOE algorithm {algo_settings.target_class_name!r} "
+                "The mapping 'events' is empty; "
+                "ROSobolAnalysis requires at least one event."
+            )
+            raise ValueError(msg)
+
+        if algo_settings is not None and not isinstance(
+            algo_settings, ISFORMSampler_Settings
+        ):
+            msg = (
+                "algo_settings must be an ISFORMSampler_Settings; "
+                f"got {type(algo_settings).__name__}; "
+                "pass the DOE settings as "
+                "ISFORMSampler_Settings(doe_settings=...) "
+                "and the FORM settings as "
+                "ISFORMSampler_Settings(form_settings=...)."
+            )
+            raise TypeError(msg)
+
+        # Check the backup settings before FORM evaluates the model,
+        # so that a bad backup configuration does not waste these evaluations.
+        if backup_settings is not None:
+            backup_settings._check_existing_file()
+        algo_settings = algo_settings or ISFORMSampler_Settings()
+        form_settings = algo_settings.form_settings
+        doe_settings = (
+            algo_settings.doe_settings
+            or doe_library_factory.create_settings("OT_SOBOL_INDICES")
+        )
+
+        if "n_samples" not in type(doe_settings).model_fields:
+            msg = (
+                f"The DOE algorithm {doe_settings.target_class_name!r} "
                 "has no 'n_samples' setting "
                 "to receive the sampling budget of each event."
             )
             raise ValueError(msg)
 
         use_pick_and_freeze, compute_second_order = self._check_doe_settings(
-            algo_settings, compute_second_order
+            doe_settings, compute_second_order
         )
-        algo_name = algo_settings.target_class_name
+        algo_name = doe_settings.target_class_name
         doe_library = doe_library_factory.create(algo_name)
 
         dimension = random_space.dimension
@@ -253,7 +304,7 @@ class ROSobolAnalysis(
                     random_space,
                     event_name,
                     event,
-                    form_settings or OT_FORM_Settings(),
+                    form_settings,
                     formulation_settings,
                 )
             )
@@ -282,7 +333,7 @@ class ROSobolAnalysis(
         budget = sampling_budget // n_events
 
         log_replaced_setting(
-            algo_settings, "n_samples", budget, "the per-event sampling budget"
+            doe_settings, "n_samples", budget, "the per-event sampling budget"
         )
 
         update = {"n_samples": budget}
@@ -290,26 +341,18 @@ class ROSobolAnalysis(
             update["eval_second_order"] = compute_second_order
 
         # The DOE algorithm and the OpenTURNS random generator share one seed:
-        # the integer seed setting if any, otherwise the seed argument.
+        # the integer seed setting if any, otherwise the default seed of gemseo.
         # A NumPy random generator as seed setting is left to the DOE algorithm.
         # A plugin DOE algorithm may have no seed setting.
-        settings_seed = getattr(algo_settings, "seed", None)
+        settings_seed = getattr(doe_settings, "seed", None)
         if isinstance(settings_seed, int):
-            if seed is not None and seed != settings_seed:
-                msg = (
-                    f"The argument 'seed' ({seed}) is replaced by "
-                    f"the setting 'seed' of {type(algo_settings).__name__} "
-                    f"({settings_seed})."
-                )
-                logger.warning(msg)
-
             seed = settings_seed
         else:
-            seed = default_seed if seed is None else seed
-            if settings_seed is None and "seed" in type(algo_settings).model_fields:
+            seed = default_seed
+            if settings_seed is None and "seed" in type(doe_settings).model_fields:
                 update["seed"] = seed
 
-        settings = algo_settings.model_copy()
+        settings = doe_settings.model_copy()
         for name, value in update.items():
             setattr(settings, name, value)
 
@@ -350,24 +393,30 @@ class ROSobolAnalysis(
         inverse_transform = ot_distribution.getInverseIsoProbabilisticTransformation()
 
         # Shift the shared samples to the design point of every event.
+        event_to_samples = {
+            event_name: standard_quantiles + event_to_design_point[event_name]
+            for event_name in events
+        }
+        event_to_output_values = self.__evaluate_model(
+            disciplines,
+            random_space,
+            events,
+            {
+                event_name: array(inverse_transform(standard_samples))
+                for event_name, standard_samples in event_to_samples.items()
+            },
+            formulation_settings,
+            backup_settings,
+        )
+
         for event_name, event in events.items():
             standard_design_point = event_to_design_point[event_name]
-            standard_samples = standard_quantiles + standard_design_point
-            physical_samples = array(inverse_transform(standard_samples))
-
-            output_values = self.__evaluate_model(
-                disciplines,
-                random_space,
-                event,
-                physical_samples,
-                formulation_settings,
-            )
-
+            standard_samples = event_to_samples[event_name]
             # The event probability is the IS estimate mean(w * 1_F),
             # where w = phi(u) / phi(u - u*) is the likelihood ratio
             # between the true standard normal density and the auxiliary density
             # and 1_F is the event indicator; log w = -u* . u + |u*|^2 / 2.
-            indicator = event.evaluate(output_values).astype(float)
+            indicator = event.evaluate(event_to_output_values[event_name]).astype(float)
             weights = exp(
                 -standard_samples @ standard_design_point
                 + standard_design_point @ standard_design_point / 2
@@ -429,44 +478,97 @@ class ROSobolAnalysis(
         n_evaluations = result.raw_result.getOptimizationResult().getCallsNumber()
         return result.design_point.standard, n_evaluations
 
-    @staticmethod
     def __evaluate_model(
+        self,
         disciplines: Sequence[Discipline],
         random_space: RandomSpace,
-        event: Event,
-        physical_samples: RealArray,
+        events: Mapping[str, Event],
+        event_to_physical_samples: Mapping[str, RealArray],
         formulation_settings: BaseFormulationSettings | None,
-    ) -> dict[str, RealArray]:
-        """Evaluate the disciplinary outputs of an event at given physical samples.
+        backup_settings: BackupSettings | None,
+    ) -> dict[str, dict[str, RealArray]]:
+        """Evaluate the disciplinary outputs of the events at given physical samples.
+
+        All the events are evaluated by a single scenario
+        to back up their evaluations in a single file:
+        appending the evaluations of several scenarios to the same file
+        corrupts it, as the file is written by iteration index.
+        The samples of all the events are stacked and deduplicated,
+        as the database of a scenario stores one entry per input value:
+        two events with the same design point have the same samples
+        and a pick-and-freeze design with a single input repeats samples.
 
         Args:
             disciplines: The disciplines that make up the model.
             random_space: The random space.
-            event: The event of interest.
-            physical_samples: The samples in the physical space,
-                shaped as `(n_samples, input_dimension)`.
+            events: The events of interest, indexed by their names.
+            event_to_physical_samples: The samples in the physical space
+                of each event, each shaped as `(n_samples, input_dimension)`.
             formulation_settings: The settings of the MDO formulation.
+            backup_settings: The settings of the backup file
+                to store the model evaluations if any.
 
         Returns:
-            The disciplinary output samples indexed by output name.
+            For each event, the disciplinary output samples indexed by output name.
         """
-        output_names = {
-            elementary_event.name
-            for intersection_event in event
-            for elementary_event in intersection_event
+        event_to_output_names = {
+            event_name: {
+                elementary_event.name
+                for intersection_event in event
+                for elementary_event in intersection_event
+            }
+            for event_name, event in events.items()
         }
+        output_names = sorted(set().union(*event_to_output_names.values()))
+        stacked_samples = vstack(list(event_to_physical_samples.values()))
+        unique_samples, inverse = unique(stacked_samples, axis=0, return_inverse=True)
+        # Depending on the version of NumPy, the inverse indices may be 2D.
+        inverse = inverse.ravel()
+
+        # The custom DOE algorithm maps the samples to the unit hypercube
+        # and back with the transformation of the input space.
+        # For a random space, this transformation is iso-probabilistic,
+        # so that a sample deep in a tail is moved by the round-off errors
+        # of its cumulative distribution function
+        # or even mapped to an infinite value.
+        # For an unbounded design space, this transformation is the identity,
+        # so that the model is evaluated exactly at the samples.
+        input_space = DesignSpace()
+        for name, variable in random_space.variables.items():
+            input_space.add_variable(name, size=variable.size)
+
         scenario = EvaluationScenario(
             disciplines,
-            random_space,
+            input_space,
             name="ROSobolAnalysisSamplingPhase",
             formulation_settings=formulation_settings,
         )
         for output_name in output_names:
             scenario.add_observable(output_name)
 
-        scenario.execute(CustomDOE_Settings(samples=physical_samples))
+        self._set_backup_settings(scenario, backup_settings)
+        # The DOE algorithm calls the callbacks after each successful evaluation only,
+        # with the index of the sample.
+        evaluated_indices = set()
+        scenario.execute(
+            CustomDOE_Settings(
+                samples=unique_samples,
+                callbacks=[lambda index, _: evaluated_indices.add(index)],
+            )
+        )
+        failed_indices = [
+            index
+            for index in range(len(unique_samples))
+            if index not in evaluated_indices
+        ]
+        if failed_indices:
+            self.__raise_failed_evaluations(
+                failed_indices, unique_samples, "failed", random_space
+            )
+
         dataset = scenario.to_dataset()
-        output_name_to_values = {}
+
+        output_name_to_unique_values = {}
         for output_name in output_names:
             values = dataset.get_view(
                 group_names=dataset.output_group, variable_names=output_name
@@ -479,9 +581,100 @@ class ROSobolAnalysis(
                 )
                 raise ValueError(msg)
 
-            output_name_to_values[output_name] = values[:, 0]
+            output_name_to_unique_values[output_name] = values[:, 0]
 
-        return output_name_to_values
+        sizes = [len(samples) for samples in event_to_physical_samples.values()]
+        event_to_rows = dict(
+            zip(events, split(inverse, cumsum(sizes)[:-1]), strict=True)
+        )
+        event_to_outputs = {
+            event_name: {
+                output_name: output_name_to_unique_values[output_name][rows]
+                for output_name in event_to_output_names[event_name]
+            }
+            for event_name, rows in event_to_rows.items()
+        }
+
+        # The DOE algorithm does not stop at a NaN output
+        # and a comparison with NaN is False,
+        # so a non-finite output would silently count as an event not occurring.
+        # As the scenario observes the outputs of all the events at every sample,
+        # only the outputs of an event at the samples of this event are checked.
+        non_finite_indices = set()
+        non_finite_output_names = set()
+        for event_name, outputs in event_to_outputs.items():
+            is_finite = isfinite(vstack(list(outputs.values())))
+            non_finite_indices.update(
+                event_to_rows[event_name][flatnonzero(~is_finite.all(axis=0))].tolist()
+            )
+            non_finite_output_names.update(
+                name
+                for name, output_is_finite in zip(outputs, is_finite, strict=True)
+                if not output_is_finite.all()
+            )
+
+        if non_finite_indices:
+            output_names = ", ".join(
+                repr(name) for name in sorted(non_finite_output_names)
+            )
+            self.__raise_failed_evaluations(
+                sorted(non_finite_indices),
+                unique_samples,
+                f"returned a non-finite value of the event output(s) {output_names}",
+                random_space,
+            )
+
+        return event_to_outputs
+
+    @classmethod
+    def __raise_failed_evaluations(
+        cls,
+        failed_indices: Sequence[int],
+        samples: RealArray,
+        failure: str,
+        random_space: RandomSpace,
+    ) -> NoReturn:
+        """Raise an error for model evaluations of the sampling phase that failed.
+
+        Args:
+            failed_indices: The indices of the samples whose evaluation failed.
+            samples: The input samples evaluated by the sampling phase.
+            failure: The failure of these evaluations,
+                completing "N of the M model evaluations of the sampling phase".
+            random_space: The random space,
+                whose variable names and sizes label the values of a failed sample.
+
+        Raises:
+            ValueError: Always.
+        """
+        sizes = [variable.size for variable in random_space.variables.values()]
+        stops = cumsum(sizes)
+        failed_samples = []
+        for index in failed_indices[: cls.__n_listed_failed_samples]:
+            items = []
+            for name, start, stop in zip(
+                random_space.variables, stops - sizes, stops, strict=True
+            ):
+                values = [f"{value:.6g}" for value in samples[index, start:stop]]
+                items.append(
+                    f"{name}: {values[0]}"
+                    if len(values) == 1
+                    else f"{name}: [{', '.join(values)}]"
+                )
+
+            failed_samples.append("{" + ", ".join(items) + "}")
+
+        failed_samples = ", ".join(failed_samples)
+        if len(failed_indices) > cls.__n_listed_failed_samples:
+            failed_samples += ", ..."
+
+        msg = (
+            f"{len(failed_indices)} of the "
+            f"{len(samples)} model evaluations of the sampling phase "
+            f"{failure}, at the input values {failed_samples}; "
+            "ROSobolAnalysis requires every model evaluation to succeed."
+        )
+        raise ValueError(msg)
 
     @staticmethod
     def __create_dataset(

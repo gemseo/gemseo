@@ -102,6 +102,9 @@ class BaseDOELibrary(BaseDriverLibrary[T, BaseVariableSpace], Serializable):
     [unit_samples][gemseo.doe.core.base_doe_library.BaseDOELibrary.unit_samples].
     """
 
+    _database_samples: RealArray
+    """The samples in the coordinates the user declared, as keyed in the database."""
+
     unit_samples: RealArray
     """The samples projected in the unit hypercube.
 
@@ -148,6 +151,7 @@ class BaseDOELibrary(BaseDriverLibrary[T, BaseVariableSpace], Serializable):
     def __init__(self, algo_name: str) -> None:  # noqa:D107
         super().__init__(algo_name)
         self.samples = array([])
+        self._database_samples = array([])
         self.unit_samples = array([])
         self._seeder = Seeder()
         self.__output_functions = []
@@ -180,6 +184,15 @@ class BaseDOELibrary(BaseDriverLibrary[T, BaseVariableSpace], Serializable):
         input_space = problem.input_space
         self.unit_samples, self.samples = self.__generate_samples(input_space)
         self.__set_variable_types(self.samples, input_space)
+        # Only the database reads these keys:
+        # converting the samples one by one would be costly for nothing
+        # when the evaluations are not stored.
+        if self._settings.use_database:
+            self._database_samples = array([
+                self.__convert_sample_to_database_key(sample) for sample in self.samples
+            ])
+        else:
+            self._database_samples = array([])
         self._init_iter_observer(
             problem,
             len(self.unit_samples),
@@ -383,8 +396,8 @@ class BaseDOELibrary(BaseDriverLibrary[T, BaseVariableSpace], Serializable):
         if self._settings.use_database:
             # Initialize the order of samples in the database
             # as parallel execution does not guarantee it.
-            for sample in self.samples:
-                database.store(self.__convert_sample_to_database_key(sample), {})
+            for sample in self._database_samples:
+                database.store(sample, {})
 
         # The list of inputs of the tasks is the list of samples with their
         # indices, so that the workers know the sample they evaluate.
@@ -461,7 +474,7 @@ class BaseDOELibrary(BaseDriverLibrary[T, BaseVariableSpace], Serializable):
         """
         if self._settings.use_database:
             data, jacobian_data = output_and_jacobian_data
-            input_value = self.__convert_sample_to_database_key(self.samples[index])
+            input_value = self._database_samples[index]
             if jacobian_data:
                 # The worker returns Jacobians with respect to the working space,
                 # while the database is keyed on,

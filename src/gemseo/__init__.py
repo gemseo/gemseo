@@ -1814,6 +1814,11 @@ def sample_disciplines(
 
     Returns:
         The input-output samples of the disciplines.
+
+    Raises:
+        ValueError: When the backup file exists
+            and neither `backup_settings.erase`
+            nor `backup_settings.load` is `True`.
     """
     settings = dict(formulation_settings)
     from gemseo.formulation.factory import mdo_formulation_factory
@@ -1838,14 +1843,8 @@ def sample_disciplines(
         if "use_one_line_progress_bar" not in algo_settings:
             algo_settings["use_one_line_progress_bar"] = True
 
-    if backup_settings is not None and backup_settings.file_path:
-        scenario.set_backup_settings(
-            backup_settings.file_path,
-            at_each_iteration=backup_settings.at_each_iteration,
-            at_each_function_call=backup_settings.at_each_function_call,
-            erase=backup_settings.erase,
-            load=backup_settings.load,
-        )
+    if backup_settings is not None:
+        scenario.set_backup_settings(**backup_settings.model_dump())
 
     if algo_settings_model is None:
         algo_name = algo_settings.pop("algo_name")
@@ -1853,7 +1852,7 @@ def sample_disciplines(
         algo_settings_model = factory.create_settings(algo_name, **algo_settings)
 
     scenario.execute(algo_settings_model)
-    return scenario.formulation.problem.to_dataset(name=name, export_gradients=True)
+    return scenario.to_dataset(name=name, export_gradients=True)
 
 
 def generate_xdsm(

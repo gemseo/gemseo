@@ -29,7 +29,6 @@ from pydantic import PrivateAttr
 from pydantic import field_validator
 from pydantic import model_validator
 
-from gemseo.scenario.backup_settings import BaseBackupSettings
 from gemseo.util._worker_context import get_process_parent_path
 from gemseo.util.base_multiton import BaseMultiton
 
@@ -125,9 +124,34 @@ class Settings(
         description="Whether to save the history backup.",
     )
 
-    backup_settings: BaseBackupSettings = Field(
-        default=BaseBackupSettings(),
-        description=BaseBackupSettings.__doc__,
+    backup_file_name: str = Field(
+        default="backup.h5",
+        description="""The name of the backup file, an HDF5 file,
+        written in the execution directory of each scenario,
+        when `save_history_backup` is `True`.
+        It is a file name, not a path,
+        so that each scenario has its own backup file.""",
+    )
+
+    backup_at_each_iteration: bool = Field(
+        default=False,
+        description="""Whether the backup file is updated
+        at every iteration of the optimization,
+        when `save_history_backup` is `True`.""",
+    )
+
+    backup_at_each_function_call: bool = Field(
+        default=True,
+        description="""Whether the backup file is updated at every function call,
+        when `save_history_backup` is `True`.""",
+    )
+
+    plot_history: bool = Field(
+        default=False,
+        description="""Whether to plot the optimization history view
+        in the execution directory of each scenario once it ends,
+        when `save_history_backup` is `True`.
+        It is plotted only when the database has more than two entries.""",
     )
 
     save_mda_residuals: bool = Field(
@@ -158,6 +182,20 @@ class Settings(
         registry_module = sys.modules.get("gemseo.util._tracer.registry")
         if registry_module is not None:
             BaseMultiton.clear_cache(registry_module.TraceRegistry)
+        return value
+
+    @field_validator("backup_file_name")
+    @classmethod
+    def __check_backup_file_name(cls, value: str) -> str:
+        # A path would make the execution directories share one backup file,
+        # e.g. an absolute path or a path starting with "..",
+        # or would designate a directory, e.g. "" or "..".
+        if value in {"", "..", "."} or Path(value).name != value:
+            msg = (
+                f"The backup file name '{value}' is not a file name; "
+                "expected a file name without directory, e.g. 'backup.h5'."
+            )
+            raise ValueError(msg)
         return value
 
     @model_validator(mode="after")

@@ -47,9 +47,90 @@ Check also the spelling of the names, since an unknown name, ignored by GEMSEO 6
 === "GEMSEO 7"
 
     ```python
-    from gemseo.scenario.backup_settings import BackupSettings
+    from gemseo.scenario import BackupSettings
     settings = BackupSettings(file_path="backup.h5", at_each_iteration=True)
     print([str(settings.file_path), settings.at_each_iteration, settings.at_each_function_call])
+    ```
+
+### An existing backup file must be erased or loaded
+
+In GEMSEO 6.3, setting the backup of a scenario with a file that already existed, without `erase` or `load`, silently appended the new evaluations to the ones of the file, which mixed two runs.
+GEMSEO 7 refuses to do so when the backup is set.
+
+bump-gemseo renames `set_optimization_history_backup` to `set_backup_settings` but adds neither `erase` nor `load` and writes no comment, so the call fails with the `ValueError` quoted below when the backup file exists.
+Pass `erase=True` to overwrite the file or `load=True` to resume from it.
+Passing both raises a `ValidationError`, whether the file exists or not.
+
+!!! info "After bump-gemseo"
+
+    - **Comment**: none.
+    - **Error with GEMSEO 7**: `ValueError: The backup file 'backup.h5' already exists; set 'erase' to True to overwrite it or 'load' to True to reuse its evaluations.`
+    - **See** merge request [!2982](https://gitlab.com/gemseo/dev/gemseo/-/merge_requests/2982).
+
+=== "GEMSEO 6.3"
+
+    ```python
+    scenario.set_optimization_history_backup("backup.h5")
+    ```
+
+=== "GEMSEO 7"
+
+    ```python
+    scenario.set_backup_settings("backup.h5", erase=True)  # or load=True to resume
+    ```
+
+### An empty backup file path raises
+
+In GEMSEO 6.3, an empty `file_path` disabled the backup.
+In GEMSEO 7, `BackupSettings` and `set_backup_settings` raise an error when `file_path` is empty or is a directory.
+
+bump-gemseo leaves the code unchanged and writes no comment, so it fails with a `ValidationError` whose message ends with the text quoted below.
+To disable the backup, pass `backup_settings=None` instead of an empty path.
+
+!!! info "After bump-gemseo"
+
+    - **Comment**: none.
+    - **Error with GEMSEO 7**: `ValidationError: 1 validation error for BackupSettings`, then `Value error, The backup file path is empty; expected the path of a file.`
+    - **See** merge request [!2982](https://gitlab.com/gemseo/dev/gemseo/-/merge_requests/2982).
+
+=== "GEMSEO 6.3"
+
+    ```python
+    from gemseo.scenarios.backup_settings import BackupSettings
+    sample_disciplines(..., backup_settings=BackupSettings(file_path=""))
+    ```
+
+=== "GEMSEO 7"
+
+    ```python
+    sample_disciplines(..., backup_settings=None)
+    ```
+
+### `plot` was removed from `BackupSettings`
+
+In GEMSEO 6.3, `BackupSettings` had a `plot` setting, only meaningful for an `MDOScenario`.
+GEMSEO 7 removed it from `BackupSettings`; `plot` is now an argument of `MDOScenario.set_backup_settings` only.
+
+bump-gemseo marks the use of the setting with the comment "BackupSettings.plot was removed; see the GEMSEO 7 changelog."; left as is, `BackupSettings(plot=True)` fails with a `ValidationError` whose message contains `Extra inputs are not permitted`.
+Remove `plot` from the settings and pass it to `MDOScenario.set_backup_settings`.
+
+!!! info "After bump-gemseo"
+
+    - **Comment**: `BackupSettings.plot was removed; see the GEMSEO 7 changelog.`
+    - **Error with GEMSEO 7**: `ValidationError: 1 validation error for BackupSettings`, then `plot`, then `Extra inputs are not permitted`.
+    - **See** merge request [!2982](https://gitlab.com/gemseo/dev/gemseo/-/merge_requests/2982).
+
+=== "GEMSEO 6.3"
+
+    ```python
+    from gemseo.scenarios.backup_settings import BackupSettings
+    settings = BackupSettings(file_path="backup.h5", plot=True)
+    ```
+
+=== "GEMSEO 7"
+
+    ```python
+    scenario.set_backup_settings("backup.h5", plot=True)
     ```
 
 ### `clear_history_before_run` was removed

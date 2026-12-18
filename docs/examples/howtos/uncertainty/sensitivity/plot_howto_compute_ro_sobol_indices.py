@@ -53,7 +53,7 @@ from __future__ import annotations
 
 from gemseo.problem.uncertainty.wing_weight.discipline import WingWeightDiscipline
 from gemseo.problem.uncertainty.wing_weight.random_space import WingWeightRandomSpace
-from gemseo.uncertainty.sensitivity.ro_sobol import ROSobolAnalysis
+from gemseo.uncertainty.sensitivity import ROSobolAnalysis
 
 # %%
 # ### Prerequisites
@@ -232,20 +232,42 @@ analysis.plot_second_order("too_heavy").execute(save=False, show=True)
 #     Each one is processed independently,
 #     and all of them share the budget `n_samples`.
 #
+# !!! tip "Tune the sampling algorithm"
+#     Set `algo_settings` to an
+#     [ISFORMSampler_Settings][gemseo.uncertainty.sensitivity.is_form_sampler_settings.ISFORMSampler_Settings]
+#     to tune the whole sampling algorithm:
+#     its `form_settings` are the settings of the FORM stage,
+#     e.g. an
+#     [OT_FORM_Settings][gemseo.uncertainty.reliability.openturns.form_settings.OT_FORM_Settings]
+#     or an
+#     [OT_SORM_Settings][gemseo.uncertainty.reliability.openturns.sorm_settings.OT_SORM_Settings],
+#     and its `doe_settings` are the settings of the DOE algorithm
+#     sampling the unit hypercube,
+#     whose seed is the seed of the samples.
+#     For example,
+#     to locate the design points with SORM
+#     and to draw the samples with a given seed,
+#     pass the seed in the `doe_settings`:
+#
+#     ```python
+#     from gemseo.doe import OT_SOBOL_INDICES_Settings
+#     from gemseo.uncertainty.reliability import OT_SORM_Settings
+#     from gemseo.uncertainty.sensitivity import ISFORMSampler_Settings
+#
+#     algo_settings = ISFORMSampler_Settings(
+#         form_settings=OT_SORM_Settings(),
+#         doe_settings=OT_SOBOL_INDICES_Settings(seed=3),
+#     )
+#     ```
+#
 # !!! tip "Use the rank-based estimator"
-#     Set `algo_settings` to any DOE settings other than
+#     Set the `doe_settings` of the `algo_settings` to any DOE settings other than
 #     [OT_SOBOL_INDICES_Settings][gemseo.doe.openturns.settings.ot_sobol_indices.OT_SOBOL_INDICES_Settings],
 #     e.g. `OT_MONTE_CARLO_Settings()` imported with
 #     `from gemseo.doe import OT_MONTE_CARLO_Settings`,
 #     to use the rank-based estimator,
 #     which only provides the first-order indices
 #     but uses a design whose size does not grow with the number of inputs.
-#     The content of these settings is ignored:
-#     the samples are drawn independently from the auxiliary density
-#     within the budget `n_samples` and with the seed `seed`
-#     of `compute_samples()`.
-#
-# !!! tip "Tune the FORM stage"
-#     Set `form_settings` to an
-#     [OT_FORM_Settings][gemseo.uncertainty.reliability.openturns.form_settings.OT_FORM_Settings]
-#     to tune the FORM stage.
+#     The samples are drawn independently from the auxiliary density
+#     and the `n_samples` of these settings is replaced
+#     by the per-event budget deduced from the `n_samples` of `compute_samples()`.
