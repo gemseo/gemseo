@@ -182,6 +182,7 @@ runtime-evaluated-base-classes = [
     "gemseo.uncertainty.reliability.openturns.base_sampling_settings.BaseOTSamplingSettings",
     "gemseo.uncertainty.reliability.openturns.base_form_settings.BaseOTFORMSettings",
     "gemseo.uncertainty.reliability.openturns.form_settings.OT_FORM_Settings",
+    "gemseo.uncertainty.sensitivity.base_is_sampler_settings.BaseISSamplerSettings",
     "gemseo.util.pydantic.BaseModel",
     "gemseo.space.variable.base.BaseVariable",
     "gemseo.space.variable.numeric.BaseNumericVariable",

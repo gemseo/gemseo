@@ -44,6 +44,7 @@ from gemseo.doe.core.base_doe_settings import BaseDOESettings
 from gemseo.doe.factory import DOELibraryFactory
 from gemseo.formulation.factory import mdo_formulation_factory
 from gemseo.formulation.mdf_settings import MDF_Settings
+from gemseo.scenario.backup_settings import BackupSettings
 from gemseo.util.constant import read_only_empty_dict
 from gemseo.util.discipline import get_all_outputs
 from gemseo.util.discipline import get_sub_disciplines
@@ -150,7 +151,7 @@ class EvaluationScenario(BaseMonitoredProcess, Generic[_SpaceT]):
     """Whether to back-up evaluations during the execution."""
 
     _backup_file_path: Path
-    """The backup file path."""
+    """The path of the backup file, an HDF5 file."""
 
     _process_flow_class: ClassVar[type[BaseProcessFlow]] = _ScenarioProcessFlow
 
@@ -355,7 +356,7 @@ class EvaluationScenario(BaseMonitoredProcess, Generic[_SpaceT]):
             # The algo is not instantiated again since it is in the factory cache.
             algo = self._algo_factory.create(self._algorithm_settings.target_class_name)
             algo: BaseDOELibrary
-            return algo.samples
+            return algo._database_samples
 
         return ()
 
@@ -492,30 +493,47 @@ class EvaluationScenario(BaseMonitoredProcess, Generic[_SpaceT]):
     ) -> None:
         """Set the backup file to store the evaluations of the functions during the run.
 
+        The existence of the backup file is checked when calling this method,
+        not when executing the scenario.
+        Hence,
+        two scenarios must not be given the same backup file:
+        if this file does not exist yet,
+        both pass the check and then write their evaluations to it.
+
         Args:
-            file_path: The backup file path.
+            file_path: The path of the backup file, an HDF5 file.
+                A relative path is resolved against the working directory
+                when calling this method.
             at_each_iteration: Whether the backup file is updated
                 at every iteration of the driver.
             at_each_function_call: Whether the backup file is updated
                 at every function call.
-            erase: Whether the backup file is erased before the run.
-            load: Whether the backup file is loaded before run,
+            erase: Whether the backup file is erased when calling this method.
+            load: Whether the backup file is loaded when calling this method,
                 useful after a crash.
 
         Raises:
-            ValueError: If both `erase` and `pre_load` are `True`.
+            ValidationError: When the backup file path is empty,
+                is a directory or is not a path,
+                or when `erase` and `load` are both `True`.
+            ValueError: When the backup file exists when calling this method
+                and `erase` and `load` are both `False`.
         """
+        settings = BackupSettings(
+            file_path=file_path,
+            at_each_iteration=at_each_iteration,
+            at_each_function_call=at_each_function_call,
+            erase=erase,
+            load=load,
+        )
+        settings._check_existing_file()
         problem = self.formulation.problem
         self._backup_evaluations = True
-        self._backup_file_path = Path(file_path)
+        # The directory manager changes the working directory during the run,
+        # so a relative path is resolved now.
+        self._backup_file_path = settings.file_path.resolve()
 
         if self._backup_file_path.exists():
-            if erase and load:
-                msg = (
-                    "Conflicting options for evaluation backup, "
-                    "cannot pre-load and erase the backup file at the same time."
-                )
-                raise ValueError(msg)
             if erase:
                 logger.warning(
                     "Erasing evaluation backup in %s",

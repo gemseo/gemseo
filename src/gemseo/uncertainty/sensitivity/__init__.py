@@ -47,15 +47,23 @@ if TYPE_CHECKING:
     # static visibility for mypy / IDEs
     from gemseo.uncertainty.sensitivity.correlation import CorrelationAnalysis  # noqa: F401
     from gemseo.uncertainty.sensitivity.factory import sensitivity_analysis_factory  # noqa: F401
+    from gemseo.uncertainty.sensitivity.form import FORMAnalysis  # noqa: F401
     from gemseo.uncertainty.sensitivity.hsic import HSICAnalysis  # noqa: F401
+    from gemseo.uncertainty.sensitivity.is_form_sampler_settings import (
+        ISFORMSampler_Settings,  # noqa: F401
+    )
     from gemseo.uncertainty.sensitivity.morris import MorrisAnalysis  # noqa: F401
+    from gemseo.uncertainty.sensitivity.ro_sobol import ROSobolAnalysis  # noqa: F401
     from gemseo.uncertainty.sensitivity.sobol import SobolAnalysis  # noqa: F401
 
 # Class name -> defining submodule (lazy-loaded on attribute access).
 _name_to_location: Final[Mapping[str, str]] = MappingProxyType({
     "CorrelationAnalysis": "correlation",
+    "FORMAnalysis": "form",
     "HSICAnalysis": "hsic",
+    "ISFORMSampler_Settings": "is_form_sampler_settings",
     "MorrisAnalysis": "morris",
+    "ROSobolAnalysis": "ro_sobol",
     "SobolAnalysis": "sobol",
     "sensitivity_analysis_factory": "factory",
 })

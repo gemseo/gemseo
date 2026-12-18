@@ -194,21 +194,50 @@ def test_basic_idf(tmp_wd, idf_scenario) -> None:
     assert Path("xdsm.html").exists()
 
 
-def test_backup_error(tmp_wd, mdf_scenario, snapshot) -> None:
-    """"""
+@pytest.mark.parametrize(
+    ("file_path", "erase", "load"),
+    [
+        ("opt_history.h5", True, True),
+        ("missing.h5", True, True),
+        ("opt_history.h5", False, False),
+        ("", True, False),
+        (".", True, False),
+        ("foo", False, True),
+    ],
+    ids=[
+        "erase_and_load",
+        "erase_and_load_without_file",
+        "neither_erase_nor_load",
+        "empty",
+        "current_directory",
+        "directory",
+    ],
+)
+def test_backup_file_error(
+    tmp_wd, mdf_scenario, file_path, erase, load, snapshot
+) -> None:
+    """Check the errors of a backup file that can be neither erased nor loaded."""
+    existing_file_path = Path("opt_history.h5")
+    existing_file_path.touch()
+    directory_path = Path("foo")
+    directory_path.mkdir()
     with assert_exception(ValueError, snapshot):
-        mdf_scenario.set_backup_settings(__file__, erase=True, load=True)
+        mdf_scenario.set_backup_settings(file_path, erase=erase, load=load)
 
+    assert existing_file_path.exists()
+    assert directory_path.is_dir()
+
+
+def test_backup_load_error(tmp_wd, mdf_scenario) -> None:
+    """Check that loading a backup file that is not an HDF5 file raises an error."""
     with pytest.raises(IOError):
         mdf_scenario.set_backup_settings(__file__, load=True)
 
 
-@pytest.mark.parametrize("load", [True, False])
-def test_optimization_hist_backup_pre_load(tmp_wd, mdf_scenario, load) -> None:
+def test_optimization_hist_backup_pre_load(tmp_wd, mdf_scenario) -> None:
     """Test the load option of the optimization history backup."""
-    mdf_scenario.set_backup_settings(sobieski_hdf5_path, load=load)
-    database = mdf_scenario.formulation.problem.database
-    assert len(database) == 4 if load else len(database) == 0
+    mdf_scenario.set_backup_settings(sobieski_hdf5_path, load=True)
+    assert len(mdf_scenario.formulation.problem.database) == 4
 
 
 @pytest.mark.parametrize("at_each_function_call", [True, False])
@@ -251,15 +280,26 @@ def test_optimization_hist_backup_each_store(
         assert not file_path.exists()
 
 
-@pytest.mark.parametrize("erase", [False, True])
-def test_optimization_hist_backup_erase(tmp_wd, mdf_scenario, erase) -> None:
+def test_backup_relative_path_after_chdir(tmp_wd, mdf_scenario, monkeypatch) -> None:
+    """Check that a relative backup path is resolved when setting the backup."""
+    file_path = Path("opt_history.h5")
+    mdf_scenario.set_backup_settings(file_path)
+    directory_path = tmp_wd / "sub"
+    directory_path.mkdir()
+    monkeypatch.chdir(directory_path)
+    mdf_scenario.formulation.problem.database.store(
+        array([1.0, 2.0]), {"-y_4": array([3.0])}
+    )
+    assert (tmp_wd / file_path).exists()
+    assert not (directory_path / file_path).exists()
+
+
+def test_optimization_hist_backup_erase(tmp_wd, mdf_scenario) -> None:
     """Test that the erase option deletes the backup file as intended."""
     file_path = Path("opt_history.h5")
-    with open(file_path, "w"):
-        pass
-    mdf_scenario.set_backup_settings(file_path, erase=erase)
-    file_exists = file_path.exists()
-    assert not file_exists if erase else file_exists
+    file_path.touch()
+    mdf_scenario.set_backup_settings(file_path, erase=True)
+    assert not file_path.exists()
 
 
 @pytest.mark.parametrize("plot", [True, False])

@@ -50,7 +50,7 @@ from gemseo.doe.openturns.settings.ot_monte_carlo import OT_MONTE_CARLO_Settings
 from gemseo.post.dataset.bar_plot_settings import BarPlot_Settings
 from gemseo.problem.uncertainty.ishigami.ishigami_discipline import IshigamiDiscipline
 from gemseo.problem.uncertainty.ishigami.ishigami_space import IshigamiSpace
-from gemseo.scenario.backup_settings import BackupSettings
+from gemseo.scenario import BackupSettings
 from gemseo.space.random import RandomSpace
 from gemseo.uncertainty.distribution.openturns.normal_settings import (
     OTNormalDistribution_Settings,
@@ -59,11 +59,12 @@ from gemseo.uncertainty.distribution.openturns.uniform_settings import (
     OTUniformDistribution_Settings,
 )
 from gemseo.uncertainty.sensitivity import HSICAnalysis
+from gemseo.uncertainty.sensitivity import ISFORMSampler_Settings
+from gemseo.uncertainty.sensitivity import ROSobolAnalysis
 from gemseo.uncertainty.sensitivity.core.base import BaseSensitivityAnalysis
 from gemseo.uncertainty.sensitivity.correlation import CorrelationAnalysis
 from gemseo.uncertainty.sensitivity.correlation import CorrelationAnalysisMethod
 from gemseo.uncertainty.sensitivity.morris import MorrisAnalysis
-from gemseo.uncertainty.sensitivity.ro_sobol import ROSobolAnalysis
 from gemseo.uncertainty.sensitivity.sobol import SobolAnalysis
 from gemseo.util.constant import read_only_empty_dict
 from gemseo.util.testing.helper import assert_exception
@@ -587,7 +588,7 @@ def test_to_dataset_without_computed_methods_ro_sobol(
         parameter_space,
         {"out_high": out > 3.0},
         n_samples=200,
-        algo_settings=OT_MONTE_CARLO_Settings(),
+        algo_settings=ISFORMSampler_Settings(doe_settings=OT_MONTE_CARLO_Settings()),
     )
     analysis.compute_indices()
     dataset = analysis.to_dataset()
@@ -735,6 +736,51 @@ def test_backup(tmp_wd):
         backup_settings=BackupSettings(file_path=".backup"),
     )
     assert Path(".backup").exists()
+
+
+def compute_correlation_samples(
+    backup_settings: BackupSettings, analysis: CorrelationAnalysis | None = None
+) -> None:
+    """Compute the samples of a correlation analysis of the Ishigami function.
+
+    Args:
+        backup_settings: The settings of the backup file.
+        analysis: The correlation analysis.
+            If `None`, create one.
+    """
+    (analysis or CorrelationAnalysis()).compute_samples(
+        [IshigamiDiscipline()],
+        IshigamiSpace(),
+        n_samples=5,
+        backup_settings=backup_settings,
+    )
+
+
+@pytest.mark.parametrize(
+    "erase_and_load", [False, True], ids=["existing_file", "erase_and_load"]
+)
+def test_unsafe_backup_settings(tmp_wd, erase_and_load, snapshot) -> None:
+    """Check that unsafe backup settings raise an error.
+
+    The settings are unsafe when the backup file exists
+    with neither of erase and load,
+    or with both of them, whatever the backup file;
+    the error leaves the analysis unchanged.
+    """
+    Path(".backup").touch()
+    analysis = CorrelationAnalysis()
+
+    with assert_exception(ValueError, snapshot):
+        compute_correlation_samples(
+            BackupSettings(
+                file_path=".backup",
+                erase=erase_and_load,
+                load=erase_and_load,
+            ),
+            analysis,
+        )
+
+    assert analysis.default_output_names == []
 
 
 @pytest.mark.parametrize("output", ["y1", ("y2", 1)], ids=["name", "component"])

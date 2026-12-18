@@ -866,9 +866,9 @@ def test_clean_up_preserves_unmanaged_directories(dm_settings, clean_up_policy):
 def test_backup_h5(dm_settings, generate_sobieski_bilevel_scenario):
     """Test the backup h5 file write for each iteration."""
     dm_settings.save_history_backup = True
-    dm_settings.backup_settings.plot = True
-    dm_settings.backup_settings.at_each_iteration = True
-    dm_settings.backup_settings.at_each_function_call = False
+    dm_settings.plot_history = True
+    dm_settings.backup_at_each_iteration = True
+    dm_settings.backup_at_each_function_call = False
 
     scenario = generate_sobieski_bilevel_scenario(
         main_mda_settings=MDAChain_Settings(max_mda_iter=2),
@@ -1213,7 +1213,7 @@ def test_solution_policy_keeps_everything_when_optimum_is_not_in_the_database(
 def test_history_view_skipped_for_short_history(dm_settings):
     """Verify that no history view is plotted with 2 iterations or less."""
     dm_settings.save_history_backup = True
-    dm_settings.backup_settings.plot = True
+    dm_settings.plot_history = True
     discipline = DisciplineWithFiles()
     design_space = create_design_space()
     design_space.add_real_variable("x", lower_bound=0.0, upper_bound=10.0, value=1.0)
@@ -1234,6 +1234,17 @@ def test_unknown_directory_manager_setting(snapshot):
     """Verify that an unknown setting name raises instead of being ignored."""
     with assert_exception(ValidationError, snapshot):
         Settings(enabel=True)
+
+
+@pytest.mark.parametrize(
+    "backup_file_name",
+    ["/backup.h5", "../backup.h5", "foo/backup.h5", "..", ""],
+    ids=["absolute", "parent", "relative", "parent_directory", "empty"],
+)
+def test_backup_file_name_not_a_file_name(backup_file_name, snapshot):
+    """Verify that a backup file name with a directory is rejected."""
+    with assert_exception(ValidationError, snapshot):
+        Settings(backup_file_name=backup_file_name)
 
 
 def test_default_execution_root_path(tmp_wd, monkeypatch):

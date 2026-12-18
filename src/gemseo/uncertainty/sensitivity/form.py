@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from gemseo.core.discipline.discipline import Discipline
     from gemseo.dataset.io_dataset import IODataset
     from gemseo.formulation.core.base_settings import BaseFormulationSettings
+    from gemseo.scenario.backup_settings import BackupSettings
     from gemseo.space.random import RandomSpace
     from gemseo.uncertainty.reliability.event import Event
     from gemseo.uncertainty.sensitivity.core.base import FirstOrderIndicesType
@@ -113,6 +114,7 @@ class FORMAnalysis(BaseROSensitivityAnalysis[FORMAnalysisMethod]):
         random_space: RandomSpace,
         events: Mapping[str, Event],
         algo_settings: OT_FORM_Settings | None = None,
+        backup_settings: BackupSettings | None = None,
         formulation_settings: BaseFormulationSettings | None = None,
     ) -> IODataset:
         """Run the FORM/SORM analysis and store the model evaluations.
@@ -134,9 +136,22 @@ class FORMAnalysis(BaseROSensitivityAnalysis[FORMAnalysisMethod]):
             algo_settings: The settings
                 of the first-order or second-order reliability method (FORM/SORM).
                 If `None`, use the default FORM settings.
+            backup_settings: The settings of the backup file
+                to store the model evaluations if any.
+                Loading this file resumes the study of a crashed run:
+                its evaluations are part of the dataset,
+                so this file must come from the same study.
+            formulation_settings: The settings of the MDO formulation.
+                If `None`,
+                use the default settings of the MDF formulation.
 
         Returns:
             The model evaluations performed during the FORM/SORM optimization.
+
+        Raises:
+            ValueError: When the backup file exists
+                and neither `backup_settings.erase`
+                nor `backup_settings.load` is `True`.
         """
         settings = algo_settings or OT_FORM_Settings()
         if not settings.use_database:
@@ -150,6 +165,7 @@ class FORMAnalysis(BaseROSensitivityAnalysis[FORMAnalysisMethod]):
         for event_name, event in events.items():
             scenario.add_event(event, event_name)
 
+        self._set_backup_settings(scenario, backup_settings)
         scenario.execute(settings)
         self.dataset = scenario.to_dataset()
         self._input_names = list(random_space.variables)

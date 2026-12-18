@@ -214,9 +214,12 @@ the system-level scenario and the disciplinary scenarios. If the
 setting is set to ``True``, each disciplinary scenario execution will create an independent backup file. The
 system-level scenario will also have its own backup file on top of the directory hierarchy.
 
-The history backup can be configured via the `gemseo.configuration.directory_manager.backup_settings`, which
-allows to specify the name of the backup file, if the backup is updated at each iteration or at each function call and
-whether to plot the optimization history view or not.
+The history backup can be configured via the following settings of `gemseo.configuration.directory_manager`:
+
+- `backup_file_name` is the name of the backup file written in the execution directory of each scenario.
+- `backup_at_each_iteration` tells whether the backup is updated at each iteration.
+- `backup_at_each_function_call` tells whether the backup is updated at each function call.
+- `plot_history` tells whether to plot the optimization history view in the execution directory of each scenario once it ends.
 
 Keep in mind that writing files to the disk at each iteration can be quite slow, setting this backup has a strong
 impact on performance, specially for scenarios with disciplines that are cheap to execute.

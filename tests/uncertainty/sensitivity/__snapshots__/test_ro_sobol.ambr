@@ -1,9 +1,30 @@
 # serializer version: 1
+# name: test_algo_settings_type[doe_settings]
+  'algo_settings must be an ISFORMSampler_Settings; got OT_MONTE_CARLO_Settings; pass the DOE settings as ISFORMSampler_Settings(doe_settings=...) and the FORM settings as ISFORMSampler_Settings(form_settings=...).'
+# ---
+# name: test_algo_settings_type[form_settings]
+  'algo_settings must be an ISFORMSampler_Settings; got OT_FORM_Settings; pass the DOE settings as ISFORMSampler_Settings(doe_settings=...) and the FORM settings as ISFORMSampler_Settings(form_settings=...).'
+# ---
+# name: test_backup_checked_before_form
+  "The backup file 'backup.hdf5' already exists; set 'erase' to True to overwrite it or 'load' to True to reuse its evaluations."
+# ---
 # name: test_boundary_of_unit_hypercube
   "The DOE algorithm 'Sobol' has sampled the boundary of the unit hypercube, whose standard normal quantiles are infinite; use a randomized design, e.g. scrambled."
 # ---
 # name: test_doe_settings_without_n_samples
   "The DOE algorithm 'PYDOE_CCDESIGN' has no 'n_samples' setting to receive the sampling budget of each event."
+# ---
+# name: test_failed_evaluations[few_failures]
+  '2 of the 36 model evaluations of the sampling phase failed, at the input values {x1: -1.24523, x2: 0.878111}, {x1: -1.24523, x2: 3.29335}; ROSobolAnalysis requires every model evaluation to succeed.'
+# ---
+# name: test_failed_evaluations[non_finite]
+  "2 of the 36 model evaluations of the sampling phase returned a non-finite value of the event output(s) 'y', at the input values {x1: -1.24523, x2: 0.878111}, {x1: -1.24523, x2: 3.29335}; ROSobolAnalysis requires every model evaluation to succeed."
+# ---
+# name: test_failed_evaluations[truncated]
+  '14 of the 36 model evaluations of the sampling phase failed, at the input values {x1: 1.01443, x2: 0.556228}, {x1: 1.01443, x2: 2.66479}, {x1: 1.08052, x2: 0.654654}, {x1: 1.08052, x2: 0.91084}, {x1: 1.54638, x2: -0.767556}, {x1: 1.54638, x2: 1.76623}, {x1: 1.78911, x2: -0.767556}, {x1: 1.78911, x2: 1.76623}, {x1: 2.00964, x2: 0.661149}, {x1: 2.00964, x2: 1.13215}, ...; ROSobolAnalysis requires every model evaluation to succeed.'
+# ---
+# name: test_failed_evaluations_sized_variable
+  '2 of the 36 model evaluations of the sampling phase failed, at the input values {x: [-1.24523, 0.878111]}, {x: [-1.24523, 3.29335]}; ROSobolAnalysis requires every model evaluation to succeed.'
 # ---
 # name: test_inconsistent_algorithm
   "The rank-based Sobol' estimation algorithm expects Monte Carlo samples."
@@ -14,11 +35,38 @@
 # name: test_intervals_without_replicates
   'The bootstrap confidence intervals require at least one replicate; got 0.'
 # ---
+# name: test_no_event
+  "The mapping 'events' is empty; ROSobolAnalysis requires at least one event."
+# ---
 # name: test_plot_second_order_not_computed
   "The second-order Sobol' indices of 'y_high' are not computed."
 # ---
 # name: test_plot_second_order_of_constant_event
   "The sensitivity indices of 'y_high' are undefined, as the variance of the output is zero."
+# ---
+# name: test_sampler_settings_reject_dict_doe_settings
+  '''
+  1 validation error for ISFORMSampler_Settings
+  doe_settings
+    Input should be an instance of BaseDOESettings [type=is_instance_of, input_value={'seed': 3}, input_type=dict]
+      For further information visit https://errors.pydantic.dev/X.Y/v/is_instance_of
+  '''
+# ---
+# name: test_sampler_settings_reject_form_variants[multi_form]
+  '''
+  1 validation error for ISFORMSampler_Settings
+  form_settings
+    Input should be a valid dictionary or instance of OT_FORM_Settings [type=model_type, input_value=OT_MultiFORM_Settings(use...1), max_design_points=4), input_type=OT_MultiFORM_Settings]
+      For further information visit https://errors.pydantic.dev/X.Y/v/model_type
+  '''
+# ---
+# name: test_sampler_settings_reject_form_variants[system_form]
+  '''
+  1 validation error for ISFORMSampler_Settings
+  form_settings
+    Input should be a valid dictionary or instance of OT_FORM_Settings [type=model_type, input_value=OT_SystemFORM_Settings(us...uration=-1, rhoBeg=0.1)), input_type=OT_SystemFORM_Settings]
+      For further information visit https://errors.pydantic.dev/X.Y/v/model_type
+  '''
 # ---
 # name: test_small_budget_accepted_by_rank_not_pick_and_freeze
   'n_samples (62) is too small to draw a sample for each of the 1 event(s) after their 61 FORM evaluations; increase n_samples.'

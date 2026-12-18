@@ -8,8 +8,46 @@
 # name: test_add_observable_not_available
   "No discipline known by formulation MDF has all outputs named ['toto']."
 # ---
-# name: test_backup_error
-  'Conflicting options for evaluation backup, cannot pre-load and erase the backup file at the same time.'
+# name: test_backup_file_error[current_directory]
+  '''
+  1 validation error for BackupSettings
+  file_path
+    Value error, The backup file path '.' is a directory; expected the path of a file. [type=value_error, input_value='.', input_type=str]
+      For further information visit https://errors.pydantic.dev/X.Y/v/value_error
+  '''
+# ---
+# name: test_backup_file_error[directory]
+  '''
+  1 validation error for BackupSettings
+  file_path
+    Value error, The backup file path 'foo' is a directory; expected the path of a file. [type=value_error, input_value='foo', input_type=str]
+      For further information visit https://errors.pydantic.dev/X.Y/v/value_error
+  '''
+# ---
+# name: test_backup_file_error[empty]
+  '''
+  1 validation error for BackupSettings
+  file_path
+    Value error, The backup file path is empty; expected the path of a file. [type=value_error, input_value='', input_type=str]
+      For further information visit https://errors.pydantic.dev/X.Y/v/value_error
+  '''
+# ---
+# name: test_backup_file_error[erase_and_load]
+  '''
+  1 validation error for BackupSettings
+    Value error, The backup file cannot be both erased and loaded; set 'erase' or 'load' to False. [type=value_error, input_value={'file_path': 'opt_histor...se': True, 'load': True}, input_type=dict]
+      For further information visit https://errors.pydantic.dev/X.Y/v/value_error
+  '''
+# ---
+# name: test_backup_file_error[erase_and_load_without_file]
+  '''
+  1 validation error for BackupSettings
+    Value error, The backup file cannot be both erased and loaded; set 'erase' or 'load' to False. [type=value_error, input_value={'file_path': 'missing.h5...se': True, 'load': True}, input_type=dict]
+      For further information visit https://errors.pydantic.dev/X.Y/v/value_error
+  '''
+# ---
+# name: test_backup_file_error[neither_erase_nor_load]
+  "The backup file 'opt_history.h5' already exists; set 'erase' to True to overwrite it or 'load' to True to reuse its evaluations."
 # ---
 # name: test_check_disciplines
   "Two disciplines, among which bar, compute the same outputs: {'y'}"

@@ -116,7 +116,7 @@ from gemseo.problem.mdo.sellar.sellar_1 import Sellar1
 from gemseo.problem.mdo.sobieski.discipline import SobieskiMission
 from gemseo.problem.mdo.sobieski.standalone.design_space import SobieskiDesignSpace
 from gemseo.problem.optimization.rosenbrock import Rosenbrock
-from gemseo.scenario.backup_settings import BackupSettings
+from gemseo.scenario import BackupSettings
 from gemseo.scenario.evaluation import EvaluationScenario
 from gemseo.scenario.mdo import MDOScenario
 from gemseo.space.design import DesignSpace
@@ -1269,6 +1269,34 @@ def test_sample_disciplines_options(disciplines, input_space, caplog):
     )
 
 
+@pytest.mark.parametrize(
+    ("normalize_design_space", "samples"),
+    [
+        (False, array([[1.0], [2.0], [1.0]])),
+        (True, array([[0.0], [1.0], [0.0]])),
+    ],
+    ids=["user_coordinates", "normalized"],
+)
+def test_sample_disciplines_repeated_samples(
+    disciplines, input_space, normalize_design_space, samples
+):
+    """Check that a repeated sample of the DOE gives one row per occurrence."""
+    dataset = sample_disciplines(
+        disciplines,
+        input_space,
+        "out1",
+        algo_name="CustomDOE",
+        samples=samples,
+        normalize_design_space=normalize_design_space,
+    )
+    assert_equal(
+        dataset.get_view(variable_names="inpt").to_numpy(), array([[1.0], [2.0], [1.0]])
+    )
+    assert_equal(
+        dataset.get_view(variable_names="out1").to_numpy(), array([[2.0], [4.0], [2.0]])
+    )
+
+
 def test_sample_disciplines_backup_file(disciplines, input_space, tmp_wd):
     """Check that sample_disciplines can use a backup file."""
     with mock.patch.object(EvaluationScenario, "set_backup_settings") as method:
@@ -1303,6 +1331,7 @@ def test_sample_disciplines_backup_file(disciplines, input_space, tmp_wd):
         )
 
     assert method.call_args.kwargs == {
+        "file_path": Path("database.hdf5"),
         "at_each_iteration": False,
         "at_each_function_call": True,
         "erase": False,
@@ -1320,17 +1349,48 @@ def test_sample_disciplines_backup_file(disciplines, input_space, tmp_wd):
                 at_each_iteration=True,
                 at_each_function_call=False,
                 erase=True,
-                load=True,
+                load=False,
             ),
             n_samples=2,
         )
 
     assert method.call_args.kwargs == {
+        "file_path": Path("database.hdf5"),
         "at_each_iteration": True,
         "at_each_function_call": False,
         "erase": True,
-        "load": True,
+        "load": False,
     }
+
+
+@pytest.mark.parametrize(
+    ("normalize_design_space", "samples"),
+    [(False, array([[1.5]])), (True, array([[0.5]]))],
+    ids=["user_coordinates", "normalized"],
+)
+def test_sample_disciplines_backup_load(
+    disciplines, input_space, tmp_wd, normalize_design_space, samples
+):
+    """Check that a loaded backup file does not add its evaluations to the dataset."""
+    sample_disciplines(
+        disciplines,
+        input_space,
+        "out1",
+        algo_name="PYDOE_FULLFACT",
+        backup_settings=BackupSettings(file_path="database.hdf5"),
+        n_samples=2,
+    )
+    dataset = sample_disciplines(
+        disciplines,
+        input_space,
+        "out1",
+        algo_name="CustomDOE",
+        backup_settings=BackupSettings(file_path="database.hdf5", load=True),
+        samples=samples,
+        normalize_design_space=normalize_design_space,
+    )
+    assert_equal(dataset.get_view(variable_names="inpt").to_numpy(), array([[1.5]]))
+    assert_equal(dataset.get_view(variable_names="out1").to_numpy(), array([[3.0]]))
 
 
 def test_generate_xdsm():

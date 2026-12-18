@@ -31,8 +31,8 @@ from gemseo.space.random import RandomSpace
 from gemseo.uncertainty.distribution.openturns.normal_settings import (
     OTNormalDistribution_Settings,
 )
+from gemseo.uncertainty.reliability import OT_FORM_Settings
 from gemseo.uncertainty.reliability.openturns.form import OT_FORM
-from gemseo.uncertainty.reliability.openturns.form_settings import OT_FORM_Settings
 from gemseo.uncertainty.reliability.openturns.optimizer import BaseOTOptimizer
 from gemseo.uncertainty.reliability.openturns.optimizer import NLoptAlgorithmName
 from gemseo.uncertainty.reliability.openturns.optimizer import OTNLopt

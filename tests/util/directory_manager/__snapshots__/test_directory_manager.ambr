@@ -2949,6 +2949,46 @@
     'MDOScenario/Optimizer_iteration_4/StructureScenario/Optimizer_iteration_1',
   ])
 # ---
+# name: test_backup_file_name_not_a_file_name[absolute]
+  '''
+  1 validation error for Settings
+  backup_file_name
+    Value error, The backup file name '/backup.h5' is not a file name; expected a file name without directory, e.g. 'backup.h5'. [type=value_error, input_value='/backup.h5', input_type=str]
+      For further information visit https://errors.pydantic.dev/X.Y/v/value_error
+  '''
+# ---
+# name: test_backup_file_name_not_a_file_name[empty]
+  '''
+  1 validation error for Settings
+  backup_file_name
+    Value error, The backup file name '' is not a file name; expected a file name without directory, e.g. 'backup.h5'. [type=value_error, input_value='', input_type=str]
+      For further information visit https://errors.pydantic.dev/X.Y/v/value_error
+  '''
+# ---
+# name: test_backup_file_name_not_a_file_name[parent]
+  '''
+  1 validation error for Settings
+  backup_file_name
+    Value error, The backup file name '../backup.h5' is not a file name; expected a file name without directory, e.g. 'backup.h5'. [type=value_error, input_value='../backup.h5', input_type=str]
+      For further information visit https://errors.pydantic.dev/X.Y/v/value_error
+  '''
+# ---
+# name: test_backup_file_name_not_a_file_name[parent_directory]
+  '''
+  1 validation error for Settings
+  backup_file_name
+    Value error, The backup file name '..' is not a file name; expected a file name without directory, e.g. 'backup.h5'. [type=value_error, input_value='..', input_type=str]
+      For further information visit https://errors.pydantic.dev/X.Y/v/value_error
+  '''
+# ---
+# name: test_backup_file_name_not_a_file_name[relative]
+  '''
+  1 validation error for Settings
+  backup_file_name
+    Value error, The backup file name 'foo/backup.h5' is not a file name; expected a file name without directory, e.g. 'backup.h5'. [type=value_error, input_value='foo/backup.h5', input_type=str]
+      For further information visit https://errors.pydantic.dev/X.Y/v/value_error
+  '''
+# ---
 # name: test_cannot_disable_once_enabled
   '''
   1 validation error for Settings

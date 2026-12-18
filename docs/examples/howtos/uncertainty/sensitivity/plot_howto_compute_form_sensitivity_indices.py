@@ -50,7 +50,7 @@ from __future__ import annotations
 
 from gemseo.problem.uncertainty.wing_weight.discipline import WingWeightDiscipline
 from gemseo.problem.uncertainty.wing_weight.random_space import WingWeightRandomSpace
-from gemseo.uncertainty.sensitivity.form import FORMAnalysis
+from gemseo.uncertainty.sensitivity import FORMAnalysis
 
 # %%
 # ### Prerequisites

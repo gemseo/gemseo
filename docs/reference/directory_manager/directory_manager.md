@@ -80,7 +80,10 @@ re-exported as `DirectoryManagerSettings` and reachable at `_configuration.direc
 - `clean_up_policy`: Cleanup strategy for scenarios
 - `mda_clean_up_policy`: Cleanup strategy for MDA iterations
 - `save_history_backup`: Save optimization history plots
-- `backup_settings`: Backup configuration (file path, iteration/call triggers)
+- `backup_file_name`: Name of the backup file written in the execution directory of each scenario (a file name, not a path)
+- `backup_at_each_iteration`: Whether the backup file is updated at every iteration
+- `backup_at_each_function_call`: Whether the backup file is updated at every function call
+- `plot_history`: Whether to plot the optimization history view in the execution directory of each scenario once it ends
 - `save_mda_residuals`: Save MDA convergence plots
 - `keep_failed_executions`: Whether to keep failed executions
 

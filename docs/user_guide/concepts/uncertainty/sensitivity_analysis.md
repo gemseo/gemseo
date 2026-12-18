@@ -283,13 +283,19 @@ as the event usually needs several unfavourable inputs at once.
 
 By default, the samples come from a pick-and-freeze design.
 A Monte Carlo, quasi-Monte Carlo or Latin hypercube sampling algorithm
-can be chosen instead through its settings,
-e.g. `OT_MONTE_CARLO_Settings()` for the i.i.d. samples
+can be chosen instead
+by passing its settings as the `doe_settings` of an
+[ISFORMSampler_Settings][gemseo.uncertainty.sensitivity.is_form_sampler_settings.ISFORMSampler_Settings]
+given as `algo_settings`,
+e.g. `ISFORMSampler_Settings(doe_settings=OT_MONTE_CARLO_Settings())` for the i.i.d. samples
 expected by the RANK estimator and the importance sampling estimator of the event probability,
 the confidence intervals being approximate with the quasi-Monte Carlo and LHS algorithms;
 its number of samples is replaced by the budget of each event.
 As only the pick-and-freeze design gives the second-order indices,
 pass `compute_second_order=False` with these algorithms.
+The `form_settings` of an `ISFORMSampler_Settings` tune the location of the design points;
+they are the settings of FORM or SORM only,
+i.e. an `OT_FORM_Settings` or an `OT_SORM_Settings`.
 
 !!! note "The indices are computed in the standard space"
     For independent marginals,

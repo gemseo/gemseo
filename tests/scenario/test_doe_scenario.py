@@ -19,12 +19,15 @@
 from __future__ import annotations
 
 import pickle
+from functools import partial
 from multiprocessing import get_start_method
+from pathlib import Path
 from platform import python_version
 
 import pytest
 from numpy import array
 from numpy import ndarray  # noqa: TC002
+from numpy.testing import assert_array_equal
 from pydantic import ValidationError
 
 from gemseo import create_discipline
@@ -33,6 +36,7 @@ from gemseo.core.discipline import Discipline
 from gemseo.core.grammar.error import InvalidDataError
 from gemseo.core.problem.database import Database
 from gemseo.discipline.analytic import AnalyticDiscipline
+from gemseo.doe.custom_doe.custom_doe import CustomDOE
 from gemseo.doe.custom_doe.settings.custom_doe_settings import CustomDOE_Settings
 from gemseo.doe.scipy.settings.lhs import LHS_Settings
 from gemseo.formulation.factory import mdo_formulation_factory
@@ -51,6 +55,7 @@ from gemseo.problem.mdo.sobieski.discipline import SobieskiStructure
 from gemseo.problem.mdo.sobieski.standalone.design_space import SobieskiDesignSpace
 from gemseo.scenario.mdo import MDOScenario
 from gemseo.space.design import DesignSpace
+from gemseo.space.transformation.relaxation import SpaceRelaxation
 from gemseo.util.testing.helper import assert_exception
 
 
@@ -275,8 +280,8 @@ def test_export_to_dataset_with_repeated_inputs() -> None:
     samples = array([[1.0], [2.0], [1.0]])
     scenario.execute(CustomDOE_Settings(samples=samples))
     dataset = scenario.to_dataset()
-    assert (dataset.get_view(variable_names="dv").to_numpy() == samples).all()
-    assert (dataset.get_view(variable_names="obj").to_numpy() == samples * 2).all()
+    assert_array_equal(dataset.get_view(variable_names="dv").to_numpy(), samples)
+    assert_array_equal(dataset.get_view(variable_names="obj").to_numpy(), samples * 2)
 
 
 def test_export_to_dataset_normalized_integers() -> None:
@@ -289,8 +294,38 @@ def test_export_to_dataset_normalized_integers() -> None:
     samples = array([[1], [2], [10]])
     scenario.execute(CustomDOE_Settings(samples=samples))
     dataset = scenario.to_dataset()
-    assert (dataset.get_view(variable_names="dv").to_numpy() == samples).all()
-    assert (dataset.get_view(variable_names="obj").to_numpy() == samples * 2).all()
+    assert_array_equal(dataset.get_view(variable_names="dv").to_numpy(), samples)
+    assert_array_equal(dataset.get_view(variable_names="obj").to_numpy(), samples * 2)
+
+
+def test_export_to_dataset_with_other_transformations(monkeypatch) -> None:
+    """Check the export of the database when the working space is also relaxed."""
+    default = CustomDOE._get_default_transformation_factories
+
+    def get_factories(self, problem):
+        # A relaxation before the normalization, as a driver not handling integers.
+        return [
+            partial(SpaceRelaxation, relax_integer=True),
+            *default(self, problem),
+        ]
+
+    monkeypatch.setattr(
+        CustomDOE, "_get_default_transformation_factories", get_factories
+    )
+    discipline = AnalyticDiscipline({"obj": "2*dv"}, "f")
+    design_space = DesignSpace()
+    design_space.add_integer_variable("dv", lower_bound=1, upper_bound=10)
+    scenario = MDOScenario([discipline], design_space)
+    scenario.add_objective("obj")
+    samples = array([[1], [2], [10], [2]])
+    # The samples are points of the normalized space.
+    normalized_samples = (samples - 1) / 9
+    scenario.execute(
+        CustomDOE_Settings(samples=normalized_samples, normalize_design_space=True)
+    )
+    dataset = scenario.to_dataset()
+    assert_array_equal(dataset.get_view(variable_names="dv").to_numpy(), samples)
+    assert_array_equal(dataset.get_view(variable_names="obj").to_numpy(), samples * 2)
 
 
 def test_lib_serialization(tmp_wd, doe_scenario) -> None:
@@ -387,7 +422,9 @@ def test_backup_logs_once(tmp_wd, doe_scenario, caplog) -> None:
     doe_scenario.set_backup_settings("backup.h5")
     doe_scenario.execute(CustomDOE_Settings(samples=array([[0.1], [0.2], [0.3]])))
     messages = [record.getMessage() for record in caplog.records]
-    assert messages.count("Backing up the evaluations to the file backup.h5.") == 1
+    # The relative path is resolved against the working directory when set.
+    file_path = Path("backup.h5").resolve()
+    assert messages.count(f"Backing up the evaluations to the file {file_path}.") == 1
     assert not [m for m in messages if "Exporting the evaluation problem" in m]
 
 

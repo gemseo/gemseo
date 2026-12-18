@@ -193,7 +193,10 @@ class SobolAnalysis(
         Raises:
             ValueError: When the DOE algorithm samples a face of the unit hypercube
                 mapped to infinite values
-                for random variables unbounded below or above.
+                for random variables unbounded below or above
+                or when the backup file exists
+                and neither `backup_settings.erase`
+                nor `backup_settings.load` is `True`.
 
         Notes:
              All the estimation techniques,

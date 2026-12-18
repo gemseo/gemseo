@@ -35,11 +35,10 @@ if TYPE_CHECKING:
     from gemseo.core.discipline import Discipline
     from gemseo.dataset.io_dataset import IODataset
     from gemseo.formulation.core.base_settings import BaseFormulationSettings
+    from gemseo.scenario.backup_settings import BackupSettings
     from gemseo.space.random import RandomSpace
-    from gemseo.uncertainty.reliability.core.base_settings import (
-        BaseReliabilityAlgorithmSettings,
-    )
     from gemseo.uncertainty.reliability.event import Event
+    from gemseo.util.pydantic import BasePydanticModel
 
 
 class BaseROSensitivityAnalysis(BaseGenericSensitivityAnalysis[T]):
@@ -86,7 +85,8 @@ class BaseROSensitivityAnalysis(BaseGenericSensitivityAnalysis[T]):
         disciplines: Collection[Discipline],
         random_space: RandomSpace,
         events: Mapping[str, Event],
-        algo_settings: BaseReliabilityAlgorithmSettings | None = None,
+        algo_settings: BasePydanticModel | None = None,
+        backup_settings: BackupSettings | None = None,
         formulation_settings: BaseFormulationSettings | None = None,
     ) -> IODataset:
         """
@@ -96,6 +96,8 @@ class BaseROSensitivityAnalysis(BaseGenericSensitivityAnalysis[T]):
                 e.g. `{"y_high": analysis.get_event_variables("y") > 3.0}`.
             algo_settings: The settings of the algorithm to generate the samples.
                 If `None`, use default settings.
+            backup_settings: The settings of the backup file
+                to store the model evaluations if any.
             formulation_settings: The settings of the MDO formulation.
                 If `None`,
                 use the default settings of the MDF formulation.
