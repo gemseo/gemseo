@@ -420,7 +420,6 @@ def test_rename_discipline_variables(
     ],
     translators: dict[str, tuple[dict[str, str], dict[str, str]]],
     caplog: pytest.LogCaptureFixture,
-    snapshot,
 ):
     """Check rename_discipline_variables.
 
@@ -444,11 +443,149 @@ def test_rename_discipline_variables(
         "The discipline 'C' has no translator.",
     )
 
-    with assert_exception(ValueError, snapshot):
-        rename_discipline_variables(disciplines, {"A": ({"foo": "bar"}, {})})
 
-    with assert_exception(TypeError, snapshot):
-        rename_discipline_variables(disciplines, {"A": {"a": "x"}})
+@pytest.mark.parametrize(
+    ("translators", "error"),
+    [
+        pytest.param({"A": ({"a": "b"}, {})}, ValueError, id="kept-name"),
+        pytest.param({"A": ({"a": "x", "b": "x"}, {})}, ValueError, id="same-new-name"),
+        pytest.param(
+            {
+                "A": ({"a": "b", "foo": "q"}, {"c": "d:e"}),
+                "B": ({"u": "z", "bar": "v"}, {}),
+            },
+            ValueError,
+            id="several",
+        ),
+        pytest.param(
+            {"A": ({"a": "x"}, {}), "B": {"u": "v"}}, TypeError, id="not-a-pair"
+        ),
+        pytest.param(
+            {"A": {"a": "x"}, "B": ({}, {}, {})}, TypeError, id="several-not-pairs"
+        ),
+        pytest.param({"A": 3}, TypeError, id="no-length"),
+        pytest.param({"A": (["a"], [])}, TypeError, id="pair-of-lists"),
+        pytest.param({"A": ({"a": 1}, {})}, TypeError, id="new-name-not-a-string"),
+    ],
+)
+def test_rename_discipline_variables_error(
+    translators: Mapping[str, tuple[Mapping[str, str], Mapping[str, str]]],
+    error: type[Exception],
+    snapshot,
+):
+    """Check that rename_discipline_variables renames nothing when it raises."""
+    disciplines = (
+        AnalyticDiscipline({"c": "a+2*b"}, name="A"),
+        AnalyticDiscipline({"w": "3*u"}, name="B"),
+    )
+    with assert_exception(error, snapshot):
+        rename_discipline_variables(disciplines, translators)
+
+    assert [
+        (
+            list(discipline.io.input_grammar),
+            list(discipline.io.output_grammar),
+            discipline.io.data_processor,
+        )
+        for discipline in disciplines
+    ] == [(["a", "b"], ["c"], None), (["u"], ["w"], None)]
+
+
+def test_rename_discipline_variables_shared_grammar(snapshot):
+    """Check that two translators cannot rename the same grammar."""
+    disc_1 = AnalyticDiscipline({"c": "a"}, name="D1")
+    disc_2 = AnalyticDiscipline({"e": "a"}, name="D2")
+    disc_2.io.input_grammar = disc_1.io.input_grammar
+    with assert_exception(ValueError, snapshot):
+        rename_discipline_variables(
+            (disc_1, disc_2), {"D1": ({"a": "x"}, {}), "D2": ({"a": "y"}, {})}
+        )
+
+    assert [
+        (list(discipline.io.input_grammar), discipline.io.data_processor)
+        for discipline in (disc_1, disc_2)
+    ] == [(["a"], None), (["a"], None)]
+
+
+def test_rename_discipline_variables_shared_grammar_renamed_once():
+    """Check that a translator can rename a grammar shared with another discipline."""
+    disc_1 = AnalyticDiscipline({"c": "a"}, name="D1")
+    disc_2 = AnalyticDiscipline({"e": "a"}, name="D2")
+    disc_2.io.input_grammar = disc_1.io.input_grammar
+    rename_discipline_variables(
+        (disc_1, disc_2), {"D1": ({"a": "x"}, {}), "D2": ({}, {"e": "z"})}
+    )
+    assert (
+        tuple(disc_2.io.input_grammar),
+        tuple(disc_2.io.output_grammar),
+    ) == (("x",), ("z",))
+
+
+@pytest.mark.parametrize(
+    ("input_names", "new_input_names"),
+    [
+        pytest.param({"a": "b", "b": "a"}, ("b", "a"), id="swap"),
+        pytest.param({"a": "b", "b": "d"}, ("b", "d"), id="chain"),
+    ],
+)
+def test_rename_discipline_variables_permutation(
+    input_names: Mapping[str, str], new_input_names: tuple[str, str]
+):
+    """Check rename_discipline_variables when a new name is a renamed name."""
+    discipline = AnalyticDiscipline({"c": "a+2*b"}, name="A")
+    rename_discipline_variables((discipline,), {"A": (input_names, {})})
+    new_a, new_b = new_input_names
+    input_data = {new_a: array([1.0]), new_b: array([2.0])}
+    jacobian = discipline.linearize(input_data, compute_all_jacobians=True)
+    assert_equal(discipline.io.output_data["c"], array([5.0]))
+    assert_equal(jacobian["c"][new_a], array([[1.0]]))
+    assert_equal(jacobian["c"][new_b], array([[2.0]]))
+
+
+def test_rename_discipline_variables_type_and_value_errors(snapshot):
+    """Check that a TypeError of rename_discipline_variables notes the ValueError."""
+    disciplines = (
+        AnalyticDiscipline({"c": "a"}, name="A"),
+        AnalyticDiscipline({"w": "u"}, name="B"),
+    )
+    translators = {"A": ({"foo": "x"}, {}), "B": {"u": "v"}}
+    with assert_exception(TypeError, snapshot) as exception_info:
+        rename_discipline_variables(disciplines, translators)
+
+    assert exception_info.value.__notes__ == [
+        (
+            "The translators cannot be applied:\n"
+            "- The discipline 'A' has no input variable 'foo'."
+        )
+    ]
+
+
+def test_rename_discipline_variables_same_discipline_twice():
+    """Check that a discipline passed twice is renamed once."""
+    discipline = AnalyticDiscipline({"c": "a+2*b"}, name="A")
+    rename_discipline_variables((discipline, discipline), {"A": ({"a": "x"}, {})})
+    output_data = discipline.execute({"x": array([1.0]), "b": array([2.0])})
+    assert_equal(output_data["c"], array([5.0]))
+
+
+def test_rename_discipline_variables_unused_translator(
+    caplog: pytest.LogCaptureFixture,
+):
+    """Check the warning logged for a translator matching no discipline."""
+    discipline = AnalyticDiscipline({"c": "a"}, name="A")
+    rename_discipline_variables(
+        (discipline,), {"A": ({"a": "x"}, {}), "B": ({"a": "y"}, {})}
+    )
+    assert caplog.record_tuples == [
+        (
+            "gemseo.util.discipline",
+            30,
+            (
+                "The translator of the discipline 'B' is not used "
+                "because no discipline has this name."
+            ),
+        )
+    ]
 
 
 @pytest.mark.parametrize("in_", ["x", "y"])

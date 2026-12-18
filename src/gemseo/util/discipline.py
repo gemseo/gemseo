@@ -20,11 +20,14 @@ from __future__ import annotations
 import logging
 from collections import defaultdict
 from collections.abc import Mapping
+from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import starmap
 from typing import TYPE_CHECKING
+from typing import Any
 from typing import Final
 from typing import NamedTuple
+from uuid import uuid4
 
 from pandas import read_csv
 from pandas import read_excel
@@ -32,7 +35,9 @@ from prettytable import PrettyTable
 
 from gemseo.core.discipline.data_processor import NameMapping
 from gemseo.core.discipline.discipline import Discipline
+from gemseo.core.discipline.namespace import namespaces_separator
 from gemseo.util.repr_html import repr_html_wrapper
+from gemseo.util.string import pretty_repr
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -42,6 +47,7 @@ if TYPE_CHECKING:
 
     from gemseo.core._base_monitored_process import BaseMonitoredProcess
     from gemseo.core.discipline.base_discipline import BaseDiscipline
+    from gemseo.core.grammar.base import BaseGrammar
     from gemseo.formulation.core.base import BaseFormulation
     from gemseo.scenario.mdo import MDOScenario
     from gemseo.util.typing import StrKeyMapping
@@ -563,7 +569,7 @@ class VariableTranslation(NamedTuple):
 
 def rename_discipline_variables(
     disciplines: Iterable[BaseDiscipline],
-    translators: Mapping[str, tuple[Mapping[str, str], Mapping[str, str]]],
+    translators: Mapping[str, Sequence[Mapping[str, str]]],
 ) -> None:
     """Rename input and output variables of disciplines.
 
@@ -575,6 +581,12 @@ def rename_discipline_variables(
     uses the new ones when the discipline has namespaces.
     The data processor of the discipline, if any, is kept,
     and a discipline can be renamed several times.
+
+    The translators are checked before renaming anything,
+    so the disciplines are left unchanged when this function raises.
+    A new name can be the current name of another renamed variable,
+    e.g. to swap the names of two variables.
+    A discipline passed several times is renamed once.
 
     Args:
         disciplines: The disciplines.
@@ -591,42 +603,82 @@ def rename_discipline_variables(
             ```
 
     Raises:
-        TypeError: When a translator is not a pair of mappings.
-        ValueError: When a translator uses a `variable_name` that does not exist.
+        TypeError: When a translator is not a pair of mappings
+            or a `new_variable_name` is not a string;
+            the problems that would raise a `ValueError` are added as a note.
+        ValueError: When a translator uses a `variable_name` that does not exist,
+            a `new_variable_name` containing the namespace separator,
+            a `new_variable_name` that another variable of the same grammar
+            would have after renaming,
+            or a grammar that the translator of another discipline renames too.
     """
+    disciplines_and_translators = []
+    type_error_messages = []
+    value_error_messages = []
+    discipline_ids = set()
+    discipline_names = set()
+    renamed_grammar_ids = set()
     for discipline in disciplines:
-        translator = translators.get(discipline_name := discipline.name)
+        if id(discipline) in discipline_ids:
+            continue
+
+        discipline_ids.add(id(discipline))
+        discipline_names.add(discipline_name := discipline.name)
+        translator = translators.get(discipline_name)
         if translator is None:
             logger.warning("The discipline '%s' has no translator.", discipline_name)
             continue
 
-        if isinstance(translator, Mapping) or len(translator) != 2:
-            msg = (
-                f"The translator of the discipline {discipline_name!r} "
-                "must be a pair of mappings, "
-                "the first one for the input variables "
-                "and the second one for the output variables."
-            )
-            raise TypeError(msg)
+        messages = __check_translator_type(discipline_name, translator)
+        if messages:
+            type_error_messages.extend(messages)
+            continue
 
-        for is_output, (grammar, mapping) in enumerate(
-            zip(
-                (discipline.io.input_grammar, discipline.io.output_grammar),
-                translator,
-                strict=True,
-            )
+        input_names, output_names = translator
+        for io_type, grammar, mapping in (
+            ("input", discipline.io.input_grammar, input_names),
+            ("output", discipline.io.output_grammar, output_names),
         ):
-            for variable_name, new_variable_name in mapping.items():
-                if variable_name not in grammar:
-                    msg = (
-                        f"The discipline {discipline_name!r} has no "
-                        f"{'output' if is_output else 'input'} variable "
-                        f"{variable_name!r}."
-                    )
-                    raise ValueError(msg)
+            value_error_messages.extend(
+                __check_mapping(discipline_name, io_type, grammar, mapping)
+            )
+            if not mapping:
+                continue
 
-                grammar.rename_element(variable_name, new_variable_name)
+            if id(grammar) in renamed_grammar_ids:
+                value_error_messages.append(
+                    f"The {io_type} grammar of the discipline {discipline_name!r} "
+                    "is shared with another discipline to rename."
+                )
+            else:
+                renamed_grammar_ids.add(id(grammar))
 
+        disciplines_and_translators.append((discipline, translator))
+
+    for discipline_name in translators:
+        if discipline_name not in discipline_names:
+            logger.warning(
+                "The translator of the discipline '%s' is not used "
+                "because no discipline has this name.",
+                discipline_name,
+            )
+
+    if type_error_messages:
+        msg = __join_error_messages(type_error_messages)
+        error = TypeError(msg)
+        if value_error_messages:
+            error.add_note(__join_error_messages(value_error_messages))
+
+        raise error
+
+    if value_error_messages:
+        msg = __join_error_messages(value_error_messages)
+        raise ValueError(msg)
+
+    for discipline, translator in disciplines_and_translators:
+        input_names, output_names = translator
+        __rename_elements(discipline.io.input_grammar, input_names)
+        __rename_elements(discipline.io.output_grammar, output_names)
         data_processor = discipline.io.data_processor
         if isinstance(data_processor, NameMapping):
             # The discipline has already been renamed:
@@ -669,6 +721,114 @@ def _rename_global_names(
         new_name: global_to_local.get(name, name)
         for name, new_name in name_to_new_name.items()
     }
+
+
+def __check_translator_type(discipline_name: str, translator: Any) -> tuple[str, ...]:
+    """Check that a translator is a pair of mappings to strings.
+
+    Args:
+        discipline_name: The name of the discipline.
+        translator: The translator.
+
+    Returns:
+        The error messages, if any.
+    """
+    if not (
+        isinstance(translator, Sequence)
+        and len(translator) == 2
+        and all(isinstance(mapping, Mapping) for mapping in translator)
+    ):
+        return (
+            (
+                f"The translator of the discipline {discipline_name!r} "
+                "must be a pair of mappings, "
+                "the first one for the input variables "
+                "and the second one for the output variables; "
+                f"got {translator!r}."
+            ),
+        )
+
+    return tuple(
+        f"The discipline {discipline_name!r} cannot rename "
+        f"the {io_type} variable {name!r} to {new_name!r} "
+        "because a name must be a string."
+        for io_type, mapping in zip(("input", "output"), translator, strict=True)
+        for name, new_name in mapping.items()
+        if not isinstance(new_name, str)
+    )
+
+
+def __check_mapping(
+    discipline_name: str,
+    io_type: str,
+    grammar: BaseGrammar,
+    mapping: Mapping[str, str],
+) -> tuple[str, ...]:
+    """Check a mapping from current names to new names of grammar elements.
+
+    Args:
+        discipline_name: The name of the discipline.
+        io_type: Either `"input"` or `"output"`.
+        grammar: The grammar.
+        mapping: The new names bound to the current names.
+
+    Returns:
+        The error messages, if any.
+    """
+    error_messages = [
+        f"The discipline {discipline_name!r} has no {io_type} variable {name!r}."
+        for name in mapping
+        if name not in grammar
+    ]
+    error_messages.extend(
+        f"The discipline {discipline_name!r} cannot rename "
+        f"the {io_type} variable {name!r} to {new_name!r} "
+        f"because a name cannot contain {namespaces_separator!r}."
+        for name, new_name in mapping.items()
+        if namespaces_separator in new_name
+    )
+    new_name_to_names = defaultdict(list)
+    for name in grammar:
+        new_name_to_names[mapping.get(name, name)].append(name)
+
+    error_messages.extend(
+        f"The discipline {discipline_name!r} would have several {io_type} variables "
+        f"named {new_name!r}: {pretty_repr(names)}."
+        for new_name, names in new_name_to_names.items()
+        if len(names) > 1
+    )
+    return tuple(error_messages)
+
+
+def __join_error_messages(error_messages: Iterable[str]) -> str:
+    """Join error messages into the message of a single error.
+
+    Args:
+        error_messages: The error messages.
+
+    Returns:
+        The message of the error.
+    """
+    # Several disciplines can have the same name and the same problem.
+    errors = "\n".join(f"- {message}" for message in dict.fromkeys(error_messages))
+    return f"The translators cannot be applied:\n{errors}"
+
+
+def __rename_elements(grammar: BaseGrammar, mapping: Mapping[str, str]) -> None:
+    """Rename grammar elements through temporary names.
+
+    The temporary names allow a new name to be the current name of a renamed element.
+
+    Args:
+        grammar: The grammar.
+        mapping: The new names bound to the current names.
+    """
+    prefix = uuid4().hex
+    for i, name in enumerate(mapping):
+        grammar.rename_element(name, f"{prefix}{i}")
+
+    for i, new_name in enumerate(mapping.values()):
+        grammar.rename_element(f"{prefix}{i}", new_name)
 
 
 @dataclass

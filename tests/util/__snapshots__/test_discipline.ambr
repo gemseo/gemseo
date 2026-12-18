@@ -14,11 +14,69 @@
 # name: test_add_translation_is_input_not_bool[variable_translation]
   "In discipline 'A', the translation of the variable 'a' uses 'out' to try to differentiate an input from an output; expected the boolean `True` or `False`."
 # ---
-# name: test_rename_discipline_variables
-  "The discipline 'A' has no input variable 'foo'."
+# name: test_rename_discipline_variables_error[kept-name]
+  '''
+  The translators cannot be applied:
+  - The discipline 'A' would have several input variables named 'b': 'a' and 'b'.
+  '''
 # ---
-# name: test_rename_discipline_variables.1
-  "The translator of the discipline 'A' must be a pair of mappings, the first one for the input variables and the second one for the output variables."
+# name: test_rename_discipline_variables_error[new-name-not-a-string]
+  '''
+  The translators cannot be applied:
+  - The discipline 'A' cannot rename the input variable 'a' to 1 because a name must be a string.
+  '''
+# ---
+# name: test_rename_discipline_variables_error[no-length]
+  '''
+  The translators cannot be applied:
+  - The translator of the discipline 'A' must be a pair of mappings, the first one for the input variables and the second one for the output variables; got 3.
+  '''
+# ---
+# name: test_rename_discipline_variables_error[not-a-pair]
+  '''
+  The translators cannot be applied:
+  - The translator of the discipline 'B' must be a pair of mappings, the first one for the input variables and the second one for the output variables; got {'u': 'v'}.
+  '''
+# ---
+# name: test_rename_discipline_variables_error[pair-of-lists]
+  '''
+  The translators cannot be applied:
+  - The translator of the discipline 'A' must be a pair of mappings, the first one for the input variables and the second one for the output variables; got (['a'], []).
+  '''
+# ---
+# name: test_rename_discipline_variables_error[same-new-name]
+  '''
+  The translators cannot be applied:
+  - The discipline 'A' would have several input variables named 'x': 'a' and 'b'.
+  '''
+# ---
+# name: test_rename_discipline_variables_error[several-not-pairs]
+  '''
+  The translators cannot be applied:
+  - The translator of the discipline 'A' must be a pair of mappings, the first one for the input variables and the second one for the output variables; got {'a': 'x'}.
+  - The translator of the discipline 'B' must be a pair of mappings, the first one for the input variables and the second one for the output variables; got ({}, {}, {}).
+  '''
+# ---
+# name: test_rename_discipline_variables_error[several]
+  '''
+  The translators cannot be applied:
+  - The discipline 'A' has no input variable 'foo'.
+  - The discipline 'A' would have several input variables named 'b': 'a' and 'b'.
+  - The discipline 'A' cannot rename the output variable 'c' to 'd:e' because a name cannot contain ':'.
+  - The discipline 'B' has no input variable 'bar'.
+  '''
+# ---
+# name: test_rename_discipline_variables_shared_grammar
+  '''
+  The translators cannot be applied:
+  - The input grammar of the discipline 'D2' is shared with another discipline to rename.
+  '''
+# ---
+# name: test_rename_discipline_variables_type_and_value_errors
+  '''
+  The translators cannot be applied:
+  - The translator of the discipline 'B' must be a pair of mappings, the first one for the input variables and the second one for the output variables; got {'u': 'v'}.
+  '''
 # ---
 # name: test_rename_twice_error
   "In discipline 'A', the variable 'a' cannot be renamed to 'y' because it has already been renamed to 'x'."
