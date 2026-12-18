@@ -1,4 +1,29 @@
 # serializer version: 1
+# name: test_add_candidate_validates_grid[wrong_name]
+  '''
+  1 validation error for PolynomialRegressor_Settings
+  degre
+    Object has no attribute 'degre' [type=no_such_attribute, input_value=2, input_type=int]
+      For further information visit https://errors.pydantic.dev/X.Y/v/no_such_attribute
+  '''
+# ---
+# name: test_add_candidate_validates_grid[wrong_value]
+  '''
+  1 validation error for PolynomialRegressor_Settings
+  degree
+    Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='foo', input_type=str]
+      For further information visit https://errors.pydantic.dev/X.Y/v/int_parsing
+  '''
+# ---
+# name: test_add_candidate_without_selected_model[empty_catalog]
+  "No model can be selected from PolynomialRegressor_Settings: each catalog of settings must contain at least one value but the following ones are empty: ['degree']."
+# ---
+# name: test_add_candidate_without_selected_model[empty_iterator]
+  "No model can be selected from PolynomialRegressor_Settings: each catalog of settings must contain at least one value but the following ones are empty: ['degree']."
+# ---
+# name: test_add_candidate_without_selected_model[nan_quality]
+  'No model can be selected from PolynomialRegressor_Settings: the quality must be a finite number for at least one point of the grid but it is not for any of them (number of points: 6).'
+# ---
 # name: test_init_fails_if_multioutput_
   'MLModelSelection does not support multioutput; the measure shall return one value.'
 # ---
