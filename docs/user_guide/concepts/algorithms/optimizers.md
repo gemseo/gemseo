@@ -179,6 +179,57 @@ The solution is the best feasible point evaluated by all the sub-optimizations.
 !!! how-to
     - [Find a global optimum with a local algorithm][]
 
+## Continuation methods { #concept-continuation-methods }
+
+A continuation method solves a difficult problem
+through a sequence of easier ones.
+It adds to the objective $f$ a penalty $P$,
+which is zero only at the points having a sought property,
+e.g. satisfying a constraint or taking integer values,
+and weights it by a coefficient $\mu$:
+
+$$
+\min_{x} \quad f(x) + \mu P(x).
+$$
+
+The first sub-problems have a small coefficient,
+so that the algorithm is drawn into the basin of attraction of the objective $f$,
+the quantity of interest.
+The coefficient then increases from one sub-problem to the next,
+each one starting from the solution of the previous one:
+the solution moves gradually
+from a good point of the objective
+to a point where the penalty is zero.
+With a large coefficient from the start,
+the algorithm would stop at a zero of the penalty close to its starting point,
+whatever the value of the objective there.
+
+![Penalized objective of an integer variable for increasing coefficients](figs/continuation_principle.png#only-light)
+![Penalized objective of an integer variable for increasing coefficients](figs/continuation_principle_dark.png#only-dark)
+
+In this example,
+the penalty $\sin^2(\pi z)$ is zero at the integers
+and the objective is minimal at $z = 1.4$.
+As the coefficient increases,
+the minimum of the penalized objective,
+found from the previous one,
+moves to the best integer $z = 1$.
+With the largest coefficient from the start,
+a local algorithm starting from $z = 2.6$ would stop near $z = 3$.
+
+Continuation methods thus let a gradient-based algorithm,
+which handles real variables only,
+approach a problem with [integer or discrete variables][concept-variable-types]:
+they relax these variables to real ones
+and penalize their distance to the admissible values.
+GEMSEO offers two such drivers,
+[SinePenaltyOptimization][gemseo.optimization.penalty.sine_penalty_optimization.SinePenaltyOptimization]
+and
+[IncrementalPenaltyOptimization][gemseo.optimization.penalty.incremental_penalty_optimization.IncrementalPenaltyOptimization].
+
+!!! tutorial
+    - [Solve a mixed-variable optimization problem with continuation methods][]
+
 ## Stopping criteria { #concept-optimizer-stopping-criteria }
 
 Besides the stopping criteria of the algorithm,

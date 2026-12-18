@@ -26,15 +26,15 @@ from numpy import sqrt
 from numpy import vstack
 
 from gemseo.core.discipline import Discipline
-from gemseo.problem.optimization._welded_beam import Welding
-from gemseo.problem.optimization._welded_beam.data import beam_length
-from gemseo.problem.optimization._welded_beam.data import get_properties
-from gemseo.problem.optimization._welded_beam.data import initial_dimensions
-from gemseo.problem.optimization._welded_beam.data import initial_material
-from gemseo.problem.optimization._welded_beam.data import initial_welding
-from gemseo.problem.optimization._welded_beam.data import load
-from gemseo.problem.optimization._welded_beam.data import max_deflection
-from gemseo.problem.optimization._welded_beam.data import shear_stress_factor
+from gemseo.problem.optimization.welded_beam import Welding
+from gemseo.problem.optimization.welded_beam._data import beam_length
+from gemseo.problem.optimization.welded_beam._data import get_properties
+from gemseo.problem.optimization.welded_beam._data import initial_dimensions
+from gemseo.problem.optimization.welded_beam._data import initial_material
+from gemseo.problem.optimization.welded_beam._data import initial_welding
+from gemseo.problem.optimization.welded_beam._data import load
+from gemseo.problem.optimization.welded_beam._data import max_deflection
+from gemseo.problem.optimization.welded_beam._data import shear_stress_factor
 from gemseo.util.string import pretty_str
 
 if TYPE_CHECKING:
@@ -128,11 +128,13 @@ class WeldedBeam(Discipline):
 
     This discipline computes the cost and the normalized constraints of the beam
     from its dimensions and from the properties of its material,
-    which are inputs named after the properties of the
-    `gemseo.problem.optimization._welded_beam.data.catalog`.
+    the inputs `weld_unit_cost`, `bar_unit_cost`, `allowable_stress`,
+    `young_modulus` and `shear_modulus`,
+    i.e. $c_1$, $c_2$, $S$, $E$ and $G$
+    in the [package][gemseo.problem.optimization.welded_beam].
     The welding is the categorical input `welding`,
     whose labels are the values of
-    `gemseo.problem.optimization._welded_beam.Welding`;
+    [Welding][gemseo.problem.optimization.welded_beam.Welding];
     an unknown label raises a `ValueError` at execution.
     Its default inputs are the initial point of the design space,
     with the properties of the initial material
@@ -158,7 +160,7 @@ class WeldedBeam(Discipline):
     )
     """The names of the outputs."""
 
-    def __init__(self) -> None:
+    def __init__(self) -> None:  # noqa: D107
         super().__init__()
         default_input_data = {
             name: array([value]) for name, value in initial_dimensions.items()
@@ -210,7 +212,7 @@ class WeldedBeam(Discipline):
 
         Raises:
             ValueError: When the welding is not a value of
-                `gemseo.problem.optimization._welded_beam.Welding`.
+                [Welding][gemseo.problem.optimization.welded_beam.Welding].
         """
         label = input_data["welding"]
         try:

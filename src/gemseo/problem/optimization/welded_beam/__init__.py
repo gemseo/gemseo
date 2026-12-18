@@ -15,10 +15,14 @@
 r"""The welded beam problem with a catalog of materials.
 
 !!! warning "Experimental"
-    This package is protected until optimization algorithms handle catalog variables:
-    it is outside the public API and its modules are imported directly.
+    No optimization algorithm handles the catalog and categorical variables yet,
+    whereas a DOE algorithm explores
+    the catalog variable `material` and the categorical variable `welding`:
+    remove them from the design space
+    to optimize the beam for a given material and a given welding,
+    the steel and the two-sided welding by default.
 
-Deb and Goyal (1996) proposed a welded beam design problem
+Deb and Goyal [@deb1996combined] proposed a welded beam design problem
 mixing a choice of material, a choice of welding,
 discrete dimensions and a continuous one.
 A beam of length $L$, welded to a support,
@@ -89,7 +93,8 @@ depend on the welding:
 In GEMSEO,
 the welding is a categorical input of the discipline
 and a categorical variable of the design space,
-whose labels are the values of `Welding`,
+whose labels are the values of
+[Welding][gemseo.problem.optimization.welded_beam.Welding],
 and the five constraints are normalized:
 
 $$
@@ -113,44 +118,53 @@ gives the optimum of each welding, reached with steel:
 | four-sided | 1.955301 | 0.1875 | 1.78210225 | 8.25 | 0.25 |
 
 The four-sided optimum is the best known solution
-reported by Datta and Figueira (2011).
+reported by Datta and Figueira [@datta2011real].
 The shear stress constraint is active at both optima.
 
 !!! note "Not the classic welded beam"
     The two-sided steel case differs from the classic welded beam problem
-    of Ragsdell and Phillips, Deb (1991) and Coello,
+    of Ragsdell and Phillips [@ragsdell1976optimal], Deb [@deb1991optimal]
+    and Coello [@coello2000use],
     whose allowable shear stress is 13600 psi instead of $0.577 S = 17310$ psi;
     its optima, 1.7249 with real dimensions and 2.3810 with discrete ones,
     do not apply here.
 
 !!! note "Sources"
-    - K. Deb and M. Goyal,
-      A combined genetic adaptive search (GeneAS) for engineering design,
-      Computer Science and Informatics 26(4), 1996.
-    - S. Datta and J. R. Figueira,
-      A real-integer-discrete-coded particle swarm optimization for design problems,
-      Applied Soft Computing 11(4), 2011.
-    - The properties of the materials were cross-checked with table 3,
-      and the four-sided expressions with equation 21, of
-      Frontiers in Mechanical Engineering, 2025,
-      [doi:10.3389/fmech.2025.1547819](https://doi.org/10.3389/fmech.2025.1547819).
-      The `bo_pr` implementation is not a reference:
-      it computes $\tau' = \sqrt{F/A}$ and gives $G = 10^7$ psi for brass.
+    The properties of the materials were cross-checked with table 3,
+    and the four-sided expressions with equation 21, of
+    Frontiers in Mechanical Engineering, 2025,
+    [doi:10.3389/fmech.2025.1547819](https://doi.org/10.3389/fmech.2025.1547819).
+    The `bo_pr` implementation is not a reference:
+    it computes $\tau' = \sqrt{F/A}$ and gives $G = 10^7$ psi for brass.
 
 This package provides
-the data of the problem (`data`),
-among which the catalog of the materials (`data.catalog`)
-and the initial point
-(`data.initial_material`, `data.initial_welding` and `data.initial_dimensions`),
-the design space (`design_space.create_design_space`),
-the weldings (`Welding`)
+the design space
+([create_design_space()][gemseo.problem.optimization.welded_beam.design_space.create_design_space]),
+the weldings ([Welding][gemseo.problem.optimization.welded_beam.Welding])
 and the discipline computing the cost and the constraints
-from the properties of the material (`discipline.WeldedBeam`).
+from the properties of the material
+([WeldedBeam][gemseo.problem.optimization.welded_beam.welded_beam.WeldedBeam]);
+the protected module `gemseo.problem.optimization.welded_beam._data`
+holds the data of the problem,
+among which the catalog of the materials
+and the initial point.
 """
 
 from __future__ import annotations
 
 from enum import StrEnum
+from types import MappingProxyType
+from typing import TYPE_CHECKING
+from typing import Final
+
+from gemseo.util.package_import import install_lazy_reexport
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    # static visibility for mypy / IDEs
+    from gemseo.problem.optimization.welded_beam.design_space import create_design_space  # noqa: F401
+    from gemseo.problem.optimization.welded_beam.welded_beam import WeldedBeam  # noqa: F401
 
 
 class Welding(StrEnum):
@@ -158,3 +172,12 @@ class Welding(StrEnum):
 
     TWO_SIDED = "two_sided"
     FOUR_SIDED = "four_sided"
+
+
+# Exported name -> location (lazy-loaded on attribute access).
+_name_to_location: Final[Mapping[str, str]] = MappingProxyType({
+    "WeldedBeam": "welded_beam",
+    "create_design_space": "design_space",
+})
+
+install_lazy_reexport(globals(), _name_to_location, extra_all=("Welding",))

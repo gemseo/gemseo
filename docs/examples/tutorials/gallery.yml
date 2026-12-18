@@ -18,6 +18,7 @@ reading_order:
   - plot_tutorial_mdo.py
   - plot_tutorial_dataset.py
   - plot_tutorial_mixed_optimization.py
+  - plot_tutorial_mixed_variable_penalty_optimization.py
   - plot_tutorial_catalog_variables.py
   - plot_tutorial_namespace.py
   - plot_tutorial_mdo_advanced.py
