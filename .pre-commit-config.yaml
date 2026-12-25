@@ -52,7 +52,7 @@ repos:
         stage_fixed: true
 
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: "0.13.17"
+    rev: "0.14.0"
     hooks:
       - id: uv-lock
 
@@ -70,13 +70,13 @@ repos:
         stage_fixed: true
 
   - repo: https://github.com/commitizen-tools/commitizen
-    rev: v4.20.1
+    rev: v4.21.1
     hooks:
       - id: commitizen
         stages: [commit-msg]
 
   - repo: https://github.com/rvben/rumdl-pre-commit
-    rev: v0.4.2
+    rev: v0.4.4
     hooks:
       - id: rumdl-fmt
         # The changelog template is Jinja, rendered into Markdown by towncrier.
